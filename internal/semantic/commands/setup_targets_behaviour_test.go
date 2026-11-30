@@ -312,6 +312,21 @@ func TestSetupBinaryUnresolvableIsAnError(t *testing.T) {
 	}
 }
 
+// TestSetupBinaryEmptyPathIsAnError defends the exe == "" guard in
+// resolveSetupBinary: os.Executable can succeed and still return an empty
+// string, and a hook command of "" would run nothing in every session, so
+// setup fails rather than writing it. Deleting the guard turns this red.
+func TestSetupBinaryEmptyPathIsAnError(t *testing.T) {
+	dir := newWorkspace(t)
+	stubSetupBinary(t, "", nil)
+	if err := executeRoot(t, "setup", "--plain"); err == nil {
+		t.Fatal("expected an error when the binary path resolves to an empty string")
+	}
+	for _, files := range filesByTarget {
+		assertExists(t, dir, files, false)
+	}
+}
+
 // TestSetupCommandQuotesAnAbsolutePathWithSpaces defends the fallback through
 // the real command: a path with a space must reach every hook shell-quoted,
 // or the shell runs "/opt/my" and the hook fails in every session.
