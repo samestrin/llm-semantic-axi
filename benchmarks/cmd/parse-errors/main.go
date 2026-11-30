@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -82,16 +83,24 @@ type row struct {
 }
 
 func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run parses args, measures each requested language corpus, and writes the
+// result table to stdout. It returns the process exit code so main stays a
+// one-liner and the flag handling, error exits, and table output are testable
+// against a real corpus.
+func run(args []string, stdout, stderr io.Writer) int {
 	roots := make(map[string]*string)
-	fs := flag.NewFlagSet("parse-errors", flag.ExitOnError)
+	fs := flag.NewFlagSet("parse-errors", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	for i := range languages {
 		spec := &languages[i]
 		roots[spec.name] = fs.String(spec.name, "", fmt.Sprintf("corpus root for %s (%s)", spec.name, strings.Join(spec.exts, " ")))
 	}
 	limit := fs.Int("limit", defaultLimit, "number of files to sample per language")
-	if err := fs.Parse(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+	if err := fs.Parse(args); err != nil {
+		return 2
 	}
 
 	var rows []row
@@ -103,18 +112,19 @@ func main() {
 		}
 		r, err := measure(*spec, root, *limit)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", spec.name, err)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "%s: %v\n", spec.name, err)
+			return 1
 		}
 		rows = append(rows, r)
 	}
 
 	if len(rows) == 0 {
-		fmt.Fprintln(os.Stderr, "no language corpus roots given; pass at least one -python/-typescript/-javascript/-rust flag")
-		os.Exit(2)
+		fmt.Fprintln(stderr, "no language corpus roots given; pass at least one -python/-typescript/-javascript/-rust flag")
+		return 2
 	}
 
-	printTable(rows, gotreesitterVersion())
+	printTable(stdout, rows, gotreesitterVersion())
+	return 0
 }
 
 // measure selects, hashes, and parses one language's corpus.
@@ -122,6 +132,9 @@ func measure(spec languageSpec, root string, limit int) (row, error) {
 	rel, err := selectFiles(root, spec, limit)
 	if err != nil {
 		return row{}, err
+	}
+	if len(rel) == 0 {
+		return row{}, fmt.Errorf("no files with extensions %s under %s", strings.Join(spec.exts, ", "), root)
 	}
 	errs, err := countParseErrors(root, rel, spec)
 	if err != nil {
@@ -182,13 +195,30 @@ func listHash(paths []string) string {
 // repo's TreeError would flag: the root carries ERROR nodes or the parser
 // stopped before the end of input.
 func hasParseError(content []byte, lang *gotreesitter.Language) (bool, error) {
-	parser := gotreesitter.NewParser(lang)
+	return hasParseErrorWith(gotreesitter.NewParser(lang), content)
+}
+
+// hasParseErrorWith parses content with parser and reports the ErrParseTree
+// condition. Split from hasParseError so a test can configure a parser that
+// stops early and prove that half of the condition is actually reached.
+func hasParseErrorWith(parser *gotreesitter.Parser, content []byte) (bool, error) {
 	tree, err := parser.Parse(content)
 	if err != nil {
 		return false, err
 	}
 	defer tree.Release()
-	return tree.RootNode().HasError() || tree.ParseStoppedEarly(), nil
+	return treeErrored(tree.RootNode().HasError(), tree.ParseStoppedEarly()), nil
+}
+
+// treeErrored reports whether a parse outcome is the repo's ErrParseTree
+// condition: the root carries ERROR nodes, or the parser stopped before
+// accepting the whole input. It mirrors internal/semantic/treesitter.TreeError
+// exactly, so the ERROR count this benchmark prints agrees with the number the
+// chunker pipeline would report (callers and refs read that count). Omitting
+// the stoppedEarly half would let a parse the parser did not finish be counted
+// as clean.
+func treeErrored(hasError, stoppedEarly bool) bool {
+	return hasError || stoppedEarly
 }
 
 // countParseErrors parses each selected file with the grammar the chunker uses
@@ -228,16 +258,16 @@ func gotreesitterVersion() string {
 	return "unknown"
 }
 
-// printTable writes an aligned table to os.Stdout.
-func printTable(rows []row, version string) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(w, "LANGUAGE\tROOT\tGOTREESITTER\tSHA256 (file list)\tERRORS\n")
+// printTable writes an aligned table to w.
+func printTable(w io.Writer, rows []row, version string) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(tw, "LANGUAGE\tROOT\tGOTREESITTER\tSHA256 (file list)\tERRORS\n")
 	for _, r := range rows {
 		v := r.version
 		if v == "" {
 			v = version
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\n", r.language, r.root, v, r.hash, r.errors)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\n", r.language, r.root, v, r.hash, r.errors)
 	}
-	w.Flush()
+	tw.Flush()
 }
