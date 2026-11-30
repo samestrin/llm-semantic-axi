@@ -377,6 +377,76 @@ func TestSetupCodexConfigMergeKeepsEverythingElse(t *testing.T) {
 	}
 }
 
+// TestSetupCodexConfigHooksLineKeepsTrailingComment defends "comments and key
+// order survive": planCodexConfig once rebuilt the whole hooks line, silently
+// dropping a trailing comment the user wrote. Only the value may be rebuilt;
+// prefix spacing, the comment and the line ending must survive byte-for-byte.
+func TestSetupCodexConfigHooksLineKeepsTrailingComment(t *testing.T) {
+	cases := map[string][2]string{
+		"trailing comment":             {"[features]\nhooks = false # keep me\n", "[features]\nhooks = true # keep me\n"},
+		"no space before comment":      {"[features]\nhooks = false# keep me\n", "[features]\nhooks = true# keep me\n"},
+		"tight spacing":                {"[features]\nhooks=false # keep me\n", "[features]\nhooks=true # keep me\n"},
+		"indented":                     {"[features]\n  hooks = false # keep me\n", "[features]\n  hooks = true # keep me\n"},
+		"extra spacing kept":           {"[features]\nhooks =   false   # keep me\n", "[features]\nhooks =   true   # keep me\n"},
+		"hash inside basic string":     {"[features]\nhooks = \"off#x\" # keep me\n", "[features]\nhooks = true # keep me\n"},
+		"hash inside literal string":   {"[features]\nhooks = 'off#x' # keep me\n", "[features]\nhooks = true # keep me\n"},
+		"escaped quote in string":      {"[features]\nhooks = \"a\\\"#b\" # keep me\n", "[features]\nhooks = true # keep me\n"},
+		"one-line multiline string":    {"[features]\nhooks = \"\"\"a#b\"\"\" # keep me\n", "[features]\nhooks = true # keep me\n"},
+		"quote before close delimiter": {"[features]\nhooks = \"\"\"a\"\"\"\" # keep me\n", "[features]\nhooks = true # keep me\n"},
+		"comment with equals bracket":  {"[features]\nhooks = false # x = [y]\n", "[features]\nhooks = true # x = [y]\n"},
+		"crlf":                         {"[features]\r\nhooks = false # keep me\r\n", "[features]\r\nhooks = true # keep me\r\n"},
+		"no comment":                   {"[features]\nhooks = false\n", "[features]\nhooks = true\n"},
+		"other keys untouched":         {"# top\n[features]\nweb_search = true # keep\nhooks = false # keep me\n[profiles.fast]\nmodel = \"mini\"\n", "# top\n[features]\nweb_search = true # keep\nhooks = true # keep me\n[profiles.fast]\nmodel = \"mini\"\n"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, codexConfigRel)
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.WriteFile(p, []byte(tc[0]), 0o644)
+			if err := runSetup(&bytes.Buffer{}, dir, setupOptions{targets: []string{"codex"}}); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(p)
+			if string(got) != tc[1] {
+				t.Errorf("config = %q, want %q", got, tc[1])
+			}
+		})
+	}
+}
+
+// TestTomlCommentIndex defends the quote-aware comment split: a '#' inside a
+// string value must not be mistaken for a comment (that would truncate the
+// value and corrupt the line), and a quote left open on the line must report
+// no comment so planCodexConfig falls back to its decode-and-refuse guard.
+func TestTomlCommentIndex(t *testing.T) {
+	cases := map[string]struct {
+		in   string
+		want int
+	}{
+		"plain value":            {" false", -1},
+		"comment":                {" false # x", 7},
+		"hash in basic string":   {` "a#b" # x`, 7},
+		"hash in literal string": {` 'a#b' # x`, 7},
+		"escaped quote":          {` "a\"#b" # x`, 9},
+		"escaped backslash":      {` "a\\" # x`, 7},
+		"empty strings":          {` '' # x`, 4},
+		"multiline on one line":  {` """a#b""" # x`, 11},
+		"extra closing quotes":   {` """a"""" # x`, 10},
+		"open basic string":      {` "abc`, -1},
+		"open literal string":    {` 'abc`, -1},
+		"open multiline string":  {` """abc`, -1},
+		"escape at end":          {` "abc\`, -1},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tomlCommentIndex(tc.in); got != tc.want {
+				t.Errorf("tomlCommentIndex(%q) = %d, want %d", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestSetupRefusesCodexConfigItCannotMergeSafely defends "never overwrite what
 // we cannot merge": an unparseable config, or features defined in a form a
 // line edit cannot reach, fails the whole run and leaves every file as it was.
@@ -385,6 +455,10 @@ func TestSetupRefusesCodexConfigItCannotMergeSafely(t *testing.T) {
 		"unparseable":         "model = \n",
 		"inline features":     "features = { web_search = true }\n",
 		"dotted features key": "features.web_search = true\n",
+		// A hooks value that spans lines cannot be rebuilt by a single-line
+		// edit; refuse instead of corrupting it or dropping its comment.
+		"multiline hooks array":  "[features]\nhooks = [\n  false,\n] # keep me\n",
+		"multiline hooks string": "[features]\nhooks = \"\"\"\nfalse\"\"\" # keep me\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
