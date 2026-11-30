@@ -1,6 +1,9 @@
 package semantic
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // TestFilterByThreshold defends the shared rerank-threshold filter (debt row
 // bee8404ef1b1448e): the block used to be copy-pasted in SearchWithStatus and
@@ -81,5 +84,37 @@ func TestFilterByThreshold_NilInput(t *testing.T) {
 	got := filterByThreshold(nil, 0.5)
 	if len(got) != 0 {
 		t.Fatalf("filterByThreshold(nil) = %v, want empty", got)
+	}
+}
+
+// TestSearch_RerankThresholdDropsLowScoringCandidates defends the rerank-threshold
+// step in applyReranking, which now shares filterByThreshold with the fallback
+// paths. The existing TestPrefilterSearch_AppliesReranking has a single candidate
+// above the cutoff, so it cannot notice the filter being dropped; here two of the
+// three reranked candidates score below RerankThreshold and must be removed.
+func TestSearch_RerankThresholdDropsLowScoringCandidates(t *testing.T) {
+	storage := prefilterFixture(t)
+	embedder := &tableEmbedder{fallback: []float32{0.9, 0.5, 0.1, 0}}
+	reranker := &stubReranker{scores: map[string]float32{
+		"func Widget() { spinner() }": 0.9,
+		"func Gadget() { lever() }":   0.2,
+		"func Doodad() { crank() }":   0.4,
+	}}
+	searcher := NewSearcherWithReranker(storage, embedder, reranker)
+
+	results, err := searcher.Search(context.Background(), "anything", SearchOptions{
+		TopK: 3, Rerank: true, RerankThreshold: 0.5,
+	})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if reranker.calls != 1 {
+		t.Fatalf("reranker called %d times, want 1", reranker.calls)
+	}
+	if len(results) != 1 || results[0].Chunk.ID != "a" {
+		t.Fatalf("got %d results, want only chunk a (b=0.2 and c=0.4 are below RerankThreshold 0.5)", len(results))
+	}
+	if results[0].Score != 0.9 {
+		t.Errorf("score = %v, want the reranker score 0.9", results[0].Score)
 	}
 }
