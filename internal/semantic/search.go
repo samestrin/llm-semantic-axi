@@ -117,13 +117,7 @@ func (s *Searcher) SearchWithStatus(ctx context.Context, query string, opts Sear
 			// The candidate search disabled the caller's embedding threshold for
 			// reranking, so restore it before returning the fallback results.
 			if opts.Threshold > 0 {
-				filtered := results[:0]
-				for _, result := range results {
-					if result.Score >= opts.Threshold {
-						filtered = append(filtered, result)
-					}
-				}
-				results = filtered
+				results = filterByThreshold(results, opts.Threshold)
 			}
 		}
 	}
@@ -138,6 +132,20 @@ func (s *Searcher) SearchWithStatus(ctx context.Context, query string, opts Sear
 	s.applyRelevanceLabels(ctx, results)
 
 	return results, rerankErr, nil
+}
+
+// filterByThreshold keeps the results whose Score is at least threshold,
+// preserving their order. It is the one threshold filter shared by the
+// rerank-error fallbacks in SearchWithStatus and PrefilterSearchWithStatus and
+// by applyReranking's rerank-threshold step, so the copies cannot drift.
+func filterByThreshold(results []SearchResult, threshold float32) []SearchResult {
+	filtered := results[:0]
+	for _, r := range results {
+		if r.Score >= threshold {
+			filtered = append(filtered, r)
+		}
+	}
+	return filtered
 }
 
 // applyReranking reranks results using the cross-encoder and updates scores
@@ -170,13 +178,7 @@ func (s *Searcher) applyReranking(ctx context.Context, query string, results []S
 
 	// Apply reranker threshold
 	if opts.RerankThreshold > 0 {
-		filtered := results[:0]
-		for _, r := range results {
-			if r.Score >= opts.RerankThreshold {
-				filtered = append(filtered, r)
-			}
-		}
-		results = filtered
+		results = filterByThreshold(results, opts.RerankThreshold)
 	}
 
 	// Apply TopK limit
@@ -386,13 +388,7 @@ func (s *Searcher) PrefilterSearchWithStatus(ctx context.Context, query string, 
 			// The candidate search disabled the caller's embedding threshold for
 			// reranking, so restore it before returning the fallback results.
 			if opts.Threshold > 0 {
-				filtered := results[:0]
-				for _, result := range results {
-					if result.Score >= opts.Threshold {
-						filtered = append(filtered, result)
-					}
-				}
-				results = filtered
+				results = filterByThreshold(results, opts.Threshold)
 			}
 		}
 	}
