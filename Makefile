@@ -6,11 +6,10 @@ BUILD_DIR  := build
 DIST_DIR   := dist
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
-COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo "dev")
 
 # Version is stamped into each binary's own package. Both targets are vars
 # rather than consts, because -X rewrites a symbol and a const has none.
-CLI_LDFLAGS := -ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)"
+CLI_LDFLAGS := -ldflags "-s -w -X main.version=$(VERSION)"
 MCP_LDFLAGS := -ldflags "-s -w -X main.serverVersion=$(VERSION)"
 
 PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64
