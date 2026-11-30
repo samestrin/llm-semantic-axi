@@ -14,13 +14,10 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// Both are stamped at build time with -X main.version / -X main.commit, so the
-// binary reports the tag it was built from. They were hardcoded at "1.5.0"
-// inside llm-tools, which had no semantic build targets at all.
-var (
-	version = "dev"
-	commit  = "dev"
-)
+// version is stamped at build time with -X main.version, so the binary
+// reports the tag it was built from. It was hardcoded at "1.5.0" inside
+// llm-tools, which had no semantic build targets at all.
+var version = "dev"
 
 func main() {
 	rootCmd := commands.RootCmd()

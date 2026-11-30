@@ -27,9 +27,8 @@ jobs:
       - name: build all platforms
         run: |
           VERSION="${GITHUB_REF_NAME}"
-          COMMIT="$(git rev-parse --short HEAD)"
           mkdir -p dist
-          CLI_LDFLAGS="-s -w -X main.version=$VERSION -X main.commit=$COMMIT"
+          CLI_LDFLAGS="-s -w -X main.version=$VERSION"
           MCP_LDFLAGS="-s -w -X main.serverVersion=$VERSION"
           for platform in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64; do
             os=${platform%/*}; arch=${platform#*/}
