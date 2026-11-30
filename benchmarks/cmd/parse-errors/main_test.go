@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	treesitter "github.com/samestrin/llm-semantic-axi/v2/internal/semantic/treesitter"
 )
 
 func TestSelectFilesSelectsSortsAndTruncates(t *testing.T) {
@@ -114,30 +116,41 @@ func TestCountParseErrorsCountsOnlyErrorFiles(t *testing.T) {
 }
 
 // TestLanguageSpecsMirrorChunkers locks the extension sets and grammar mapping
-// to the repo's tree-sitter chunkers, so a future chunker change that is not
-// reflected here fails loudly instead of silently skewing the measurement.
+// to the repo's tree-sitter chunkers. The extension expectations are derived
+// from each chunker's SupportedExtensions(), so a chunker that gains or drops
+// an extension without this tool following it fails here loudly instead of
+// silently skewing the measurement against a corpus the index would never
+// parse. The grammars stay pinned: which grammar parses which extension is the
+// tool's own mapping, and a wrong pick there changes the ERROR rate it
+// measures.
 func TestLanguageSpecsMirrorChunkers(t *testing.T) {
 	byName := make(map[string]languageSpec, len(languages))
 	for _, l := range languages {
 		byName[l.name] = l
 	}
 
+	// The expectation for each language is the chunker's own answer, not a
+	// copy of it typed into this file: adding an extension to a chunker without
+	// updating the tool must turn this test red.
 	cases := []struct {
-		name string
-		exts []string
+		name        string
+		chunkerExts func() []string
 	}{
-		{"python", []string{"py", "pyw", "pyi"}},
-		{"typescript", []string{"ts", "tsx", "mts", "cts"}},
-		{"javascript", []string{"js", "jsx", "mjs", "cjs"}},
-		{"rust", []string{"rs"}},
+		{"python", treesitter.NewPythonChunker().SupportedExtensions},
+		{"typescript", treesitter.NewTypeScriptChunker().SupportedExtensions},
+		{"javascript", treesitter.NewJSChunker().SupportedExtensions},
+		{"rust", treesitter.NewRustChunker().SupportedExtensions},
 	}
 	for _, c := range cases {
 		spec, ok := byName[c.name]
 		if !ok {
 			t.Fatalf("language %q missing from languages", c.name)
 		}
-		if !reflect.DeepEqual(spec.exts, c.exts) {
-			t.Errorf("%s extensions = %v, want %v", c.name, spec.exts, c.exts)
+		// Compare as sorted sets: the extension lists are registry keys, not
+		// ordered data, so a reordering in either place is not a divergence.
+		got, want := sortedExts(spec.exts), sortedExts(c.chunkerExts())
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s extensions = %v, want the chunker's %v", c.name, spec.exts, c.chunkerExts())
 		}
 	}
 
@@ -185,6 +198,14 @@ func findLanguage(t *testing.T, name string) languageSpec {
 	}
 	t.Fatalf("language %q not found", name)
 	return languageSpec{}
+}
+
+// sortedExts returns a sorted copy of exts, so extension lists can be compared
+// as sets: their order is not part of what the tool or the registry depends on.
+func sortedExts(exts []string) []string {
+	out := append([]string(nil), exts...)
+	sort.Strings(out)
+	return out
 }
 
 // writePath creates an empty file at the given slash-separated path under root.
