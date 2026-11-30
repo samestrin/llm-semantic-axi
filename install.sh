@@ -38,8 +38,7 @@ cd "$SCRIPT_DIR"
 # Stamped from the script's own checkout, so a run from another directory
 # does not stamp that directory's commit.
 VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo dev)"
-COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
-CLI_LDFLAGS="-s -w -X main.version=$VERSION -X main.commit=$COMMIT"
+CLI_LDFLAGS="-s -w -X main.version=$VERSION"
 MCP_LDFLAGS="-s -w -X main.serverVersion=$VERSION"
 
 # Check for go
