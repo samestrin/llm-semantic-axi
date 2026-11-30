@@ -477,10 +477,55 @@ var (
 	tomlHooksKeyRE    = regexp.MustCompile(`^\s*hooks\s*=`)
 )
 
+// tomlCommentIndex returns the index of the '#' that starts a trailing
+// comment in s (the text after '=' on one TOML line), or -1 when there is
+// none. A '#' inside a quoted string is not a comment. An unterminated quote
+// means the value spans lines; -1 then makes the caller rebuild the whole
+// value region, which the decode-and-compare check in planCodexConfig refuses.
+func tomlCommentIndex(s string) int {
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == '#':
+			return i
+		case c == '"' || c == '\'':
+			delim := strings.Repeat(string(c), 3)
+			if strings.HasPrefix(s[i:], delim) {
+				j := strings.Index(s[i+3:], delim)
+				if j < 0 {
+					return -1 // multiline string: no safe split on this line
+				}
+				i += 3 + j + 3
+				// Up to two extra quotes belong to the content, not the
+				// closing delimiter (TOML multiline basic/literal strings).
+				for n := 0; n < 2 && i < len(s) && s[i] == c; n++ {
+					i++
+				}
+				continue
+			}
+			for i++; i < len(s) && s[i] != c; i++ {
+				if c == '"' && s[i] == '\\' {
+					i++ // skip the escaped character
+				}
+			}
+			if i >= len(s) {
+				return -1 // unterminated on this line
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return -1
+}
+
 // planCodexConfig turns on [features] hooks in .codex/config.toml, without
 // which Codex ignores .codex/hooks.json. It edits lines rather than
-// re-encoding, so comments and key order survive, then decodes the result and
-// refuses unless the only change is features.hooks = true.
+// re-encoding, so comments and key order survive: on an existing hooks line
+// only the value is rebuilt, keeping the key's spacing, any trailing comment
+// and the line ending byte-for-byte. A hooks value that spans lines cannot be
+// rebuilt by a line edit; that shape is refused, not edited. It then decodes
+// the result and refuses unless the only change is features.hooks = true.
 func planCodexConfig(path string) (setupAction, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -510,8 +555,20 @@ func planCodexConfig(path string) (setupAction, error) {
 			}
 		}
 		if j := slices.IndexFunc(lines[header+1:end], tomlHooksKeyRE.MatchString); j >= 0 {
-			line := lines[header+1+j]
-			lines[header+1+j] = "hooks = true" + line[len(strings.TrimRight(line, "\r\n")):]
+			idx := header + 1 + j
+			body := strings.TrimRight(lines[idx], "\r\n")
+			eol := lines[idx][len(body):]
+			eq := strings.Index(body, "=") // tomlHooksKeyRE guarantees one
+			rest := body[eq+1:]
+			vs := len(rest) - len(strings.TrimLeft(rest, " \t"))
+			end := len(rest)
+			if ci := tomlCommentIndex(rest); ci >= 0 {
+				end = ci
+			}
+			for end > vs && (rest[end-1] == ' ' || rest[end-1] == '\t') {
+				end-- // keep the whitespace before the comment (or EOL)
+			}
+			lines[idx] = body[:eq+1] + rest[:vs] + "true" + rest[end:] + eol
 		} else {
 			if !strings.HasSuffix(lines[header], "\n") {
 				lines[header] += "\n"

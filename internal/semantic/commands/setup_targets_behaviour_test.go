@@ -415,6 +415,38 @@ func TestSetupCodexConfigHooksLineKeepsTrailingComment(t *testing.T) {
 	}
 }
 
+// TestTomlCommentIndex defends the quote-aware comment split: a '#' inside a
+// string value must not be mistaken for a comment (that would truncate the
+// value and corrupt the line), and a quote left open on the line must report
+// no comment so planCodexConfig falls back to its decode-and-refuse guard.
+func TestTomlCommentIndex(t *testing.T) {
+	cases := map[string]struct {
+		in   string
+		want int
+	}{
+		"plain value":            {" false", -1},
+		"comment":                {" false # x", 7},
+		"hash in basic string":   {` "a#b" # x`, 7},
+		"hash in literal string": {` 'a#b' # x`, 7},
+		"escaped quote":          {` "a\"#b" # x`, 9},
+		"escaped backslash":      {` "a\\" # x`, 7},
+		"empty strings":          {` '' # x`, 4},
+		"multiline on one line":  {` """a#b""" # x`, 11},
+		"extra closing quotes":   {` """a"""" # x`, 10},
+		"open basic string":      {` "abc`, -1},
+		"open literal string":    {` 'abc`, -1},
+		"open multiline string":  {` """abc`, -1},
+		"escape at end":          {` "abc\`, -1},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tomlCommentIndex(tc.in); got != tc.want {
+				t.Errorf("tomlCommentIndex(%q) = %d, want %d", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestSetupRefusesCodexConfigItCannotMergeSafely defends "never overwrite what
 // we cannot merge": an unparseable config, or features defined in a form a
 // line edit cannot reach, fails the whole run and leaves every file as it was.
