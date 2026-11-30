@@ -2,9 +2,10 @@ package llmsemantic_test
 
 // These tests run install.sh, the from-source installer, with a fake `go` and
 // a PATH holding only the tools it needs. They defend the review round 2 item
-// 3 findings: on stock macOS, which has no `timeout`, `sudo ./install.sh`
-// installed both binaries and then exited 127 in its verify step; and a run
-// from another directory stamped that directory's commit into the binaries.
+// 3 finding: on stock macOS, which has no `timeout`, `sudo ./install.sh`
+// installed both binaries and then exited 127 in its verify step. The round's
+// other finding, a wrong-directory commit stamp, no longer applies: the stamp
+// was never read by the CLI, so Epic 42 removed it.
 
 import (
 	"os"
@@ -31,8 +32,8 @@ chmod +x "$out"
 
 // installEnv copies install.sh into a fresh git repository with one commit,
 // and builds a bin directory holding only the tools the script needs, plus
-// the given extra scripts. It returns the repo, the bin dir and the commit.
-func installEnv(t *testing.T, extra map[string]string) (repo, bin, commit string) {
+// the given extra scripts. It returns the repo and the bin dir.
+func installEnv(t *testing.T, extra map[string]string) (repo, bin string) {
 	t.Helper()
 	repo = t.TempDir()
 	src, err := os.ReadFile("install.sh")
@@ -53,7 +54,6 @@ func installEnv(t *testing.T, extra map[string]string) (repo, bin, commit string
 	git("init", "-q")
 	git("add", "install.sh")
 	git("commit", "-q", "-m", "init")
-	commit = git("rev-parse", "--short", "HEAD")
 
 	bin = t.TempDir()
 	for _, tool := range []string{"git", "dirname", "mkdir", "rm", "cp", "chmod"} {
@@ -74,7 +74,7 @@ func installEnv(t *testing.T, extra map[string]string) (repo, bin, commit string
 			t.Fatal(err)
 		}
 	}
-	return repo, bin, commit
+	return repo, bin
 }
 
 // runInstall runs install.sh from an unrelated directory into a temp INSTALL_DIR.
@@ -99,20 +99,16 @@ func runInstall(t *testing.T, repo, bin string) (string, string, int) {
 }
 
 // TestInstallShVerifiesWithoutTimeout: with neither `timeout` nor `gtimeout`
-// on PATH, as on stock macOS, the install must verify both binaries and exit
-// 0, and stamp the commit of the script's own repository.
+// on PATH, as on stock macOS, the install must install and verify both
+// binaries and exit 0.
 func TestInstallShVerifiesWithoutTimeout(t *testing.T) {
-	repo, bin, commit := installEnv(t, nil)
+	repo, bin := installEnv(t, nil)
 	out, dest, code := runInstall(t, repo, bin)
 	if code != 0 || !strings.Contains(out, "All binaries installed successfully") {
 		t.Fatalf("install.sh exit %d without timeout on PATH:\n%s", code, out)
 	}
-	cli, err := os.ReadFile(filepath.Join(dest, "llm-semantic"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(cli), "main.commit="+commit) {
-		t.Errorf("run from another directory stamped the wrong commit; want %s:\n%s", commit, cli)
+	if _, err := os.Stat(filepath.Join(dest, "llm-semantic")); err != nil {
+		t.Errorf("llm-semantic not installed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dest, "llm-semantic-mcp")); err != nil {
 		t.Errorf("llm-semantic-mcp not installed: %v", err)
@@ -124,7 +120,7 @@ func TestInstallShVerifiesWithoutTimeout(t *testing.T) {
 func TestInstallShUsesGtimeoutWhenThatIsAllThereIs(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "gtimeout-used")
 	gtimeout := "#!/bin/sh\necho x >> " + marker + "\nshift\nexec \"$@\"\n"
-	repo, bin, _ := installEnv(t, map[string]string{"gtimeout": gtimeout})
+	repo, bin := installEnv(t, map[string]string{"gtimeout": gtimeout})
 	out, _, code := runInstall(t, repo, bin)
 	if code != 0 {
 		t.Fatalf("install.sh exit %d with only gtimeout on PATH:\n%s", code, out)
@@ -138,7 +134,7 @@ func TestInstallShUsesGtimeoutWhenThatIsAllThereIs(t *testing.T) {
 // INSTALL_DIR that did not exist yet failed the writability check and was
 // misreported as "must be run with sudo" (and, as root, died at cp).
 func TestInstallShCreatesAMissingInstallDir(t *testing.T) {
-	repo, bin, _ := installEnv(t, nil)
+	repo, bin := installEnv(t, nil)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not available")
