@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -190,6 +193,51 @@ func TestBuild_BothBinariesAreStampedFromTheSameVersion(t *testing.T) {
 	}
 	if !strings.Contains(mcp, "-X main.serverVersion=$(VERSION)") {
 		t.Errorf("MCP_LDFLAGS does not stamp main.serverVersion from $(VERSION): %q", mcp)
+	}
+}
+
+// TestBuild_NoDeadCommitStamp defends debt row 55a477ff1652cc76 / epic 42 T3:
+// `commit` was stamped by the Makefile and the release workflow but read
+// nowhere, so the stamp said the binary carried information it did not have.
+// The var and both -X main.commit flags were deleted; this test fails if a
+// future edit re-adds the dead var or either stamp. (install.sh's stamp is
+// epic 42 T4's half of the row.)
+func TestBuild_NoDeadCommitStamp(t *testing.T) {
+	for _, path := range []string{
+		filepath.Join("..", "..", "Makefile"),
+		filepath.Join("..", "..", ".github", "workflows", "release.yml"),
+		"main.go",
+	} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if strings.Contains(string(b), "main.commit") {
+			t.Errorf("%s still references main.commit; the stamp is read nowhere", path)
+		}
+	}
+
+	// The declaration itself must stay gone too: a var with no reader is the
+	// same dead stamp even without an -X flag.
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "main.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse main.go: %v", err)
+	}
+	for _, decl := range f.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			if vs, ok := spec.(*ast.ValueSpec); ok {
+				for _, name := range vs.Names {
+					if name.Name == "commit" {
+						t.Errorf("main.go declares %q again; nothing reads it", name.Name)
+					}
+				}
+			}
+		}
 	}
 }
 
