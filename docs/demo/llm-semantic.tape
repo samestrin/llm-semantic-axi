@@ -28,7 +28,7 @@ Sleep 2s
 
 Type 'llm-semantic search "retry embedding requests with backoff" --type method --top 2 --rerank-candidates 10'
 Enter
-Sleep 10s
+Sleep 6s
 
 Type "clear"
 Enter
