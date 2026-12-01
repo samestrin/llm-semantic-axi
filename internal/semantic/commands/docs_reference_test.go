@@ -138,6 +138,32 @@ func TestLanguagesDocKeepsCallEdgeLimits(t *testing.T) {
 	}
 }
 
+// TestLanguagesDocStatesDeclarationFileImportName defends epic 46 T2 (debt row
+// 62f906132636c993): the JS/TS imports paragraph must state the rule T1's test
+// pins in code -- a declaration-file import is named without the `.d`, so
+// `./types.d.ts` and the extensionless `./types.d` are both `types`, and only
+// a module actually named `d` keeps that name. A doc that drops the sentence
+// leaves the changed edge names undocumented, so `refs` output a user cannot
+// explain.
+func TestLanguagesDocStatesDeclarationFileImportName(t *testing.T) {
+	page := readPublicDoc(t, "docs/languages.md")
+	para := paragraphStartingWith(page, "An `imports` edge, in any language")
+	if para == "" {
+		t.Fatal("docs/languages.md lost the imports paragraph starting `An `imports` edge, in any language`")
+	}
+	for _, want := range []string{
+		"`./types.d.ts`",
+		"the extensionless `./types.d`",
+		"are both named `types`",
+		"(`./d`, `./d.d.ts`)",
+		"keeps that name",
+	} {
+		if !strings.Contains(para, want) {
+			t.Errorf("docs/languages.md imports paragraph lost %s, so it no longer states the rule the T1 test pins", want)
+		}
+	}
+}
+
 // TestReadmeDocumentationSectionLinksReferencePages defends the README side of
 // the move: the reference pages must stay reachable from a Documentation
 // section, docs/axi-audit.md must stay linked as history, every link must resolve
