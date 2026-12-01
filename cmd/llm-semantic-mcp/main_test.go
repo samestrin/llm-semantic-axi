@@ -575,8 +575,10 @@ func TestServer_InstructionsStateTheRegisteredToolCount(t *testing.T) {
 
 func TestBinary_VersionFlagsPrintTheBareVersionAndExitZero(t *testing.T) {
 	// -v, -V and --version must print only the version and exit 0 without
-	// starting the server: the CLI binary is pointed at a path that does not
-	// exist, so a run() that consulted it would exit 1, and stdin is closed.
+	// starting the server. The assertions prove exactly that: exit 0, the
+	// bare version on stdout, and no "started" or "ERROR" on stderr. The
+	// child never sets mcpserver.BinaryPath, so nothing here proves that the
+	// CLI binary path was consulted.
 	for _, flag := range []string{"-v", "-V", "--version"} {
 		t.Run(flag, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], flag)
