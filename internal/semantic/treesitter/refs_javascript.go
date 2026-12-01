@@ -189,7 +189,9 @@ func jsCallName(fn *gotreesitter.Node, lang *gotreesitter.Language, content []by
 
 // jsImportSuffixes are the module extensions and test conventions stripped
 // from a path import's final segment, repeatedly ("./a.spec.test.js" -> "a").
-var jsImportSuffixes = []string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".json", ".test", ".spec"}
+// ".d" is the TypeScript declaration-file marker, so "./types.d.ts" and the
+// extensionless "./types.d" both name "types", as "./types.ts" does.
+var jsImportSuffixes = []string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".json", ".test", ".spec", ".d"}
 
 // jsImportName turns an import source into its last path segment: "./util/io.js"
 // -> "io", "lodash/debounce" -> "debounce", "react" -> "react". Imports edges
@@ -200,7 +202,8 @@ var jsImportSuffixes = []string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".
 // stripped; a bare package specifier keeps its dots, since `lodash.debounce`
 // and `chart.js` are package names, not file names (epic 40 T4). A suffix is
 // stripped only while a non-empty name remains, so a dotfile such as
-// "./.hidden" or "./.test" keeps its name.
+// "./.hidden" or "./.test" keeps its name, and a module named "d" ("./d",
+// "./d.d.ts") keeps "d".
 func jsImportName(source string) string {
 	source = strings.Trim(source, "\"'`")
 	name := source[strings.LastIndex(source, "/")+1:]
