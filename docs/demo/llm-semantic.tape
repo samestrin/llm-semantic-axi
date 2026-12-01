@@ -6,17 +6,27 @@
 Output docs/demo/llm-semantic.gif
 
 Set Shell "bash"
-Set FontSize 16
-Set Width 1200
-Set Height 640
-Set Padding 16
-Set TypingSpeed 40ms
+Set FontFamily "JetBrains Mono"
+Set FontSize 18
+Set Width 1000
+Set Height 620
+Set Padding 24
+Set MarginFill "#1e1e2e"
+Set BorderRadius 8
+Set Theme "Catppuccin Mocha"
+Set TypingSpeed 30ms
+Set PlaybackSpeed 1.5
+
+Hide
+Type "export PS1='llm-semantic demo $ '" Enter
+Type "clear" Enter
+Show
 
 Type "llm-semantic --version"
 Enter
 Sleep 2s
 
-Type 'llm-semantic search "retry embedding requests with backoff" --top 3'
+Type 'llm-semantic search "retry embedding requests with backoff" --type method --top 2 --rerank-candidates 10'
 Enter
 Sleep 10s
 
