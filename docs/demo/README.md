@@ -33,16 +33,16 @@ This writes `docs/demo/llm-semantic.gif`. Check the result is under 30 seconds b
 
 ## The committed render
 
-`llm-semantic.gif` was rendered on 2026-12-01 with the `v2.0.1` release binary, against a Qwen3-Embedding-4B endpoint, a Qwen3-Reranker-0.6B endpoint and a fresh index of this repository. It runs **15.4 seconds** at the tape's playback speed of 1.5 (about 23 seconds of real time), inside the 30-second budget.
+`llm-semantic.gif` was rendered on 2026-12-01 with the `v2.0.1` release binary, against a Qwen3-Embedding-4B endpoint, a Qwen3-Reranker-0.6B endpoint on one GPU (a GTX 1080 Ti) and a fresh index of this repository. It runs **12.9 seconds** at the tape's playback speed of 1.5 (about 19 seconds of real time), inside the 30-second budget.
 
 Three details of the tape come from that render:
 
-- The query is `retry embedding requests with backoff` with `--type method`, which ranks `EmbedBatch` (`internal/semantic/embedder.go`) first. Without the type filter, the tests that pin the retry loop rank above it.
-- `--rerank-candidates 10` keeps the reranked search short: the reranker ran on a CPU, where the default of 50 candidates took about 20 seconds.
-- `Sleep 10s` follows `search` because the reranked search took about 6 seconds. Shorten it only against a faster endpoint, and re-check the total.
+- The query is `retry embedding requests with backoff` with `--type method`, which ranks `EmbedBatch` (`internal/semantic/embedder.go`) first. Without the type filter, and with the same 10 candidates, a test that pins the retry loop ranks first.
+- `--rerank-candidates 10` keeps the reranked search short: it took 1.6 seconds, against 5.1 seconds with the default of 50 candidates. The top two results are the same.
+- `Sleep 6s` follows `search`: about 2 seconds for the search and 4 to read the results. Lengthen it for a slower endpoint, and re-check the total.
 
 To render with a reranker, also export its address:
 
 ```bash
-export LLM_SEMANTIC_RERANKER_API_URL=http://localhost:8477   # any endpoint that serves /v1/rerank
+export LLM_SEMANTIC_RERANKER_API_URL=http://localhost:8002   # any endpoint that serves /v1/rerank
 ```
