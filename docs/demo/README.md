@@ -33,11 +33,16 @@ This writes `docs/demo/llm-semantic.gif`. Check the result is under 30 seconds b
 
 ## The committed render
 
-`llm-semantic.gif` was rendered on 2026-11-11 from `main` stamped `v1.2.0`, against a Qwen3-Embedding-4B endpoint with its reranker and a fresh index of this repository. It runs **22.6 seconds** (565 frames at 40 ms each), inside the 30-second budget.
+`llm-semantic.gif` was rendered on 2026-12-01 with the `v2.0.1` release binary, against a Qwen3-Embedding-4B endpoint, a Qwen3-Reranker-0.6B endpoint and a fresh index of this repository. It runs **15.4 seconds** at the tape's playback speed of 1.5 (about 23 seconds of real time), inside the 30-second budget.
 
-That render is still the v1.2.0 one; it was not re-rendered for v2.0.0 or later. It types `--axi` after `search` and `callers`, which v1.2.0 needed for TOON, and its rows are v1.2.0's: v2.0.0 changed the default TOON rows of `callers` (see the CHANGELOG). The tape no longer passes `--axi`, because TOON is the default. Re-rendering needs VHS and a live embedding endpoint; when it is done (see [the release checklist](../release-checklist.md)), replace this paragraph with the new render's date, version and timing, and drop the caveat under the README's Demo heading.
+Three details of the tape come from that render:
 
-Two details of the tape come from that render:
+- The query is `retry embedding requests with backoff` with `--type method`, which ranks `EmbedBatch` (`internal/semantic/embedder.go`) first. Without the type filter, the tests that pin the retry loop rank above it.
+- `--rerank-candidates 10` keeps the reranked search short: the reranker ran on a CPU, where the default of 50 candidates took about 20 seconds.
+- `Sleep 10s` follows `search` because the reranked search took about 6 seconds. Shorten it only against a faster endpoint, and re-check the total.
 
-- The query is `retry embedding requests with backoff`, which ranks `EmbedBatch` (`internal/semantic/embedder.go`) first. The query used before it ranked a benchmark's list of queries first.
-- `Sleep 10s` follows `search` because a reranked search took about 6 seconds: the original 6-second pause cleared the screen before the results appeared. Shorten it only against a faster endpoint, and re-check the total.
+To render with a reranker, also export its address:
+
+```bash
+export LLM_SEMANTIC_RERANKER_API_URL=http://localhost:8477   # any endpoint that serves /v1/rerank
+```
