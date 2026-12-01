@@ -369,6 +369,57 @@ func TestJSImportName(t *testing.T) {
 	}
 }
 
+// Defends debt row 62f906132636c993 (epic 46 T1): a TypeScript declaration
+// file import, `./types.d.ts` or the extensionless `./types.d`, recorded the
+// name `types.d`, while `./types.ts` records `types`. The `.d` is stripped
+// like any other path suffix, so both name the module `types`. The strip
+// keeps a non-empty name, so a real module named `d` (`./d`, `./d.ts`,
+// `./d.d.ts`) still records `d`, and `.d` inside a name is left alone.
+func TestJSImportName_DeclarationFileSuffix(t *testing.T) {
+	cases := map[string]string{
+		"\"./types.d.ts\"":  "types",
+		"'./types.d'":       "types",
+		"../lib/types.d.ts": "types",
+		"./types.d.mts":     "types",
+		"./types.d.cts":     "types",
+		"./d":               "d",
+		"./d.ts":            "d",
+		"./d.d.ts":          "d",
+		"./lib/d.js":        "d",
+		"./.d":              ".d",
+		"./.d.ts":           ".d",
+		"./a.d.min":         "a.d.min",
+		"./types.dts":       "types.dts",
+		"types.d.ts":        "types.d.ts",
+	}
+	for source, want := range cases {
+		if got := jsImportName(source); got != want {
+			t.Errorf("jsImportName(%q) = %q, want %q", source, got, want)
+		}
+	}
+}
+
+// Defends debt row 62f906132636c993 end to end: the `imports` edge a chunker
+// records for a declaration file import carries `types`, not `types.d`.
+func TestJSRefs_DeclarationFileImportRecordsModuleName(t *testing.T) {
+	src := `import x from "./types.d.ts";
+import y from "./other.d";
+
+function f() {
+    require("./third.d.ts");
+}
+`
+	for _, path := range []string{"n.js", "n.ts"} {
+		t.Run(path, func(t *testing.T) {
+			assertRows(t, refRows(t, path, src),
+				"f imports types",
+				"f imports other",
+				"f imports third",
+			)
+		})
+	}
+}
+
 // Defends debt row 544b5ce505b7ccbc (epic 37 T3): `new Foo()` recorded no
 // edge, so `callers Foo` missed every construction. A bare constructor name
 // records a `calls` edge, with or without the argument list (`new Bar`
