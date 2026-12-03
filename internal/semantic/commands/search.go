@@ -343,7 +343,7 @@ func resultHelp(total int) []string {
 		}
 	}
 	return []string{
-		"Run `llm-semantic callers <name>` or `llm-semantic refs <name>` on a result to see its call sites (Go, JavaScript, TypeScript, Python and Rust)",
+		"Run `llm-semantic callers <name>` or `llm-semantic refs <name>` on a result to see its call sites (Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin)",
 		"Narrow with `--path <prefix>` or `--type <kind>`, or raise `--top` for more results",
 	}
 }

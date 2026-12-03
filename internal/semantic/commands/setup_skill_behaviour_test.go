@@ -140,8 +140,10 @@ func TestCommittedSkillFrontmatterIsValid(t *testing.T) {
 // Python and Rust, and the skill told an agent they work "for Go only" and
 // described "a Go symbol". An agent reading that stops asking about the other
 // four languages, which is the same silent wrong answer as an empty result
-// reported as "none exist". Both copies are checked, so neither the committed
-// file nor the text setup writes can carry the stale claim on its own.
+// reported as "none exist". Epic 28 added Java, C# and Kotlin, so the line
+// names all eight, and no line still counts "those five". Both copies are
+// checked, so neither the committed file nor the text setup writes can carry
+// the stale claim on its own.
 func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
 	_, committed := readCommittedSkill(t)
 	for _, copy := range []struct {
@@ -152,7 +154,7 @@ func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
 		{"setupSkillContent", setupSkillContent},
 	} {
 		lower := strings.ToLower(copy.text)
-		for _, stale := range []string{"go only", "a go symbol"} {
+		for _, stale := range []string{"go only", "a go symbol", "those five"} {
 			if strings.Contains(lower, stale) {
 				t.Errorf("%s still claims %q", copy.label, stale)
 			}
@@ -169,8 +171,8 @@ func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
 			t.Errorf("%s has no line documenting `llm-semantic callers`", copy.label)
 			continue
 		}
-		for _, lang := range []string{"Go", "JavaScript", "TypeScript", "Python", "Rust"} {
-			if !strings.Contains(edgesLine, lang) {
+		for _, lang := range callEdgeLanguages {
+			if !namesLanguage(edgesLine, lang) {
 				t.Errorf("%s: the callers/refs line does not name %s:\n%s", copy.label, lang, edgesLine)
 			}
 		}

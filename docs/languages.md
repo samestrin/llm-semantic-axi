@@ -13,10 +13,10 @@ Every extension `RegisterAllChunkers` registers, and what indexes it. A test (`T
 | Go | `.go` | Go (`go/ast`) | yes |
 | C | `.c` | tree-sitter | no |
 | C++ | `.cpp` `.cxx` `.cc` `.hpp` `.hxx` `.hh` `.h` | tree-sitter | no |
-| C# | `.cs` | tree-sitter | no |
-| Java | `.java` | tree-sitter | no |
+| C# | `.cs` | tree-sitter | yes |
+| Java | `.java` | tree-sitter | yes |
 | JavaScript | `.js` `.jsx` `.mjs` `.cjs` | tree-sitter | yes |
-| Kotlin | `.kt` `.kts` | tree-sitter | no |
+| Kotlin | `.kt` `.kts` | tree-sitter | yes |
 | PHP | `.php` `.php5` `.php7` `.phtml` | tree-sitter | no |
 | Python | `.py` `.pyi` `.pyw` | tree-sitter | yes |
 | Ruby | `.rb` | tree-sitter | no |
