@@ -29,7 +29,7 @@
 # root; `$B` is `go build -o $B ./cmd/llm-semantic`, run in an empty
 # directory):
 #   1. TOON default: internal/semantic/commands/axi.go:39-44 (resolveOutputMode:
-#      TOON unless --json or --plain); internal/semantic/commands/root.go:244-250
+#      TOON unless --json or --plain); internal/semantic/commands/root.go:259-265
 #      (--json, --plain, and --axi accepted as a no-op);
 #      internal/semantic/mcpserver/handlers.go:162 (MCP adds --axi, which
 #      changes nothing) and handlers.go:234-256 (withPositionals puts tool
@@ -48,7 +48,7 @@
 #   3. Totals and empty states: search.go:320 (axiResultList carries `total`),
 #      search.go:627-635 (index_empty vs no_match),
 #      internal/semantic/commands/refs.go:199 ("not indexed for edges") and
-#      refs.go:299,438 (callers/refs TOON payloads state `total`);
+#      refs.go:310,451 (callers/refs TOON payloads state `total`);
 #      internal/semantic/commands/memory.go:1089,1563
 #      (markMemoryListZeroResults/markMemoryStatsZeroResults: store_empty vs
 #      no_match, with a message and an empty result list, never null).
@@ -64,24 +64,24 @@
 #      (incompleteError) and cmd/llm-semantic/main.go:38 (a result that is
 #      its own failure report is not printed twice); test
 #      TestMain_IndexWithEveryFileFailingExitsOneWithOneDocument.
-#   5. No prompts: internal/semantic/commands/collection.go:83 and
+#   5. No prompts: internal/semantic/commands/collection.go:91-93 and
 #      internal/semantic/commands/memory.go:1748 (refuse without --force /
 #      --yes); test TestCollectionDeleteWithoutForceRefusesAndNeverPrompts.
 #   6. setup: internal/semantic/commands/setup.go:241-257 (the files per
-#      target), setup.go:28 (hook command `index-status || true`),
+#      target), setup.go:29 (hook command `index-status || true`),
 #      setup.go:395-461 (SessionStart in .claude/settings.json and
-#      .codex/hooks.json), setup.go:529-558 (planCodexConfig writes
-#      `[features] hooks = true` in .codex/config.toml at :558),
+#      .codex/hooks.json), setup.go:529-576 (planCodexConfig writes
+#      `[features] hooks = true` in .codex/config.toml at :576),
 #      setup.go:620-645 (OpenCode plugin on session.created), setup.go:297-306
 #      (refuseHomeDir, exit 2) and setup.go:322-354 (checkInsideDir refuses a
 #      symlink out of the project, exit 1); `$B setup --dry-run` lists the
 #      five files; tests in setup_targets_behaviour_test.go and
 #      setup_safety_test.go.
-#   7. Bare run: internal/semantic/commands/root.go:98-134 (not_indexed and
+#   7. Bare run: internal/semantic/commands/root.go:111-145 (not_indexed and
 #      the next step); `$B` in an empty directory exits 0 with
 #      `status: not_indexed` and a `help` list.
-#   8. --json schema: search.go:290-291 and :396 (outputJSON prints the bare
-#      result array, no total, no help); refs.go:301,440 (callers/refs --json
+#   8. --json schema: search.go:396 (outputJSON prints the bare
+#      result array, no total, no help); refs.go:312,453 (callers/refs --json
 #      keep `count`); test TestSearchJSONAndPlainHaveNoHelp.
 #   9. Call-edge languages: the only ExtractRefs implementations are
 #      internal/semantic/refs_go.go:14,
