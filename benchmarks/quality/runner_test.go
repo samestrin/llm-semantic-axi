@@ -1,0 +1,240 @@
+package quality
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/samestrin/llm-semantic-axi/v2/benchmarks"
+	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
+)
+
+// recordingEmbedder captures the exact enriched strings the indexer sends.
+type recordingEmbedder struct {
+	embedder
+	texts map[string]bool
+}
+
+func (e *recordingEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32, error) {
+	for _, text := range texts {
+		e.texts[text] = true
+	}
+	return e.embedder.EmbedBatch(ctx, texts)
+}
+
+func writeTestCache(t *testing.T, root string) string {
+	t.Helper()
+	recorder := &recordingEmbedder{
+		embedder: embedder{benchmarks.HashEmbedder{Dims: 64}},
+		texts:    map[string]bool{},
+	}
+	_, err := IndexWithEmbedder(context.Background(), root, filepath.Join(t.TempDir(), "record.db"), recorder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vectors := make(map[string][]float32, len(recorder.texts))
+	for text := range recorder.texts {
+		v := recorder.embedder.h.Vector(text)
+		vectors[text] = make([]float32, len(v))
+		for i, x := range v {
+			vectors[text][i] = float32(x)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "embeddings.cache")
+	if err := SaveCache(path, "test-real-model", vectors); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeRunnerCorpus(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	source := `package sample
+
+// Authenticate validates a bearer token.
+func Authenticate(token string) error { return nil }
+
+// RenderInvoice formats an invoice for a customer.
+func RenderInvoice(customer string) string { return customer }
+`
+	if err := os.WriteFile(filepath.Join(root, "sample.go"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func writeRunnerQueries(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "queries.yaml")
+	data := `queries:
+  - id: auth
+    kind: concept
+    queries: [How is a bearer token authenticated?]
+    labels: [{file: sample.go, symbol: Authenticate, line: 4, grade: 2}]
+  - id: invoice
+    kind: name
+    queries: [RenderInvoice]
+    labels: [{file: sample.go, symbol: RenderInvoice, line: 7, grade: 2}]
+`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// Defends every quality mode against a cache miss becoming a synthesized vector
+// or a silently empty report. The reranker call count also prevents the rerank
+// mode from being just another hybrid run.
+func TestRunModesUsesOnlyCachedEmbeddings(t *testing.T) {
+	root := writeRunnerCorpus(t)
+	cachePath := writeTestCache(t, root)
+	var reranks atomic.Int32
+	reranker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reranks.Add(1)
+		var req struct {
+			Documents []string `json:"documents"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"results":[`)
+		for i := range req.Documents {
+			if i > 0 {
+				fmt.Fprint(w, ",")
+			}
+			fmt.Fprintf(w, `{"index":%d,"relevance_score":%f}`, i, float64(i+1)/float64(len(req.Documents)))
+		}
+		fmt.Fprint(w, `]}`)
+	}))
+	defer reranker.Close()
+
+	reports, err := RunModes(context.Background(), RunConfig{
+		CorpusRoot:     root,
+		DBPath:         filepath.Join(t.TempDir(), "quality.db"),
+		CachePath:      cachePath,
+		QueriesPath:    writeRunnerQueries(t),
+		RerankerAPIURL: reranker.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []Mode{ModeDense, ModeLexical, ModeHybrid, ModeHybridRerank} {
+		report := reports[mode]
+		if report == nil || report.Overall.Queries != 2 || len(report.Rows) != 2 {
+			t.Errorf("%s report = %+v, want two scored rows", mode, report)
+		}
+	}
+	if reranks.Load() == 0 {
+		t.Error("hybrid + reranker made no reranker request")
+	}
+}
+
+// Defends the cache contract: an absent exact-input hash fails the run and
+// names the missing key instead of substituting a hash or zero vector.
+func TestRunModesFailsOnMissingCacheEntry(t *testing.T) {
+	root := writeRunnerCorpus(t)
+	cachePath := writeTestCache(t, root)
+	cache, err := LoadCache(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key := range cache.vectors {
+		delete(cache.vectors, key)
+		break
+	}
+	if err := cache.Save(cachePath); err != nil {
+		t.Fatal(err)
+	}
+	_, err = RunModes(context.Background(), RunConfig{
+		CorpusRoot:  root,
+		DBPath:      filepath.Join(t.TempDir(), "quality.db"),
+		CachePath:   cachePath,
+		QueriesPath: writeRunnerQueries(t),
+	})
+	if err == nil || !strings.Contains(err.Error(), "missing embedding") {
+		t.Fatalf("err = %v, want a missing embedding failure", err)
+	}
+}
+
+// loopbackOnlyTransport makes any non-loopback HTTP request fail the offline
+// test rather than letting an accidentally configured hosted endpoint answer.
+type loopbackOnlyTransport struct{ base http.RoundTripper }
+
+func (t loopbackOnlyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	host := r.URL.Hostname()
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return nil, fmt.Errorf("offline quality test attempted non-loopback request to %s", r.URL.Redacted())
+	}
+	return t.base.RoundTrip(r)
+}
+
+// Defends the committed real-model cache against drift from the corpus or query
+// set. Every mode must score every labelled row without any non-loopback HTTP.
+func TestCommittedCacheRunsEveryModeOffline(t *testing.T) {
+	cache, err := LoadCache(CacheFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.Model != "nomic-ai/nomic-embed-code" || cache.Dimensions != 768 {
+		t.Fatalf("cache model/dimensions = %s/%d, want nomic-ai/nomic-embed-code/768", cache.Model, cache.Dimensions)
+	}
+	if len(cache.vectors) < 3000 {
+		t.Fatalf("cache holds %d vectors, want the complete corpus and queries", len(cache.vectors))
+	}
+	original := http.DefaultTransport
+	http.DefaultTransport = loopbackOnlyTransport{base: original}
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	ctx := context.Background()
+	repo, err := RepoRoot(ctx, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "corpus")
+	remove, err := Checkout(ctx, repo, CorpusCommit, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := remove(); err != nil {
+			t.Errorf("remove corpus: %v", err)
+		}
+	})
+	reranker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"results":[]}`)
+	}))
+	defer reranker.Close()
+	reports, err := RunModes(ctx, RunConfig{
+		CorpusRoot:     root,
+		DBPath:         filepath.Join(t.TempDir(), "quality.db"),
+		CachePath:      CacheFile,
+		QueriesPath:    QueriesFile,
+		RerankerAPIURL: reranker.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := LoadQueries(QueriesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []Mode{ModeDense, ModeLexical, ModeHybrid, ModeHybridRerank} {
+		if got := reports[mode].Overall.Queries; got != len(set.Queries) {
+			t.Errorf("%s scored %d rows, want %d", mode, got, len(set.Queries))
+		}
+	}
+}
+
+var _ semantic.EmbedderInterface = (*recordingEmbedder)(nil)
