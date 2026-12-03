@@ -4,10 +4,11 @@ All notable changes to this project are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-03
 
 ### Added
 
+- `benchmarks/cmd/parse-errors` is an offline benchmark that measures tree-sitter parse-error rates on fixed Python, JavaScript, TypeScript and Rust corpora. It reports the exact gotreesitter version, a hash of the selected file list and the number of parse failures, so parser upgrades can be compared deterministically.
 - `CheckStorageContract` checks a Qdrant collection's storage contract version without writing. A collection stamped with another version fails with an error naming both versions; a collection with no marker passes and is left unstamped; a marker that cannot be read is an error. `docs/storage-contract.md` states the same rule for readers outside this module, such as atcr, which cannot import the `internal` package.
 - A cleanly parsed JavaScript or TypeScript file gets one `<module>` chunk spanning the whole file, named so it reads as module scope wherever a chunk name is printed. `search` can now return a plain script's code, and `callers` can name the file scope that calls a symbol. The chunk's ID is deterministic and every declaration chunk keeps the ID it had; a file that fell back to text windows, or is blank, gets none. An index built before this change has no `<module>` chunks, so run `llm-semantic index --force`.
 
@@ -15,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The header comment of `.golangci.yml` no longer claims the linter selection is "identical in CI and in local runs". It says the selection (errcheck, govet, ineffassign, staticcheck) is pinned for local runs and for the other samestrin projects, that CI runs `go vet` and `gofmt -s` only, and that the lint backlog (errcheck and the other three linters) is open, tracked as technical-debt row `3b806be62805a96a`. No config keys changed.
 - The demo GIF is re-rendered with the v2.0.1 release binary, and its tape uses the dark style the other llm-*-axi demos use (1000x620, Catppuccin Mocha, JetBrains Mono). The README no longer calls the GIF a v1.2.0 render.
-- The AXI catalog entry's `reviewed_revision` is re-pinned to `f021e85`, the commit the `v2.0.1` tag carries. Every `file:line` it cites is moved to where that code sits at the tag, and every probe was re-run on a build of it; it now also cites the MCP server passing tool input after `--` and `setup` refusing the home directory and symlinks out of the project. `docs/axi-audit.md` says when it was re-checked against `v2.0.1` and notes beside rows 1 and 6 and findings 6c and 6d what that release changed.
+- The AXI catalog entry's `reviewed_revision` is re-pinned to `381071d`, the `v2.1.0` release-candidate base, with every `file:line` citation and CLI probe re-checked there; the owner must re-pin it to the squash-merge commit before tagging. `docs/axi-audit.md` also records the `v2.1.0` re-check. The entry now cites the MCP server passing tool input after `--` and `setup` refusing the home directory and symlinks out of the project.
 - The AXI catalog entry's `domain` is `Code navigation / Semantic search`, matching the entry submitted to axi.md (kunchenguid/axi#291).
 - `docs/languages.md` now states the remaining JavaScript and TypeScript gaps: calls through another object record no edge, and only a bare constructor name is recorded. It also states the shared recursion rule: functions and methods record no self-edge, while a bare `f()` inside method `f` keeps its edge to the free function.
 - `collection delete --profile <p> --force` on Qdrant checks which of the profile's files have chunks left elsewhere in batches of 100 paths, one scroll per batch, instead of one count request per file. The files whose `file_hashes` record is removed or kept are the same as before.
