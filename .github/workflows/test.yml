@@ -43,7 +43,11 @@ jobs:
     needs: lint
     runs-on: ubuntu-latest
     steps:
+      # Full history: benchmarks/quality indexes the pinned commit of this
+      # repository, which a shallow checkout does not have.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
@@ -68,6 +72,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
