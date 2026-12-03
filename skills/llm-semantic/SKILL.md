@@ -9,7 +9,7 @@ Run `llm-semantic` with no arguments to see whether this directory has an index.
 
 - `llm-semantic index .` builds the index; `llm-semantic index-update` refreshes it.
 - `llm-semantic search "<query>"` finds code by meaning.
-- `llm-semantic callers <symbol>` and `llm-semantic refs <symbol>` work for Go, JavaScript, TypeScript, Python and Rust. An empty result for any other language means not indexed, not that none exist.
+- `llm-semantic callers <symbol>` and `llm-semantic refs <symbol>` work for Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin. An empty result for any other language means not indexed, not that none exist.
 - Output is TOON by default; stay on it. `--json` keeps the old JSON schema, which has no `status`, `total`, `help` or `stale` field (its staleness line goes to stderr), `--plain` gives plain text, and `--axi` remains an alias for TOON.
 
 ## The embedding API
