@@ -3,8 +3,11 @@
 # projects that share this toolchain.
 #
 # Linter selection is pinned explicitly (errcheck, govet, ineffassign,
-# staticcheck) so it is identical in CI and in local runs. This is a stable,
-# reproducible subset, not a relaxation introduced to silence findings.
+# staticcheck) for local runs and for the other samestrin projects, not for
+# CI: CI runs `go vet` and `gofmt -s` only. The lint backlog (errcheck and
+# the other three linters) is open; tracked as technical-debt row
+# 3b806be62805a96a. This is a stable, reproducible subset, not a relaxation
+# introduced to silence findings.
 version: "2"
 
 linters:
