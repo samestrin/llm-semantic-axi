@@ -207,7 +207,7 @@ func blendRankings(rankings [][]semantic.SearchResult) []semantic.SearchResult {
 }
 
 // CacheModel is the real model whose vectors are committed for offline replay.
-const CacheModel = "nomic-ai/nomic-embed-text-v1.5"
+const CacheModel = "sentence-transformers/static-retrieval-mrl-en-v1"
 
 // CacheDimensions is the fixed vector width CacheModel produces.
 const CacheDimensions = 768

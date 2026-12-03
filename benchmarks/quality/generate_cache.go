@@ -42,7 +42,8 @@ func GenerateCache(ctx context.Context, root, cachePath, queriesPath, apiURL, mo
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if _, err := IndexWithEmbedder(ctx, root, filepath.Join(tmp, "index.db"), recorder); err != nil {
+	opts := semantic.IndexOptions{OverlapLines: 3, IncludeParentContext: true, EmbedBatchSize: 64}
+	if _, err := indexWithOptions(ctx, root, filepath.Join(tmp, "index.db"), recorder, opts); err != nil {
 		return err
 	}
 	if queriesPath == "" {

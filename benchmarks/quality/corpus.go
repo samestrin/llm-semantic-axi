@@ -81,6 +81,10 @@ func Index(ctx context.Context, root, dbPath string) ([]semantic.Chunk, error) {
 // IndexWithEmbedder indexes the corpus using emb, preserving the indexer's exact
 // enrichment and batching so an HTTP cache sees the production embedding inputs.
 func IndexWithEmbedder(ctx context.Context, root, dbPath string, emb semantic.EmbedderInterface) ([]semantic.Chunk, error) {
+	return indexWithOptions(ctx, root, dbPath, emb, semantic.IndexOptions{OverlapLines: 3, IncludeParentContext: true})
+}
+
+func indexWithOptions(ctx context.Context, root, dbPath string, emb semantic.EmbedderInterface, opts semantic.IndexOptions) ([]semantic.Chunk, error) {
 	storage, err := semantic.NewSQLiteStorage(dbPath, emb.Dimensions())
 	if err != nil {
 		return nil, err
@@ -89,7 +93,7 @@ func IndexWithEmbedder(ctx context.Context, root, dbPath string, emb semantic.Em
 	factory := semantic.NewChunkerFactory()
 	commands.RegisterAllChunkers(factory)
 	mgr := semantic.NewIndexManager(storage, emb, factory)
-	res, err := mgr.Index(ctx, root, semantic.IndexOptions{OverlapLines: 3, IncludeParentContext: true})
+	res, err := mgr.Index(ctx, root, opts)
 	if err != nil {
 		return nil, err
 	}
