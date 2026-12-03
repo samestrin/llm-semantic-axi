@@ -284,3 +284,31 @@ func TestParseMultisearchJSON(t *testing.T) {
 		t.Error("broken JSON parsed without error")
 	}
 }
+
+// Defends the ideal ranking's cutoff: with more labels than Depth, a ranking
+// of the ten best is perfect on nDCG@10, though recall@10 cannot reach 1.
+func TestScoreRowMoreLabelsThanDepth(t *testing.T) {
+	r := Row{ID: "w", Kind: KindConcept, Queries: []string{"w"}}
+	var ranking []Hit
+	for i := 1; i <= 11; i++ {
+		r.Labels = append(r.Labels, lbl("L", i, 1))
+		if i <= 10 {
+			ranking = append(ranking, hit("L", i))
+		}
+	}
+	got := ScoreRow(r, ranking)
+	near(t, "nDCG@10", got.NDCG10, 1)
+	near(t, "recall@10", got.Recall10, 10.0/11)
+}
+
+// Defends the recall@5 cutoff at its edge: a label at rank 5 is in, one at
+// rank 6 is out.
+func TestScoreRowRecallAt5Edge(t *testing.T) {
+	r := Row{ID: "e", Kind: KindName, Queries: []string{"e"}, Labels: []Label{lbl("E", 1, 2)}}
+	pad := []Hit{hit("U", 1), hit("U", 2), hit("U", 3), hit("U", 4)}
+	at5 := ScoreRow(r, append(append([]Hit{}, pad...), hit("E", 1)))
+	at6 := ScoreRow(r, append(append([]Hit{}, pad...), hit("U", 5), hit("E", 1)))
+	near(t, "recall@5 at rank 5", at5.Recall5, 1)
+	near(t, "recall@5 at rank 6", at6.Recall5, 0)
+	near(t, "recall@10 at rank 6", at6.Recall10, 1)
+}
