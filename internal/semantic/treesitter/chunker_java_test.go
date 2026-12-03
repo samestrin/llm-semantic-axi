@@ -1,6 +1,7 @@
 package treesitter
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -269,5 +270,275 @@ func TestJavaChunker_NamelessDeclarationIsDropped(t *testing.T) {
 	c.extractMethod(decl, src, "a.java", &out)
 	if len(out) != 0 {
 		t.Errorf("extractMethod emitted chunks for a nameless declaration: %+v", out)
+	}
+}
+
+// javaRefsFixture covers each shape epic 28 T1 names: a bare call, a this.
+// call to an own-class method, a bare call to the caller's own name, imports
+// (a plain one, a static one, a wildcard), calls in a field initialiser and a
+// static block, a constructor's calls with this(...), super(...) and new X(),
+// this.f() with no own-class f, this.f() in an anonymous class and in a lambda.
+const javaRefsFixture = `package com.example;
+
+import java.util.List;
+import static java.util.Collections.emptyList;
+import java.io.*;
+
+public class Repo extends Base {
+    private int size = compute();
+
+    static {
+        boot();
+    }
+
+    public Repo() {
+        this(0);
+    }
+
+    public Repo(int n) {
+        super(n);
+        Object o = new Helper();
+        init();
+    }
+
+    public int get() {
+        this.fetch();
+        helper();
+        get();
+        this.missing();
+        Runnable r = () -> this.fetch();
+        Runnable a = new Runnable() {
+            public void run() {
+                this.fetch();
+            }
+        };
+        return 0;
+    }
+
+    void fetch() {
+        this.fetch();
+    }
+}
+`
+
+// Defends the epic 28 T1 success line: a Java file indexed the way the CLI
+// indexes it (through the registered, Fallback-wrapped chunker) stores call
+// and import edges. Before T1 JavaChunker had no ExtractRefs, so a Java index
+// held no edges and callers/refs answered "not indexed for edges". It also
+// pins every no-edge case the plan names: a field initialiser and a static
+// block have no method to belong to; this(...), super(...) and new X() name a
+// constructor, not a method; this.missing() has no own-class method; this.
+// inside an anonymous class is that class; and get() inside get is the method
+// itself (owner decision, 2026-12-03), while the lambda keeps this.fetch().
+func TestJavaRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
+	storage, mgr, dir := newRefIndex(t, "java")
+	writePython(t, dir, "Repo.java", javaRefsFixture)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	got := storedRefs(t, storage)
+	want := map[string][]string{
+		// Top-level imports go to the file's first chunk, as in Python and
+		// Rust: last segment, a static import names its member, a wildcard
+		// names nothing.
+		"Repo":  {"imports:List", "imports:emptyList"},
+		"get":   {"calls:helper", "calls:this.fetch", "calls:this.fetch"},
+		"fetch": {},
+	}
+	for name, edges := range want {
+		if strings.Join(got[name], ",") != strings.Join(edges, ",") {
+			t.Errorf("%s edges = %v, want %v", name, got[name], edges)
+		}
+	}
+	// The two constructors share the name Repo with the class, so check the
+	// edges by type: the second constructor's init() is its only call.
+	ctx := context.Background()
+	chunks, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var ctorEdges []string
+	for _, c := range chunks {
+		if c.Type != semantic.ChunkMethod || c.Name != "Repo" {
+			continue
+		}
+		refs, err := storage.GetRefs(ctx, c.ID)
+		if err != nil {
+			t.Fatalf("GetRefs: %v", err)
+		}
+		for _, r := range refs {
+			ctorEdges = append(ctorEdges, string(r.RefType)+":"+r.RefName)
+		}
+	}
+	if strings.Join(ctorEdges, ",") != "calls:init" {
+		t.Errorf("constructor edges = %v, want only calls:init", ctorEdges)
+	}
+	for name, edges := range got {
+		for _, e := range edges {
+			for _, bad := range []string{"compute", "boot", "Helper", "this.missing", "Base", "Repo", "get", "io"} {
+				if e == "calls:"+bad || e == "imports:"+bad {
+					t.Errorf("%s has edge %q, which the plan says records none", name, e)
+				}
+			}
+		}
+	}
+}
+
+// javaRefStrings extracts refs with a bare JavaChunker and renders each as
+// "chunk type:name".
+func javaRefStrings(t *testing.T, src string) []string {
+	t.Helper()
+	c := NewJavaChunker()
+	chunks, err := c.Chunk("A.java", []byte(src))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	refs, err := c.ExtractRefs("A.java", []byte(src), chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	names := map[string]string{}
+	for _, ch := range chunks {
+		names[ch.ID] = ch.Name
+	}
+	var got []string
+	for _, r := range refs {
+		got = append(got, names[r.ChunkID]+" "+string(r.RefType)+":"+r.RefName)
+	}
+	return got
+}
+
+// Defends recording this.f only when the caller's own class holds a method f:
+// the resolver links this.f to any lone java chunk named f, so a this.f()
+// served by a superclass, a nested class or another class in the file would
+// otherwise gain a wrong callee. this. inside an anonymous or local class
+// names that class, so it records nothing; a lambda keeps the method's this.
+func TestJavaRefs_ThisCallNeedsAMethodInTheCallersOwnClass(t *testing.T) {
+	cases := map[string]string{
+		"sameClass":  "class A {\n    void f() {\n        this.g();\n    }\n\n    void g() {}\n}\n",
+		"otherClass": "class A {\n    void f() {\n        this.g();\n    }\n}\n\nclass B {\n    void g() {}\n}\n",
+		"nested":     "class A {\n    void f() {\n        this.g();\n    }\n\n    class B {\n        void g() {}\n    }\n}\n",
+		"anonymous":  "class A {\n    void f() {\n        new Runnable() {\n            public void run() {\n                this.g();\n            }\n        };\n    }\n\n    void g() {}\n}\n",
+		"local":      "class A {\n    void f() {\n        class L {\n            void run() {\n                this.g();\n            }\n        }\n    }\n\n    void g() {}\n}\n",
+		"lambda":     "class A {\n    void f() {\n        Runnable r = () -> {\n            this.g();\n        };\n    }\n\n    void g() {}\n}\n",
+		"receivers":  "class A {\n    void f(A o) {\n        o.g();\n        super.g();\n        A.g();\n    }\n\n    void g() {}\n}\n",
+	}
+	want := map[string]string{
+		"sameClass": "f calls:this.g", "lambda": "f calls:this.g",
+		"otherClass": "", "nested": "", "anonymous": "", "local": "",
+		// Other receivers are plan 28.2.
+		"receivers": "",
+	}
+	for name, src := range cases {
+		if got := strings.Join(javaRefStrings(t, src), ","); got != want[name] {
+			t.Errorf("%s: refs = %q, want %q", name, got, want[name])
+		}
+	}
+}
+
+// Defends the Java recursion exception (owner decision, 2026-12-03): a bare
+// m() inside method m is the method calling itself, so it records no
+// self-edge, unlike the shared rule where a bare m() inside method m names a
+// free function. this.m() inside m is recursion by the shared rule.
+func TestJavaRefs_BareSelfCallIsRecursion(t *testing.T) {
+	cases := map[string]string{
+		"bare":  "class A {\n    void m() {\n        m();\n    }\n}\n",
+		"this":  "class A {\n    void m() {\n        this.m();\n    }\n}\n",
+		"other": "class A {\n    void m() {\n        n();\n        this.n();\n    }\n\n    void n() {}\n}\n",
+	}
+	want := map[string]string{"bare": "", "this": "", "other": "m calls:n,m calls:this.n"}
+	for name, src := range cases {
+		if got := strings.Join(javaRefStrings(t, src), ","); got != want[name] {
+			t.Errorf("%s: refs = %q, want %q", name, got, want[name])
+		}
+	}
+}
+
+// Defends import names matching Python and Rust: the last segment of the
+// path, a static import named by its member, and nothing for a wildcard,
+// static or not.
+func TestJavaRefs_ImportNames(t *testing.T) {
+	src := "import a.b.C;\nimport static a.b.C.member;\nimport a.b.*;\nimport static a.b.C.*;\nimport D;\n\nclass First {}\n"
+	want := "First imports:C,First imports:member,First imports:D"
+	if got := strings.Join(javaRefStrings(t, src), ","); got != want {
+		t.Errorf("refs = %q, want %q", got, want)
+	}
+}
+
+// Defends "nothing to attribute to": a file with an import but no chunk
+// yields no edge and no error rather than an edge with an empty chunk ID.
+func TestJavaRefs_NoOwnerYieldsNoEdge(t *testing.T) {
+	refs, err := NewJavaChunker().ExtractRefs("A.java", []byte("import a.b.C;\n"), nil)
+	if err != nil || len(refs) != 0 {
+		t.Errorf("refs = %v, err = %v; want none", refs, err)
+	}
+}
+
+// Defends against stale Java edges: an edit that removes a method's last call
+// must leave it with none, through both a forced re-index and the incremental
+// update.
+func TestJavaRefs_EditDroppingLastCallClearsItsEdges(t *testing.T) {
+	for name, reindex := range map[string]func(context.Context, *semantic.IndexManager, string) error{
+		"index --force": func(ctx context.Context, mgr *semantic.IndexManager, dir string) error {
+			_, err := mgr.Index(ctx, dir, semantic.IndexOptions{Force: true})
+			return err
+		},
+		"update": func(ctx context.Context, mgr *semantic.IndexManager, dir string) error {
+			_, err := mgr.Update(ctx, dir, semantic.UpdateOptions{})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			storage, mgr, dir := newRefIndex(t, "java")
+			ctx := context.Background()
+
+			writePython(t, dir, "A.java", "class A {\n    void a() {\n        b();\n    }\n\n    void b() {}\n}\n")
+			if _, err := mgr.Index(ctx, dir, semantic.IndexOptions{}); err != nil {
+				t.Fatalf("Index: %v", err)
+			}
+			if got := storedRefs(t, storage)["a"]; len(got) != 1 || got[0] != "calls:b" {
+				t.Fatalf("precondition: a edges = %v, want [calls:b]", got)
+			}
+
+			writePython(t, dir, "A.java", "class A {\n    void a() {\n    }\n\n    void b() {}\n}\n")
+			if err := reindex(ctx, mgr, dir); err != nil {
+				t.Fatalf("re-index: %v", err)
+			}
+			for chunk, edges := range storedRefs(t, storage) {
+				if len(edges) != 0 {
+					t.Errorf("%s still has edges %v after the edit removed the file's last call", chunk, edges)
+				}
+			}
+		})
+	}
+}
+
+// Defends "a wrong edge is worse than none" for code that does not parse: a
+// call or import the grammar still found inside a fallback text window must
+// not become an edge, from the window or any other chunk, while the clean
+// method keeps its own.
+func TestJavaRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
+	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass Bad { void f() { bad(1) +; } }\n")
+	f := WithFallback(NewJavaChunker())
+	chunks, err := f.Chunk("B.java", src)
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	windows := 0
+	for _, c := range chunks {
+		if c.Type == semantic.ChunkFile {
+			windows++
+		}
+	}
+	if windows == 0 {
+		t.Fatalf("precondition: no text window in %+v; the fixture no longer falls back", chunks)
+	}
+	refs, err := f.ExtractRefs("B.java", src, chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	if len(refs) != 1 || refs[0].RefName != "good" {
+		t.Errorf("refs = %+v, want only ok's call to good", refs)
 	}
 }
