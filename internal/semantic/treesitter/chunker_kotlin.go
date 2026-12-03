@@ -184,3 +184,211 @@ func (c *KotlinChunker) signature(node *gotreesitter.Node, content []byte) strin
 	}
 	return strings.TrimRight(text, " {")
 }
+
+var _ semantic.RefExtractor = (*KotlinChunker)(nil)
+
+// ExtractRefs records the calls and imports in Kotlin source, in the shape of
+// RustChunker.ExtractRefs. There are no uses_type edges.
+//
+// A call belongs to the innermost chunk around it, and only when that chunk is
+// a function, a method or a secondary constructor: a class spans its members,
+// so a call in an init block or a property initialiser has no function to
+// belong to and writes no edge. A call is recorded for a bare name (helper(),
+// and Foo(), which may construct a Foo but is recorded like any bare call) and
+// for this.f() when the caller's own class holds a method f and this still
+// names that class (see walkRefs). Other receivers (obj.f(), super.f(),
+// this@A.f()) write no edge: the resolver links on the last name alone. A
+// call to the caller's own name, bare or through this, is recursion and
+// writes no self-edge; unlike Python and Rust, a bare m() inside method m is
+// the method itself (owner decision, epic 28).
+//
+// An import belongs to the file's first chunk, as in GoChunker. Nothing is
+// recorded for an import inside a fallback text window; a window covers only
+// lines no chunk holds, so a call in one has no caller either.
+func (c *KotlinChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
+	var owners, windows []semantic.Chunk
+	for _, ch := range chunks {
+		if ch.Type != semantic.ChunkFile {
+			owners = append(owners, ch)
+		} else {
+			windows = append(windows, ch)
+		}
+	}
+	if len(owners) == 0 {
+		return nil, nil
+	}
+
+	tree, err := ParseSource(content, c.lang)
+	if err != nil {
+		return nil, err
+	}
+	defer tree.Release()
+
+	var refs []semantic.ChunkRef
+	c.walkRefs(tree.RootNode(), content, owners, windows, false, false, &refs)
+	return refs, nil
+}
+
+// kotlinPlainLambdaCallees are standard library functions whose lambda has no
+// receiver, so this inside it is still the caller's class. Syntax cannot tell
+// a receiver lambda from a plain one (with, apply, run and every builder DSL
+// rebind this), so a lambda passed to any other function is taken to rebind
+// it: a missed this. edge rather than a wrong one.
+var kotlinPlainLambdaCallees = map[string]bool{
+	"also": true, "let": true, "takeIf": true, "takeUnless": true, "use": true,
+	"repeat": true, "lazy": true,
+	"forEach": true, "forEachIndexed": true, "onEach": true,
+	"map": true, "mapIndexed": true, "mapNotNull": true, "flatMap": true,
+	"filter": true, "filterNot": true, "filterIndexed": true,
+	"any": true, "all": true, "none": true, "count": true,
+	"first": true, "firstOrNull": true, "last": true, "lastOrNull": true,
+	"find": true, "findLast": true, "single": true, "singleOrNull": true,
+	"sortedBy": true, "sortedByDescending": true, "sortBy": true, "sortByDescending": true,
+	"sumOf": true, "maxByOrNull": true, "minByOrNull": true, "maxOf": true, "minOf": true,
+	"groupBy": true, "associate": true, "associateBy": true, "associateWith": true,
+	"partition": true, "fold": true, "foldIndexed": true, "reduce": true,
+	"takeWhile": true, "dropWhile": true, "distinctBy": true,
+	"getOrElse": true, "getOrPut": true, "ifEmpty": true,
+	"removeIf": true, "removeAll": true, "retainAll": true,
+	"indexOfFirst": true, "indexOfLast": true,
+}
+
+// walkRefs records the edges below node. thisOK reports whether this at node
+// is an instance of the class around the chunk that holds it: a member
+// function or secondary constructor sets it; an object expression, a lambda
+// not passed to a kotlinPlainLambdaCallees function, an extension function,
+// an anonymous function and a local class clear it; a local function keeps
+// what it is declared in. plain reports whether a lambda reached from node is
+// the argument of a kotlinPlainLambdaCallees call.
+func (c *KotlinChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, thisOK, plain bool, refs *[]semantic.ChunkRef) {
+	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
+		childThis, childPlain := thisOK, false
+		switch nodeType {
+		case "import_header":
+			if name := c.importName(child, content); name != "" && innermostChunk(windows, nodeLine(child)) == "" {
+				id := innermostChunk(owners, nodeLine(child))
+				if id == "" {
+					id = owners[0].ID
+				}
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefImports, RefName: name})
+			}
+			return
+		case "call_expression":
+			c.addCall(child, content, owners, thisOK, refs)
+		case "call_suffix":
+			childPlain = kotlinPlainLambdaCallees[c.calleeName(node, content)]
+		case "annotated_lambda", "value_arguments", "value_argument":
+			childPlain = plain
+		case "lambda_literal":
+			childThis = thisOK && plain
+		case "object_literal", "anonymous_function", "class_declaration", "object_declaration", "companion_object":
+			childThis = false
+		case "function_declaration":
+			if firstChildOfType(child, c.lang, "receiver_type") != nil {
+				childThis = false
+			} else if c.isMemberChunk(owners, child, content) {
+				childThis = true
+			}
+		case "secondary_constructor":
+			childThis = true
+		}
+		c.walkRefs(child, content, owners, windows, childThis, childPlain, refs)
+	})
+}
+
+// addCall records call when its target is a bare name or a this. method of
+// the caller's own class, the caller is a function chunk, and it is not
+// recursion.
+func (c *KotlinChunker) addCall(call *gotreesitter.Node, content []byte, owners []semantic.Chunk, thisOK bool, refs *[]semantic.ChunkRef) {
+	id := innermostChunk(owners, nodeLine(call))
+	name := c.callName(call, content)
+	if name == "" || !isFunctionChunk(owners, id) {
+		return
+	}
+	if strings.HasPrefix(name, "this.") && (!thisOK || !containerHasMethod(owners, id, bareName(name))) {
+		return
+	}
+	for _, ch := range owners {
+		if ch.ID == id && ch.Name == bareName(name) {
+			return
+		}
+	}
+	*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+}
+
+// callName returns the name a call is recorded under: "f" for f(), "this.f"
+// for this.f(), and "" for any other target.
+func (c *KotlinChunker) callName(call *gotreesitter.Node, content []byte) string {
+	if call.NamedChildCount() == 0 {
+		return ""
+	}
+	fn := call.NamedChild(0)
+	switch fn.Type(c.lang) {
+	case "simple_identifier":
+		return GetNodeText(fn, content)
+	case "navigation_expression":
+		if fn.NamedChildCount() != 2 {
+			return ""
+		}
+		recv, suffix := fn.NamedChild(0), fn.NamedChild(1)
+		// A labelled this@A carries the label as a child.
+		if recv.Type(c.lang) != "this_expression" || recv.NamedChildCount() != 0 {
+			return ""
+		}
+		if id := firstChildOfType(suffix, c.lang, "simple_identifier"); id != nil {
+			return "this." + GetNodeText(id, content)
+		}
+	}
+	return ""
+}
+
+// calleeName returns the last name of call's target: "forEach" for both
+// forEach {} and xs.forEach {}.
+func (c *KotlinChunker) calleeName(call *gotreesitter.Node, content []byte) string {
+	if call.NamedChildCount() == 0 {
+		return ""
+	}
+	fn := call.NamedChild(0)
+	switch fn.Type(c.lang) {
+	case "simple_identifier":
+		return GetNodeText(fn, content)
+	case "navigation_expression":
+		if n := fn.NamedChildCount(); n > 0 {
+			return GetNodeText(firstChildOfType(fn.NamedChild(n-1), c.lang, "simple_identifier"), content)
+		}
+	}
+	return ""
+}
+
+// importName returns the name an import brings in: the last segment of its
+// path, ignoring an alias, so "import a.b.C as D" gives "C". A wildcard names
+// nothing.
+func (c *KotlinChunker) importName(n *gotreesitter.Node, content []byte) string {
+	path := firstChildOfType(n, c.lang, "identifier")
+	if path == nil || firstChildOfType(n, c.lang, "wildcard_import") != nil {
+		return ""
+	}
+	// A one-segment path is a bare identifier with no segment children.
+	name := GetNodeText(path, content)
+	WalkNamedChildren(path, c.lang, func(seg *gotreesitter.Node, nodeType string) {
+		if nodeType == "simple_identifier" {
+			name = GetNodeText(seg, content)
+		}
+	})
+	return name
+}
+
+// isMemberChunk reports whether the function declaration fn is itself a
+// chunk, which makes it a member of a class or the file rather than a local
+// function inside another function's body.
+func (c *KotlinChunker) isMemberChunk(owners []semantic.Chunk, fn *gotreesitter.Node, content []byte) bool {
+	name := GetNodeText(firstChildOfType(fn, c.lang, "simple_identifier"), content)
+	end := int(fn.EndPoint().Row) + 1
+	for _, ch := range owners {
+		if ch.Name == name && ch.EndLine == end &&
+			(ch.Type == semantic.ChunkFunction || ch.Type == semantic.ChunkMethod) {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,387 @@
+# Search quality test set: labelled queries over one pinned corpus, this
+# repository at benchmarks.PinnedCommit (9ff21f6), checked out the way
+# benchmarks/generate.go does.
+#
+# Each row is one scored query:
+#   id       unique, stable name for the row
+#   kind     concept (behaviour in words), name (an identifier) or doc (the docs answer it)
+#   queries  one query, or several for a multi-query row: searched as one
+#            (multisearch) and sharing the row's labels
+#   labels   the chunks that answer it, each named by corpus-relative file,
+#            symbol name (the chunk name the index stores; a Markdown section's
+#            name is its heading path) and start line at the pin, graded
+#            2 (the answer) or 1 (relevant)
+#
+# TestLabelsResolveToOneChunk indexes the pinned corpus and fails when a label
+# names no chunk or more than one. Labels are written from the code at the pin.
+
+queries:
+  # --- concept ---------------------------------------------------------------
+
+  - id: fusion
+    kind: concept
+    queries: ["how are dense and lexical search results fused"]
+    labels:
+      - {file: internal/semantic/fusion.go, symbol: FuseRRF, line: 8, grade: 2}
+      - {file: internal/semantic/fusion.go, symbol: FuseRRFWithError, line: 18, grade: 2}
+      - {file: internal/semantic/fusion.go, symbol: FuseWeighted, line: 86, grade: 1}
+      - {file: internal/semantic/search.go, symbol: HybridSearch, line: 177, grade: 1}
+
+  - id: embedding-retry
+    kind: concept
+    queries: ["where is the retry logic for embedding requests"]
+    labels:
+      - {file: internal/semantic/embedder.go, symbol: EmbedBatch, line: 116, grade: 2}
+      - {file: internal/semantic/embedder.go, symbol: DefaultEmbedderConfig, line: 24, grade: 1}
+      - {file: internal/semantic/embedder_openrouter.go, symbol: EmbedBatch, line: 121, grade: 1}
+      - {file: internal/semantic/embedder_huggingface.go, symbol: EmbedBatch, line: 105, grade: 1}
+
+  - id: reindex-decision
+    kind: concept
+    queries: ["how does the index decide a file needs re-indexing"]
+    labels:
+      - {file: internal/semantic/index_manager.go, symbol: fileNeedsUpdate, line: 1502, grade: 2}
+      - {file: internal/semantic/index_manager.go, symbol: Update, line: 809, grade: 1}
+      - {file: internal/semantic/storage_sqlite.go, symbol: GetFileHash, line: 895, grade: 1}
+
+  - id: go-call-edges
+    kind: concept
+    queries: ["where are call edges extracted from Go source"]
+    labels:
+      - {file: internal/semantic/refs_go.go, symbol: ExtractRefs, line: 13, grade: 2}
+      - {file: internal/semantic/refs_go.go, symbol: extractCallName, line: 94, grade: 1}
+      - {file: internal/semantic/index_manager.go, symbol: extractAndStoreRefs, line: 1459, grade: 1}
+
+  - id: rerank
+    kind: concept
+    queries: ["how are search results reranked by a cross-encoder"]
+    labels:
+      - {file: internal/semantic/reranker.go, symbol: Rerank, line: 94, grade: 2}
+      - {file: internal/semantic/search.go, symbol: applyReranking, line: 122, grade: 2}
+      - {file: internal/semantic/commands/root.go, symbol: createReranker, line: 398, grade: 1}
+
+  - id: index-lock
+    kind: concept
+    queries:
+      - "how does the lock file stop two indexers running at once"
+      - "cross-process lock around index operations"
+    labels:
+      - {file: internal/semantic/lockfile.go, symbol: IndexLock, line: 13, grade: 2}
+      - {file: internal/semantic/lockfile.go, symbol: Lock, line: 40, grade: 2}
+      - {file: internal/semantic/lockfile.go, symbol: NewIndexLock, line: 20, grade: 1}
+      - {file: internal/semantic/lockfile.go, symbol: TryLock, line: 56, grade: 1}
+
+  - id: sqlite-schema
+    kind: concept
+    queries: ["where is the sqlite schema created"]
+    labels:
+      - {file: internal/semantic/storage_sqlite.go, symbol: initSchema, line: 68, grade: 2}
+      - {file: internal/semantic/fts_sqlite.go, symbol: initFTS5Schema, line: 13, grade: 1}
+      - {file: internal/semantic/storage_sqlite.go, symbol: NewSQLiteStorage, line: 30, grade: 1}
+
+  - id: lexical-fts
+    kind: concept
+    queries: ["how does the full-text lexical search work"]
+    labels:
+      - {file: internal/semantic/fts_sqlite.go, symbol: LexicalSearch, line: 205, grade: 2}
+      - {file: internal/semantic/fts_sqlite.go, symbol: initFTS5Schema, line: 13, grade: 1}
+      - {file: internal/semantic/fts_sqlite.go, symbol: SafeLexicalSearch, line: 337, grade: 1}
+
+  - id: chunk-overlap
+    kind: concept
+    queries: ["how are overlapping lines and parent context added to chunks before embedding"]
+    labels:
+      - {file: internal/semantic/overlap.go, symbol: ApplyOverlap, line: 16, grade: 2}
+      - {file: internal/semantic/overlap.go, symbol: buildOverlappedContent, line: 65, grade: 1}
+      - {file: internal/semantic/overlap.go, symbol: extractParentContext, line: 123, grade: 1}
+
+  - id: relevance-labels
+    kind: concept
+    queries:
+      - "how are results labelled high, medium or low relevance"
+      - "relevance label from calibrated score thresholds"
+    labels:
+      - {file: internal/semantic/relevance.go, symbol: LabelRelevance, line: 7, grade: 2}
+      - {file: internal/semantic/relevance.go, symbol: LabelByPercentile, line: 32, grade: 2}
+      - {file: internal/semantic/calibration.go, symbol: calculateThresholds, line: 176, grade: 1}
+      - {file: internal/semantic/search.go, symbol: ApplyPercentileRelevanceLabels, line: 458, grade: 1}
+
+  - id: calibration
+    kind: concept
+    queries: ["how does calibration find the score thresholds for an index"]
+    labels:
+      - {file: internal/semantic/calibration.go, symbol: RunCalibration, line: 38, grade: 2}
+      - {file: internal/semantic/calibration.go, symbol: calculateThresholds, line: 176, grade: 2}
+      - {file: internal/semantic/calibration.go, symbol: runSelfMatchProbes, line: 81, grade: 1}
+      - {file: internal/semantic/calibration.go, symbol: runUnrelatedProbes, line: 140, grade: 1}
+
+  - id: offline-fallback
+    kind: concept
+    queries: ["what happens when the embedding endpoint is unreachable and search falls back to keywords"]
+    labels:
+      - {file: internal/semantic/offline.go, symbol: Embed, line: 52, grade: 2}
+      - {file: internal/semantic/offline.go, symbol: keywordEmbedding, line: 128, grade: 1}
+      - {file: internal/semantic/offline.go, symbol: isNetworkError, line: 199, grade: 1}
+
+  - id: staleness
+    kind: concept
+    queries:
+      - "how far is the index behind the working tree"
+      - "is the index stale"
+    labels:
+      - {file: internal/semantic/staleness.go, symbol: CheckStaleness, line: 60, grade: 2}
+      - {file: internal/semantic/staleness.go, symbol: measureStaleness, line: 92, grade: 1}
+      - {file: internal/semantic/commands/staleness.go, symbol: indexStaleness, line: 28, grade: 1}
+      - {file: docs/staleness.md, symbol: "staleness > How stale the index is", line: 1, grade: 1}
+
+  - id: diff-reindex
+    kind: concept
+    queries: ["reuse embeddings for unchanged chunks when a file is re-indexed"]
+    labels:
+      - {file: internal/semantic/diff_reindex.go, symbol: DiffChunks, line: 25, grade: 2}
+      - {file: internal/semantic/index_manager.go, symbol: processFileWithDiff, line: 686, grade: 1}
+
+  - id: recency-boost
+    kind: concept
+    queries: ["boost recently modified files in search results"]
+    labels:
+      - {file: internal/semantic/recency.go, symbol: ApplyRecencyBoost, line: 105, grade: 2}
+      - {file: internal/semantic/recency.go, symbol: CalculateRecencyBoost, line: 45, grade: 1}
+      - {file: internal/semantic/recency.go, symbol: RecencyConfig, line: 9, grade: 1}
+
+  - id: quantize
+    kind: concept
+    queries: ["compress embeddings to save memory"]
+    labels:
+      - {file: internal/semantic/memory.go, symbol: Quantize, line: 151, grade: 2}
+      - {file: internal/semantic/memory.go, symbol: CompactEmbedding, line: 142, grade: 1}
+      - {file: internal/semantic/memory.go, symbol: Dequantize, line: 202, grade: 1}
+
+  - id: multisearch-blend
+    kind: concept
+    queries: ["how does multisearch combine results from several queries"]
+    labels:
+      - {file: internal/semantic/multisearch.go, symbol: Multisearch, line: 137, grade: 2}
+      - {file: internal/semantic/multisearch.go, symbol: CalculateBoostedScore, line: 117, grade: 1}
+      - {file: internal/semantic/multisearch.go, symbol: FormatBlended, line: 336, grade: 1}
+
+  - id: mcp-runs-cli
+    kind: concept
+    queries: ["how does the MCP server run the CLI"]
+    labels:
+      - {file: internal/semantic/mcpserver/handlers.go, symbol: ExecuteHandler, line: 135, grade: 2}
+      - {file: internal/semantic/mcpserver/handlers.go, symbol: buildArgs, line: 220, grade: 1}
+      - {file: internal/semantic/mcpserver/handlers_proc_unix.go, symbol: killProcessGroupOnCancel, line: 12, grade: 1}
+
+  - id: chunker-registration
+    kind: concept
+    queries: ["where are the tree-sitter chunkers registered"]
+    labels:
+      - {file: internal/semantic/treesitter/registry.go, symbol: RegisterAll, line: 75, grade: 2}
+      - {file: internal/semantic/commands/index.go, symbol: RegisterAllChunkers, line: 611, grade: 2}
+      - {file: internal/semantic/treesitter/registry.go, symbol: MustRegister, line: 43, grade: 1}
+      - {file: internal/semantic/treesitter/registry.go, symbol: Register, line: 69, grade: 1}
+
+  - id: embed-enrichment
+    kind: concept
+    queries: ["what metadata is prepended to a chunk before it is embedded"]
+    labels:
+      - {file: internal/semantic/embed_enrichment.go, symbol: EnrichForEmbedding, line: 5, grade: 2}
+      - {file: internal/semantic/embed_enrichment.go, symbol: buildEmbeddingPrefix, line: 18, grade: 1}
+
+  - id: index-path
+    kind: concept
+    queries: ["where is the index database file put for a repository"]
+    labels:
+      - {file: internal/semantic/commands/index.go, symbol: resolveIndexPath, line: 468, grade: 2}
+      - {file: internal/semantic/commands/index.go, symbol: findGitRootFrom, line: 504, grade: 1}
+      - {file: internal/semantic/commands/search.go, symbol: findIndexPath, line: 412, grade: 1}
+
+  - id: empty-index-zero-results
+    kind: concept
+    queries: ["tell an empty index apart from a search that found nothing"]
+    labels:
+      - {file: internal/semantic/commands/search.go, symbol: zeroResultsIndexEmpty, line: 577, grade: 2}
+      - {file: internal/semantic/commands/search.go, symbol: indexIsEmpty, line: 567, grade: 2}
+      - {file: internal/semantic/commands/search.go, symbol: markZeroResults, line: 590, grade: 1}
+
+  - id: zero-callers-diagnosis
+    kind: concept
+    queries: ["why does callers return nothing for a symbol"]
+    labels:
+      - {file: internal/semantic/commands/refs.go, symbol: diagnoseZeroEdges, line: 148, grade: 2}
+      - {file: internal/semantic/commands/refs.go, symbol: zeroEdges, line: 123, grade: 1}
+      - {file: docs/languages.md, symbol: "languages > Languages and call edges > Known limit: call edges exist for Go, JavaScript, TypeScript, Python and Rust only", line: 29, grade: 1}
+
+  - id: memory-store-search
+    kind: concept
+    queries: ["how are memory entries stored and searched"]
+    labels:
+      - {file: internal/semantic/storage_sqlite.go, symbol: StoreMemory, line: 1014, grade: 2}
+      - {file: internal/semantic/storage_sqlite.go, symbol: SearchMemory, line: 1119, grade: 2}
+      - {file: internal/semantic/memory_search.go, symbol: HybridSearchMemory, line: 19, grade: 1}
+      - {file: internal/semantic/memory_entry.go, symbol: MemoryEntry, line: 21, grade: 1}
+
+  - id: python-chunking
+    kind: concept
+    queries: ["how is Python source split into functions and classes"]
+    labels:
+      - {file: internal/semantic/treesitter/chunker_python.go, symbol: Chunk, line: 31, grade: 2}
+      - {file: internal/semantic/treesitter/chunker_python.go, symbol: walkNode, line: 45, grade: 1}
+      - {file: internal/semantic/treesitter/chunker_python.go, symbol: extractClass, line: 96, grade: 1}
+      - {file: internal/semantic/treesitter/chunker_python.go, symbol: extractFunction, line: 70, grade: 1}
+
+  - id: exit-codes-code
+    kind: concept
+    queries: ["which exit code does a usage error get"]
+    labels:
+      - {file: pkg/output/exit.go, symbol: ExitCodeFor, line: 55, grade: 2}
+      - {file: README.md, symbol: "README > llm-semantic > Output and exit codes", line: 205, grade: 1}
+
+  # --- name ------------------------------------------------------------------
+
+  - id: name-fuserrf
+    kind: name
+    queries: ["FuseRRF"]
+    labels:
+      - {file: internal/semantic/fusion.go, symbol: FuseRRF, line: 8, grade: 2}
+      - {file: internal/semantic/fusion.go, symbol: FuseRRFWithError, line: 18, grade: 1}
+      - {file: internal/semantic/fusion.go, symbol: FuseRRFWithTopK, line: 76, grade: 1}
+
+  - id: name-escapefts5query
+    kind: name
+    queries: ["EscapeFTS5Query"]
+    labels:
+      - {file: internal/semantic/fts_sqlite.go, symbol: EscapeFTS5Query, line: 312, grade: 2}
+      - {file: internal/semantic/fts_sqlite.go, symbol: SafeLexicalSearch, line: 337, grade: 1}
+
+  - id: name-hybridsearch
+    kind: name
+    queries: ["HybridSearch"]
+    labels:
+      - {file: internal/semantic/search.go, symbol: HybridSearch, line: 177, grade: 2}
+      - {file: internal/semantic/search.go, symbol: HybridSearchOptions, line: 169, grade: 1}
+
+  - id: name-checkstaleness
+    kind: name
+    queries: ["CheckStaleness"]
+    labels:
+      - {file: internal/semantic/staleness.go, symbol: CheckStaleness, line: 60, grade: 2}
+      - {file: internal/semantic/staleness.go, symbol: Staleness, line: 35, grade: 1}
+
+  - id: name-gochunker
+    kind: name
+    queries: ["GoChunker"]
+    labels:
+      - {file: internal/semantic/chunker_go.go, symbol: GoChunker, line: 13, grade: 2}
+      - {file: internal/semantic/chunker_go.go, symbol: NewGoChunker, line: 16, grade: 1}
+      - {file: internal/semantic/chunker_go.go, symbol: Chunk, line: 21, grade: 1}
+
+  - id: name-deduplicateoverlapping
+    kind: name
+    queries: ["DeduplicateOverlapping"]
+    labels:
+      - {file: internal/semantic/overlap.go, symbol: DeduplicateOverlapping, line: 198, grade: 2}
+      - {file: internal/semantic/overlap.go, symbol: lineOverlapPercent, line: 230, grade: 1}
+
+  - id: name-newindexlock
+    kind: name
+    queries: ["NewIndexLock"]
+    labels:
+      - {file: internal/semantic/lockfile.go, symbol: NewIndexLock, line: 20, grade: 2}
+      - {file: internal/semantic/lockfile.go, symbol: IndexLock, line: 13, grade: 1}
+
+  - id: name-applytemporaldecay
+    kind: name
+    queries: ["ApplyTemporalDecay"]
+    labels:
+      - {file: internal/semantic/temporal_decay.go, symbol: ApplyTemporalDecay, line: 63, grade: 2}
+      - {file: internal/semantic/temporal_decay.go, symbol: CalculateTemporalDecay, line: 38, grade: 1}
+      - {file: internal/semantic/temporal_decay.go, symbol: TemporalDecayConfig, line: 9, grade: 1}
+
+  - id: name-offlineembedder
+    kind: name
+    queries: ["OfflineEmbedder"]
+    labels:
+      - {file: internal/semantic/offline.go, symbol: OfflineEmbedder, line: 25, grade: 2}
+      - {file: internal/semantic/offline.go, symbol: NewOfflineEmbedder, line: 35, grade: 1}
+
+  - id: name-encodeaxi
+    kind: name
+    queries:
+      - "EncodeAXI"
+      - "how is TOON output encoded"
+    labels:
+      - {file: pkg/output/axi.go, symbol: EncodeAXI, line: 111, grade: 2}
+      - {file: pkg/output/axi.go, symbol: projectJSON, line: 27, grade: 1}
+
+  - id: name-stringtouuid
+    kind: name
+    queries: ["stringToUUID"]
+    labels:
+      - {file: internal/semantic/storage_qdrant.go, symbol: stringToUUID, line: 23, grade: 2}
+      - {file: docs/storage-contract.md, symbol: "storage-contract > Storage Contract — Version 1 > Point ID derivation", line: 18, grade: 1}
+
+  # --- doc -------------------------------------------------------------------
+
+  - id: doc-install
+    kind: doc
+    queries: ["how do I install llm-semantic"]
+    labels:
+      - {file: README.md, symbol: "README > llm-semantic > Install", line: 21, grade: 2}
+      - {file: README.md, symbol: "README > llm-semantic > Install > With Go", line: 51, grade: 1}
+      - {file: README.md, symbol: "README > llm-semantic > Install > Release archive by hand", line: 37, grade: 1}
+      - {file: README.md, symbol: "README > llm-semantic > Install > From source", line: 62, grade: 1}
+
+  - id: doc-call-edge-languages
+    kind: doc
+    queries:
+      - "which languages record call edges"
+      - "does callers work for Java"
+    labels:
+      - {file: docs/languages.md, symbol: "languages > Languages and call edges > Known limit: call edges exist for Go, JavaScript, TypeScript, Python and Rust only", line: 29, grade: 2}
+      - {file: docs/languages.md, symbol: "languages > Languages and call edges > Language table", line: 7, grade: 2}
+      - {file: README.md, symbol: "README > llm-semantic > Limits", line: 249, grade: 1}
+
+  - id: doc-exit-codes
+    kind: doc
+    queries: ["what exit codes and output formats does the CLI have"]
+    labels:
+      - {file: README.md, symbol: "README > llm-semantic > Output and exit codes", line: 205, grade: 2}
+      - {file: pkg/output/exit.go, symbol: ExitCodeFor, line: 55, grade: 1}
+
+  - id: doc-point-ids
+    kind: doc
+    queries: ["how are Qdrant point IDs derived"]
+    labels:
+      - {file: docs/storage-contract.md, symbol: "storage-contract > Storage Contract — Version 1 > Point ID derivation", line: 18, grade: 2}
+      - {file: internal/semantic/storage_qdrant.go, symbol: stringToUUID, line: 23, grade: 1}
+
+  - id: doc-token-benchmark
+    kind: doc
+    queries: ["how is the token benchmark measured and its outputs regenerated"]
+    labels:
+      - {file: benchmarks/results-tokens.md, symbol: "results-tokens > Token benchmark: what a search result costs a model to read > Method", line: 52, grade: 2}
+      - {file: benchmarks/results-tokens.md, symbol: "results-tokens > Token benchmark: what a search result costs a model to read > Regenerating the outputs", line: 79, grade: 2}
+      - {file: benchmarks/generate.go, symbol: Generate, line: 199, grade: 1}
+
+  - id: doc-release
+    kind: doc
+    queries: ["steps to cut a release"]
+    labels:
+      - {file: docs/release-checklist.md, symbol: "release-checklist > Release checklist > [ ] **Re-run the performance benchmark and commit the results.** From the repository root, run", line: 1, grade: 2}
+
+  - id: doc-deterministic
+    kind: doc
+    queries: ["why is the tool deterministic and local by default"]
+    labels:
+      - {file: VISION.md, symbol: "VISION > Vision > Deterministic by design", line: 25, grade: 2}
+      - {file: VISION.md, symbol: "VISION > Vision > Local by default", line: 31, grade: 2}
+
+  - id: doc-how-it-works
+    kind: doc
+    queries: ["how does indexing and search work end to end"]
+    labels:
+      - {file: README.md, symbol: "README > llm-semantic > How it works", line: 241, grade: 2}
+      - {file: internal/semantic/index_manager.go, symbol: Index, line: 190, grade: 1}
+      - {file: internal/semantic/search.go, symbol: Search, line: 54, grade: 1}
