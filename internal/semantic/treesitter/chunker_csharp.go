@@ -82,8 +82,9 @@ func (c *CSharpChunker) walkNode(node, root *gotreesitter.Node, content []byte, 
 	return leaked
 }
 
-// extract emits a named declaration and walks its body, if it has one. A
-// method's body is a block, so nothing below a method is chunked.
+// extract emits a named declaration and walks its body, if it has one. Below
+// a method only its local functions are chunked, so a call inside one belongs
+// to it.
 func (c *CSharpChunker) extract(node *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk, chunkType semantic.ChunkType) string {
 	name := GetNodeText(GetChildByFieldName(node, "name", c.lang), content)
 	if name == "" {
@@ -92,12 +93,26 @@ func (c *CSharpChunker) extract(node *gotreesitter.Node, content []byte, path st
 	*chunks = append(*chunks, NodeToChunk(node, content, path, "cs", chunkType, name, c.signature(node, content)))
 
 	if chunkType == semantic.ChunkMethod {
+		c.extractLocalFunctions(node, content, path, chunks)
 		return ""
 	}
 	if body := firstChildOfType(node, c.lang, "declaration_list"); body != nil {
 		return c.walkNode(body, nil, content, path, chunks)
 	}
 	return ""
+}
+
+// extractLocalFunctions emits each local function below node, nested ones
+// included, as a function chunk.
+func (c *CSharpChunker) extractLocalFunctions(node *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk) {
+	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
+		if nodeType == "local_function_statement" {
+			if name := GetNodeText(GetChildByFieldName(child, "name", c.lang), content); name != "" {
+				*chunks = append(*chunks, NodeToChunk(child, content, path, "cs", semantic.ChunkFunction, name, c.signature(child, content)))
+			}
+		}
+		c.extractLocalFunctions(child, content, path, chunks)
+	})
 }
 
 // extractFileScopedNamespace emits `namespace X;` as a file-type chunk running
@@ -133,4 +148,218 @@ func (c *CSharpChunker) signature(node *gotreesitter.Node, content []byte) strin
 		text = text[:idx]
 	}
 	return strings.TrimRight(text, " {;")
+}
+
+var _ semantic.RefExtractor = (*CSharpChunker)(nil)
+
+// csharpCallables are the declarations whose calls are recorded: each is a
+// chunk, and a call inside one belongs to the innermost of them.
+var csharpCallables = map[string]semantic.ChunkType{
+	"method_declaration":       semantic.ChunkMethod,
+	"constructor_declaration":  semantic.ChunkMethod,
+	"destructor_declaration":   semantic.ChunkMethod,
+	"local_function_statement": semantic.ChunkFunction,
+}
+
+// csharpTypes are the declarations whose own methods a this. call can name.
+var csharpTypes = map[string]bool{
+	"class_declaration":         true,
+	"struct_declaration":        true,
+	"record_declaration":        true,
+	"record_struct_declaration": true,
+	"interface_declaration":     true,
+}
+
+// ExtractRefs records the calls and using directives in C# source, in the
+// shape of RustChunker.ExtractRefs. There are no uses_type edges.
+//
+// A call belongs to the innermost method, constructor, destructor or local
+// function around it in the tree; a lambda or an anonymous method is part of
+// the declaration it sits in and keeps its this. A call no such declaration
+// holds (a field initialiser, a property or its accessors, an indexer, an
+// operator, a top-level statement, a fallback text window) writes no edge:
+// none of those is a chunk, and the class chunk would otherwise "call"
+// everything its members call.
+//
+// A call is recorded for a bare name (Helper(), Helper<T>()) and for a this.
+// receiver (this.Save()) whose method the caller's own class declares. Other
+// receivers (obj.Get(), base.Get(), Type.Get()), nameof, and the constructor
+// calls new X(), : this(...) and : base(...) write no edge: the resolver links
+// on the last name alone. A bare m() or this.m() inside m is recursion and
+// writes no edge (owner decision 2026-12-03: in C# a bare m() inside method m
+// is the method itself, unlike the free-function rule isRecursion keeps).
+//
+// Every using directive belongs to the file's first chunk that is not a
+// namespace or a text window, as a top-level import does in GoChunker, and is
+// named by the last segment of its target, an alias or a using static
+// included. One inside a text window writes no edge.
+func (c *CSharpChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
+	var owners, windows []semantic.Chunk
+	for _, ch := range chunks {
+		switch {
+		case ch.Type != semantic.ChunkFile:
+			owners = append(owners, ch)
+		case !strings.HasPrefix(ch.Signature, "namespace"):
+			windows = append(windows, ch)
+		}
+	}
+	if len(owners) == 0 {
+		return nil, nil
+	}
+
+	tree, err := ParseSource(content, c.lang)
+	if err != nil {
+		return nil, err
+	}
+	defer tree.Release()
+
+	callables := map[string]*semantic.Chunk{}
+	for i := range owners {
+		ch := &owners[i]
+		callables[csharpCallableKey(ch.Type, ch.Name, ch.StartLine, ch.EndLine)] = ch
+	}
+	w := &csharpRefWalk{c: c, content: content, callables: callables, first: owners[0].ID, windows: windows}
+	w.walk(tree.RootNode(), nil, nil)
+	return w.refs, nil
+}
+
+func csharpCallableKey(t semantic.ChunkType, name string, start, end int) string {
+	return fmt.Sprintf("%s %s %d-%d", t, name, start, end)
+}
+
+type csharpRefWalk struct {
+	c         *CSharpChunker
+	content   []byte
+	callables map[string]*semantic.Chunk
+	first     string
+	windows   []semantic.Chunk
+	refs      []semantic.ChunkRef
+}
+
+// walk visits node's children. owner is the chunk of the innermost callable
+// declaration around them, nil when there is none; class is the innermost
+// type declaration.
+func (w *csharpRefWalk) walk(node *gotreesitter.Node, owner *semantic.Chunk, class *gotreesitter.Node) {
+	lang := w.c.lang
+	WalkNamedChildren(node, lang, func(child *gotreesitter.Node, nodeType string) {
+		// A type and its members other than callables (fields, properties
+		// and their accessors) sit outside every callable, so owner is nil
+		// for the calls inside them.
+		childOwner, childClass := owner, class
+		chunkType, callable := csharpCallables[nodeType]
+		switch {
+		case csharpTypes[nodeType]:
+			childClass = child
+		case callable:
+			name := GetNodeText(GetChildByFieldName(child, "name", lang), w.content)
+			childOwner = w.callables[csharpCallableKey(chunkType, name, nodeLine(child), int(child.EndPoint().Row)+1)]
+		case nodeType == "invocation_expression":
+			w.call(child, owner, class)
+		case nodeType == "using_directive":
+			if innermostChunk(w.windows, nodeLine(child)) == "" {
+				if name := w.c.usingName(child, w.content); name != "" {
+					w.refs = append(w.refs, semantic.ChunkRef{ChunkID: w.first, RefType: semantic.RefImports, RefName: name})
+				}
+			}
+			return
+		}
+		w.walk(child, childOwner, childClass)
+	})
+}
+
+// call records the edge for one invocation, if it names a target the index can
+// resolve.
+func (w *csharpRefWalk) call(call *gotreesitter.Node, owner *semantic.Chunk, class *gotreesitter.Node) {
+	if owner == nil {
+		return
+	}
+	name := w.c.callName(call, w.content)
+	if name == "" || bareName(name) == owner.Name {
+		return
+	}
+	if strings.HasPrefix(name, "this.") && !w.c.declaresMethod(class, bareName(name), w.content) {
+		return
+	}
+	w.refs = append(w.refs, semantic.ChunkRef{ChunkID: owner.ID, RefType: semantic.RefCalls, RefName: name})
+}
+
+// declaresMethod reports whether the type declaration class declares a method
+// named name itself, not in a nested type.
+func (c *CSharpChunker) declaresMethod(class *gotreesitter.Node, name string, content []byte) bool {
+	if class == nil {
+		return false
+	}
+	body := firstChildOfType(class, c.lang, "declaration_list")
+	if body == nil {
+		return false
+	}
+	found := false
+	WalkNamedChildren(body, c.lang, func(child *gotreesitter.Node, nodeType string) {
+		if nodeType == "method_declaration" && GetNodeText(GetChildByFieldName(child, "name", c.lang), content) == name {
+			found = true
+		}
+	})
+	return found
+}
+
+// callName returns the name an invocation is recorded under, or "" when its
+// target is not a bare name or a this. method.
+func (c *CSharpChunker) callName(call *gotreesitter.Node, content []byte) string {
+	fn := GetChildByFieldName(call, "function", c.lang)
+	if fn == nil {
+		return ""
+	}
+	switch fn.Type(c.lang) {
+	case "identifier", "generic_name":
+		if name := c.simpleName(fn, content); name != "nameof" {
+			return name
+		}
+	case "member_access_expression":
+		recv := GetChildByFieldName(fn, "expression", c.lang)
+		if recv != nil && recv.Type(c.lang) == "this" {
+			if name := c.simpleName(GetChildByFieldName(fn, "name", c.lang), content); name != "" {
+				return "this." + name
+			}
+		}
+	}
+	return ""
+}
+
+// simpleName returns the identifier of an identifier or a generic name
+// (Helper<T> gives Helper), or "" for anything else.
+func (c *CSharpChunker) simpleName(n *gotreesitter.Node, content []byte) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Type(c.lang) {
+	case "identifier":
+		return GetNodeText(n, content)
+	case "generic_name":
+		return GetNodeText(firstChildOfType(n, c.lang, "identifier"), content)
+	}
+	return ""
+}
+
+// usingName returns the name a using directive brings in: the last segment of
+// its target, so "using A.B;" gives "B", "using X = A.B<int>;" gives "B" and
+// "using static A.B;" gives "B". A target with no name (a tuple alias) gives "".
+func (c *CSharpChunker) usingName(using *gotreesitter.Node, content []byte) string {
+	alias := GetChildByFieldName(using, "name", c.lang)
+	for i := 0; i < using.NamedChildCount(); i++ {
+		if target := using.NamedChild(i); target != alias {
+			return c.lastSegment(target, content)
+		}
+	}
+	return ""
+}
+
+func (c *CSharpChunker) lastSegment(n *gotreesitter.Node, content []byte) string {
+	switch n.Type(c.lang) {
+	case "qualified_name", "alias_qualified_name":
+		if name := GetChildByFieldName(n, "name", c.lang); name != nil {
+			return c.lastSegment(name, content)
+		}
+		return ""
+	}
+	return c.simpleName(n, content)
 }
