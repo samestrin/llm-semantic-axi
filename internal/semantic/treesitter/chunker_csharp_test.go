@@ -1,7 +1,9 @@
 package treesitter
 
 import (
+	"context"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -168,5 +170,342 @@ func TestCSharpChunker_NamelessDeclarationIsDropped(t *testing.T) {
 	c.extract(tree.RootNode(), src, "a.cs", &out, semantic.ChunkStruct)
 	if len(out) != 0 {
 		t.Errorf("emitted chunks for nameless nodes: %+v", out)
+	}
+}
+
+// csharpRefsFixture covers each shape epic 28 T2 names: using directives (a
+// plain one, an alias, a using static, a global using, a generic alias, one
+// inside a block namespace), bare and this. calls from a method, a
+// constructor and a local function, calls inside a lambda and an anonymous
+// method (both keep this), recursion, and the calls no chunked callable holds:
+// a property accessor, an expression-bodied property and a field initialiser.
+const csharpRefsFixture = `using System.Text;
+using SB = System.Text.StringBuilder;
+using static System.Math;
+global using Shop.Core;
+using L = System.Collections.Generic.List<int>;
+
+namespace Shop
+{
+    using Shop.Data;
+
+    public class Repo : Base
+    {
+        private int _seed = Seed();
+
+        public Repo() : this(1)
+        {
+            Init();
+        }
+
+        public Repo(int n) : base(n)
+        {
+            this.Load();
+        }
+
+        public int Size
+        {
+            get { return Measure(); }
+            set { Store(value); }
+        }
+
+        public int Count => Tally();
+
+        public void Load()
+        {
+            Load();
+            this.Load();
+            Fetch<int>();
+            this.Save();
+            this.Missing();
+            new Widget();
+            base.Load();
+            other.Save();
+            nameof(Save);
+            Action a = delegate { this.Save(); };
+            Func<int> f = () => Helper();
+            Local();
+
+            void Local()
+            {
+                Local();
+                this.Save();
+                Deep();
+            }
+        }
+
+        public void Save() { }
+    }
+}
+`
+
+// csharpStoredRefs is storedRefs keyed by "type name", with the edges of
+// same-named chunks (a class and its constructors share a name) merged
+// under their type.
+func csharpStoredRefs(t *testing.T, storage *semantic.SQLiteStorage) map[string][]string {
+	t.Helper()
+	ctx := context.Background()
+	chunks, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	got := map[string][]string{}
+	for _, c := range chunks {
+		refs, err := storage.GetRefs(ctx, c.ID)
+		if err != nil {
+			t.Fatalf("GetRefs(%s): %v", c.Name, err)
+		}
+		key := c.Type.String() + " " + c.Name
+		if got[key] == nil {
+			got[key] = []string{}
+		}
+		for _, r := range refs {
+			got[key] = append(got[key], string(r.RefType)+":"+r.RefName)
+		}
+		sort.Strings(got[key])
+	}
+	return got
+}
+
+// csharpRefStrings extracts refs through the registered C# chunker's inner
+// extractor and renders each as "chunk type:name", sorted.
+func csharpRefStrings(t *testing.T, src string) []string {
+	t.Helper()
+	var c semantic.Chunker = NewCSharpChunker()
+	re, ok := c.(semantic.RefExtractor)
+	if !ok {
+		t.Fatalf("%T does not extract refs", c)
+	}
+	chunks, err := c.Chunk("m.cs", []byte(src))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	refs, err := re.ExtractRefs("m.cs", []byte(src), chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	names := map[string]string{}
+	for _, ch := range chunks {
+		names[ch.ID] = ch.Name
+	}
+	var got []string
+	for _, r := range refs {
+		got = append(got, names[r.ChunkID]+" "+string(r.RefType)+":"+r.RefName)
+	}
+	sort.Strings(got)
+	return got
+}
+
+// Defends the epic 28 T2 success line: a C# file indexed the way the CLI
+// indexes it (through the registered, Fallback-wrapped chunker) stores call
+// and import edges. Before T2 CSharpChunker had no ExtractRefs, so callers and
+// refs answered "not indexed for edges" for every C# repo. It also pins each
+// no-edge rule, because the resolver links a call on its last name alone and a
+// wrong edge is worse than none:
+//   - new Widget(), : this(1) and : base(n) are constructor calls, no edge;
+//   - this.Missing() names no method of Repo, base.Load() and other.Save()
+//     name another object's method: no edge;
+//   - nameof(Save) is an operator, not a call;
+//   - Load() and this.Load() inside Load are recursion (owner decision
+//     2026-12-03: a bare m() inside method m is the method itself), and so is
+//     Local() inside Local;
+//   - a call in a property accessor (Measure, Store), an expression-bodied
+//     property (Tally) or a field initialiser (Seed) records none: accessors
+//     and properties are not chunks, and attributing their calls to the class
+//     would make Repo a caller of everything.
+//
+// Calls inside the lambda and the anonymous method belong to Load and keep
+// this; calls inside the local function belong to Local, its own chunk.
+func TestCSharpRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
+	storage, mgr, dir := newRefIndex(t, "cs")
+	writePython(t, dir, "repo.cs", csharpRefsFixture)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	got := csharpStoredRefs(t, storage)
+	want := map[string][]string{
+		// The namespace is a file chunk and owns nothing; every using, the
+		// one inside the namespace included, goes to the first chunk that
+		// can own an edge, as GoChunker does. Each is named by its last
+		// segment, aliases ignored.
+		"file Shop":   {},
+		"struct Repo": {"imports:Core", "imports:Data", "imports:List", "imports:Math", "imports:StringBuilder", "imports:Text"},
+		// Both constructors: Init() from one, this.Load() from the other.
+		"method Repo":    {"calls:Init", "calls:this.Load"},
+		"method Load":    {"calls:Fetch", "calls:Helper", "calls:Local", "calls:this.Save", "calls:this.Save"},
+		"function Local": {"calls:Deep", "calls:this.Save"},
+		"method Save":    {},
+	}
+	for name, edges := range want {
+		if strings.Join(got[name], ",") != strings.Join(edges, ",") {
+			t.Errorf("%s edges = %v, want %v", name, got[name], edges)
+		}
+	}
+	for name, edges := range got {
+		if _, ok := want[name]; !ok {
+			t.Errorf("unexpected chunk %q with edges %v", name, edges)
+		}
+	}
+}
+
+// Defends where each constructor's calls land. storedRefs keys by name, so
+// the two Repo constructors and the Repo class share a key there; this reads
+// the edges per chunk instead. Init() belongs to the parameterless
+// constructor, this.Load() to the other, and the class owns only imports.
+func TestCSharpRefs_ConstructorCallsBelongToTheirConstructor(t *testing.T) {
+	src := "class Repo\n{\n    Repo() : this(1)\n    {\n        Init();\n    }\n\n    Repo(int n) : base(n)\n    {\n        this.Load();\n        new Repo();\n    }\n\n    void Load() { }\n}\n"
+	var c semantic.Chunker = NewCSharpChunker()
+	re, ok := c.(semantic.RefExtractor)
+	if !ok {
+		t.Fatalf("%T does not extract refs", c)
+	}
+	chunks, err := c.Chunk("c.cs", []byte(src))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	refs, err := re.ExtractRefs("c.cs", []byte(src), chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	byID := map[string]semantic.Chunk{}
+	for _, ch := range chunks {
+		byID[ch.ID] = ch
+	}
+	var got []string
+	for _, r := range refs {
+		ch := byID[r.ChunkID]
+		got = append(got, ch.Type.String()+" "+ch.Name+"@"+strconv.Itoa(ch.StartLine)+" "+string(r.RefType)+":"+r.RefName)
+	}
+	sort.Strings(got)
+	want := "method Repo@3 calls:Init,method Repo@8 calls:this.Load"
+	if strings.Join(got, ",") != want {
+		t.Errorf("refs = %v, want %s", got, want)
+	}
+}
+
+// Defends the own-class check on this.F(): the resolver links this.F to any
+// lone cs chunk named F, so this.F() is recorded only when the caller's own
+// class holds a method F. A nested class's method does not count for the
+// outer class, nor the outer's for the nested one, and a method declared in
+// another class of the same file does not count at all.
+func TestCSharpRefs_ThisCallNeedsAMethodOfTheCallersOwnClass(t *testing.T) {
+	src := `class Outer
+{
+    void Run()
+    {
+        this.Inner();
+        this.Other();
+        this.Own();
+    }
+
+    void Own() { }
+
+    class Nested
+    {
+        void Inner() { }
+
+        void Go()
+        {
+            this.Own();
+            this.Inner();
+        }
+    }
+}
+
+class Elsewhere
+{
+    void Other() { }
+}
+`
+	got := strings.Join(csharpRefStrings(t, src), ",")
+	if want := "Go calls:this.Inner,Run calls:this.Own"; got != want {
+		t.Errorf("refs = %q, want %q", got, want)
+	}
+}
+
+// Defends against stale C# edges: an edit that removes a method's last call
+// must leave it with none, through both the full index and the incremental
+// update.
+func TestCSharpRefs_EditDroppingLastCallClearsItsEdges(t *testing.T) {
+	for name, reindex := range map[string]func(context.Context, *semantic.IndexManager, string) error{
+		"index --force": func(ctx context.Context, mgr *semantic.IndexManager, dir string) error {
+			_, err := mgr.Index(ctx, dir, semantic.IndexOptions{Force: true})
+			return err
+		},
+		"update": func(ctx context.Context, mgr *semantic.IndexManager, dir string) error {
+			_, err := mgr.Update(ctx, dir, semantic.UpdateOptions{})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			storage, mgr, dir := newRefIndex(t, "cs")
+			ctx := context.Background()
+
+			writePython(t, dir, "a.cs", "class C\n{\n    void A()\n    {\n        B();\n    }\n\n    void B() { }\n}\n")
+			if _, err := mgr.Index(ctx, dir, semantic.IndexOptions{}); err != nil {
+				t.Fatalf("Index: %v", err)
+			}
+			if got := storedRefs(t, storage)["A"]; len(got) != 1 || got[0] != "calls:B" {
+				t.Fatalf("precondition: A edges = %v, want [calls:B]", got)
+			}
+
+			writePython(t, dir, "a.cs", "class C\n{\n    void A()\n    {\n    }\n\n    void B() { }\n}\n")
+			if err := reindex(ctx, mgr, dir); err != nil {
+				t.Fatalf("re-index: %v", err)
+			}
+			for chunk, edges := range storedRefs(t, storage) {
+				if len(edges) != 0 {
+					t.Errorf("%s still has edges %v after the edit removed the file's last call", chunk, edges)
+				}
+			}
+		})
+	}
+}
+
+// Defends "a wrong edge is worse than none" for C# that does not parse: the
+// fallback windows the lines around the error, and neither a call nor a using
+// the grammar still found there may become an edge from that window or land
+// on the file's first chunk, while the clean method keeps its own call.
+func TestCSharpRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
+	src := []byte("class Ok\n{\n    void Run()\n    {\n        Good();\n    }\n}\n\nusing Late.Thing;\nBad();\nclass Broken { void F( { Worse(); \n")
+	fb := WithFallback(NewCSharpChunker())
+	chunks, reason, err := fb.ChunkWithFallback("b.cs", src)
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	if reason != semantic.FallbackParseFailed {
+		t.Fatalf("reason = %q, want a parse failure: the fixture must exercise the fallback", reason)
+	}
+	windowed := false
+	for _, c := range chunks {
+		if c.Type == semantic.ChunkFile && c.StartLine <= 9 && c.EndLine >= 10 {
+			windowed = true
+		}
+	}
+	if !windowed {
+		t.Fatalf("precondition: no text window covers lines 9-10: %+v", chunks)
+	}
+	refs, err := fb.ExtractRefs("b.cs", src, chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	if len(refs) != 1 || refs[0].RefName != "Good" {
+		t.Errorf("refs = %+v, want only Run's call to Good", refs)
+	}
+}
+
+// Defends the using rule: each directive is named by its last segment, so an
+// alias names its target, not the alias; a using static names its type; a
+// global:: qualifier is not a segment. A file with no chunk to own them
+// records nothing, as for Python and Rust.
+func TestCSharpRefs_UsingDirectives(t *testing.T) {
+	src := "using System;\nusing B = A.Bee;\nusing static A.Cee;\nusing global::Foo.Dee;\nusing E = global::Eee;\n\nclass C { }\n"
+	want := "C imports:Bee,C imports:Cee,C imports:Dee,C imports:Eee,C imports:System"
+	if got := strings.Join(csharpRefStrings(t, src), ","); got != want {
+		t.Errorf("refs = %q, want %q", got, want)
+	}
+	if got := csharpRefStrings(t, "using System;\n"); len(got) != 0 {
+		t.Errorf("a file of usings alone recorded %v, want none", got)
 	}
 }
