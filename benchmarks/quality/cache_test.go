@@ -66,6 +66,30 @@ func TestCacheServesOpenAIRequestsAndRejectsMissingEntries(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(failure["error"].(map[string]any)["message"].(string), "missing embedding") {
 		t.Fatalf("missing entry response = %d %+v", resp.StatusCode, failure)
 	}
+
+	for name, request := range map[string]string{
+		"wrong model": `{"model":"other","input":"alpha"}`,
+		"bad input":   `{"model":"real-model","input":[1]}`,
+		"empty input": `{"model":"real-model","input":[]}`,
+		"bad JSON":    `{`,
+	} {
+		resp, err = http.Post(server.URL+"/v1/embeddings", "application/json", strings.NewReader(request))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", name, resp.StatusCode)
+		}
+	}
+	resp, err = http.Get(server.URL + "/v1/embeddings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET: status %d, want 404", resp.StatusCode)
+	}
 }
 
 // Defends cache validation against a header or truncated payload describing

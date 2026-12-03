@@ -40,6 +40,9 @@ func writeTestCache(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	vectors := make(map[string][]float32, len(recorder.texts))
+	for _, query := range []string{"How is a bearer token authenticated?", "RenderInvoice"} {
+		recorder.texts[query] = true
+	}
 	for text := range recorder.texts {
 		v := recorder.embedder.h.Vector(text)
 		vectors[text] = make([]float32, len(v))
@@ -94,6 +97,7 @@ func writeRunnerQueries(t *testing.T) string {
 // or a silently empty report. The reranker call count also prevents the rerank
 // mode from being just another hybrid run.
 func TestRunModesUsesOnlyCachedEmbeddings(t *testing.T) {
+	t.Setenv("LLM_SEMANTIC_RERANKER_API_URL", "")
 	root := writeRunnerCorpus(t)
 	cachePath := writeTestCache(t, root)
 	var reranks atomic.Int32
@@ -143,6 +147,7 @@ func TestRunModesUsesOnlyCachedEmbeddings(t *testing.T) {
 // Defends the cache contract: an absent exact-input hash fails the run and
 // names the missing key instead of substituting a hash or zero vector.
 func TestRunModesFailsOnMissingCacheEntry(t *testing.T) {
+	t.Setenv("LLM_SEMANTIC_RERANKER_API_URL", "")
 	root := writeRunnerCorpus(t)
 	cachePath := writeTestCache(t, root)
 	cache, err := LoadCache(cachePath)
@@ -186,8 +191,8 @@ func TestCommittedCacheRunsEveryModeOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cache.Model != "nomic-ai/nomic-embed-code" || cache.Dimensions != 768 {
-		t.Fatalf("cache model/dimensions = %s/%d, want nomic-ai/nomic-embed-code/768", cache.Model, cache.Dimensions)
+	if cache.Model != CacheModel || cache.Dimensions != CacheDimensions {
+		t.Fatalf("cache model/dimensions = %s/%d, want %s/%d", cache.Model, cache.Dimensions, CacheModel, CacheDimensions)
 	}
 	if len(cache.vectors) < 3000 {
 		t.Fatalf("cache holds %d vectors, want the complete corpus and queries", len(cache.vectors))
@@ -216,12 +221,12 @@ func TestCommittedCacheRunsEveryModeOffline(t *testing.T) {
 		fmt.Fprint(w, `{"results":[]}`)
 	}))
 	defer reranker.Close()
+	t.Setenv("LLM_SEMANTIC_RERANKER_API_URL", reranker.URL)
 	reports, err := RunModes(ctx, RunConfig{
-		CorpusRoot:     root,
-		DBPath:         filepath.Join(t.TempDir(), "quality.db"),
-		CachePath:      CacheFile,
-		QueriesPath:    QueriesFile,
-		RerankerAPIURL: reranker.URL,
+		CorpusRoot:  root,
+		DBPath:      filepath.Join(t.TempDir(), "quality.db"),
+		CachePath:   CacheFile,
+		QueriesPath: QueriesFile,
 	})
 	if err != nil {
 		t.Fatal(err)
