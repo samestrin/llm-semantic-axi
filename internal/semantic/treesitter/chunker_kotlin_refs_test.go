@@ -123,7 +123,7 @@ func TestKotlinRefs_EditDroppingLastCallClearsItsEdges(t *testing.T) {
 // not become an edge, from the window or from any other chunk, while the
 // clean function keeps its own.
 func TestKotlinRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
-	src := []byte("fun ok() {\n    good()\n}\n\nval x = bad(1) +\n")
+	src := []byte("import a.b.C\n\nfun ok() {\n    good()\n}\n\nval x = bad(1) +\n")
 	f := WithFallback(NewKotlinChunker())
 	chunks, err := f.Chunk("B.kt", src)
 	if err != nil {
@@ -282,10 +282,12 @@ func TestKotlinRefs_ThisIsTheCallersClassOnlyOutsideRebindingScopes(t *testing.T
 		"lambda": "f calls:this.g", "lambdaArg": "f calls:this.g", "letLambda": "f calls:this.g",
 		// A local non-extension function keeps the enclosing this.
 		"localFun": "f calls:this.g",
-		"with":     "", "apply": "", "run": "", "dsl": "", "lambdaInWith": "",
+		// with(x) and html {} are bare calls themselves.
+		"with": "f calls:with", "dsl": "f calls:html,f calls:body", "lambdaInWith": "f calls:with",
+		"apply": "", "run": "",
 		"objectExpr": "", "localExt": "", "localClass": "", "anonymous": "",
 		"memberExtension": "", "topExtension": "",
-		"bareInReceiver": "f calls:g",
+		"bareInReceiver": "f calls:with,f calls:g",
 		// An init block is no function: neither call has a caller.
 		"initBlock": "",
 	}
