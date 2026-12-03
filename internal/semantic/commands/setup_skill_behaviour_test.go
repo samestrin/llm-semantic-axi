@@ -141,7 +141,7 @@ func TestCommittedSkillFrontmatterIsValid(t *testing.T) {
 // described "a Go symbol". An agent reading that stops asking about the other
 // four languages, which is the same silent wrong answer as an empty result
 // reported as "none exist". Epic 28 added Java, C# and Kotlin, so the line
-// names all eight. Both copies are checked, so neither the committed
+// names all eight, and no line still counts "those five". Both copies are checked, so neither the committed
 // file nor the text setup writes can carry the stale claim on its own.
 func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
 	_, committed := readCommittedSkill(t)
@@ -153,7 +153,7 @@ func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
 		{"setupSkillContent", setupSkillContent},
 	} {
 		lower := strings.ToLower(copy.text)
-		for _, stale := range []string{"go only", "a go symbol"} {
+		for _, stale := range []string{"go only", "a go symbol", "those five"} {
 			if strings.Contains(lower, stale) {
 				t.Errorf("%s still claims %q", copy.label, stale)
 			}
