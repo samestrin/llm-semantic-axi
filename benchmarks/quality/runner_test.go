@@ -216,7 +216,7 @@ func TestCommittedCacheRunsEveryModeOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(t.TempDir(), "corpus")
+	root := benchmarks.CheckoutDir
 	remove, err := Checkout(ctx, repo, CorpusCommit, root)
 	if err != nil {
 		t.Fatal(err)
