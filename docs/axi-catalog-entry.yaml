@@ -17,12 +17,13 @@
 #      a fork needs no-mistakes v1.30.1 or newer. It runs the pipeline and
 #      opens the PR.
 #
-# Tag-commit note: `reviewed_revision` is f021e85, the commit the v2.0.1 tag
-# carries (`git rev-parse v2.0.1^{commit}`), not a branch head. Repo PRs are
-# squash-merged, so a branch commit can vanish; a tag cannot. Every file:line
-# below and every `$B` probe was re-checked at f021e85. If a later release
-# moves the pin, re-run the checks listed here at its tag and replace
-# `reviewed_revision` with that tag's commit.
+# Tag-commit note: `reviewed_revision` is 381071d, the main-branch commit used
+# as the v2.1.0 release-candidate base. Every file:line below and every `$B`
+# probe was re-checked at that commit. After this release-prep PR merges, the
+# owner must replace `reviewed_revision` with the merge commit the v2.1.0 tag
+# carries (`git rev-parse v2.1.0^{commit}`); a squash merge creates a new SHA.
+# The release-prep PR changes no Go source, so these source observations and
+# probes are unchanged by the merge.
 #
 # How each source observation was checked (paths are relative to the repo
 # root; `$B` is `go build -o $B ./cmd/llm-semantic`, run in an empty
@@ -31,23 +32,23 @@
 #      TOON unless --json or --plain); internal/semantic/commands/root.go:244-250
 #      (--json, --plain, and --axi accepted as a no-op);
 #      internal/semantic/mcpserver/handlers.go:162 (MCP adds --axi, which
-#      changes nothing) and handlers.go:232-258 (withPositionals puts tool
+#      changes nothing) and handlers.go:234-256 (withPositionals puts tool
 #      input after `--`; validatePositional refuses a value starting with
 #      `-`); `$B` prints TOON, `$B --plain` prints text, `$B --json` prints
 #      JSON, `$B --plain --json` exits 2.
-#   2. Rows and truncation: internal/semantic/commands/search.go:326
-#      (axiSearchRows: file, name, score, content) and search.go:312-320
+#   2. Rows and truncation: internal/semantic/commands/search.go:367
+#      (axiSearchRows: file, name, score, content) and search.go:351-365
 #      (axiContentLimit = 200, "… (N more chars, use --full for all)");
-#      internal/semantic/commands/refs.go:285 (writeCallersJSON: default TOON
-#      row file as path:line, name, ref) and refs.go:412 (writeRefsJSON:
+#      internal/semantic/commands/refs.go:274 (writeCallersJSON: default TOON
+#      row file as path:line, name, ref) and refs.go:397 (writeRefsJSON:
 #      file as path:line, ref, resolved, type; external rows omit file);
 #      internal/semantic/commands/memory.go:1104 (axiMemoryListRows: id,
 #      question, status, answer cut with axiCut) and memory.go:1584
 #      (axiMemoryStatsRows: id, question, retrieval_count, avg_score).
-#   3. Totals and empty states: search.go:279 (axiResultList carries `total`),
-#      search.go:580-588 (index_empty vs no_match),
+#   3. Totals and empty states: search.go:320 (axiResultList carries `total`),
+#      search.go:627-635 (index_empty vs no_match),
 #      internal/semantic/commands/refs.go:199 ("not indexed for edges") and
-#      refs.go:310,451 (callers/refs TOON payloads state `total`);
+#      refs.go:299,438 (callers/refs TOON payloads state `total`);
 #      internal/semantic/commands/memory.go:1089,1563
 #      (markMemoryListZeroResults/markMemoryStatsZeroResults: store_empty vs
 #      no_match, with a message and an empty result list, never null).
@@ -68,19 +69,19 @@
 #      --yes); test TestCollectionDeleteWithoutForceRefusesAndNeverPrompts.
 #   6. setup: internal/semantic/commands/setup.go:241-257 (the files per
 #      target), setup.go:28 (hook command `index-status || true`),
-#      setup.go:377-416 (SessionStart in .claude/settings.json and
-#      .codex/hooks.json), setup.go:483-513 (planCodexConfig writes
-#      `[features] hooks = true` in .codex/config.toml at :513),
-#      setup.go:558-570 (OpenCode plugin on session.created), setup.go:296-305
-#      (refuseHomeDir, exit 2) and setup.go:321-353 (checkInsideDir refuses a
+#      setup.go:395-461 (SessionStart in .claude/settings.json and
+#      .codex/hooks.json), setup.go:529-558 (planCodexConfig writes
+#      `[features] hooks = true` in .codex/config.toml at :558),
+#      setup.go:620-645 (OpenCode plugin on session.created), setup.go:297-306
+#      (refuseHomeDir, exit 2) and setup.go:322-354 (checkInsideDir refuses a
 #      symlink out of the project, exit 1); `$B setup --dry-run` lists the
 #      five files; tests in setup_targets_behaviour_test.go and
 #      setup_safety_test.go.
 #   7. Bare run: internal/semantic/commands/root.go:98-134 (not_indexed and
 #      the next step); `$B` in an empty directory exits 0 with
 #      `status: not_indexed` and a `help` list.
-#   8. --json schema: search.go:249-250 and :355 (outputJSON prints the bare
-#      result array, no total, no help); refs.go:312,453 (callers/refs --json
+#   8. --json schema: search.go:290-291 and :396 (outputJSON prints the bare
+#      result array, no total, no help); refs.go:301,440 (callers/refs --json
 #      keep `count`); test TestSearchJSONAndPlainHaveNoHelp.
 #   9. Call-edge languages: the only ExtractRefs implementations are
 #      internal/semantic/refs_go.go:14,
@@ -97,7 +98,7 @@
   description: "Semantic code search over a local embedding index, with `callers` and `refs` call-edge lookup for Go, JavaScript, TypeScript, Python and Rust."
   admission:
     status: exception
-    reviewed_revision: f021e852e6aefa06cd129eab26f3460a6935e415
+    reviewed_revision: 381071d6c368f2fff645983d6ad9939933fc00e1
     reviewed_components:
       - README.md
       - skills/llm-semantic/SKILL.md

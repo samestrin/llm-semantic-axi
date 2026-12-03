@@ -4,10 +4,11 @@ All notable changes to this project are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-03
 
 ### Added
 
+- `benchmarks/cmd/parse-errors` is an offline benchmark that measures tree-sitter parse-error rates on fixed Python, JavaScript, TypeScript and Rust corpora. It reports the exact gotreesitter version, a hash of the selected file list and the number of parse failures, so parser upgrades can be compared deterministically.
 - `CheckStorageContract` checks a Qdrant collection's storage contract version without writing. A collection stamped with another version fails with an error naming both versions; a collection with no marker passes and is left unstamped; a marker that cannot be read is an error. `docs/storage-contract.md` states the same rule for readers outside this module, such as atcr, which cannot import the `internal` package.
 - A cleanly parsed JavaScript or TypeScript file gets one `<module>` chunk spanning the whole file, named so it reads as module scope wherever a chunk name is printed. `search` can now return a plain script's code, and `callers` can name the file scope that calls a symbol. The chunk's ID is deterministic and every declaration chunk keeps the ID it had; a file that fell back to text windows, or is blank, gets none. An index built before this change has no `<module>` chunks, so run `llm-semantic index --force`.
 

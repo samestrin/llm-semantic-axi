@@ -2,7 +2,7 @@
 
 - **Audited:** 2026-11-01, on a `make build` of `main` at `d7daeaf`.
 - **Method:** by hand. `axi-axi` is not installed on the build host. Each principle was checked against the text on https://axi.md, by running `build/llm-semantic` in an empty temp directory and reading the code the output comes from.
-- **Re-checked:** 2026-11-24, against tag `v2.0.1` at `f021e85`. The table and the 6a-6d findings stay as they were found at `d7daeaf`; their line numbers are at that commit. What `v2.0.1` changed about a finding is noted beside it (rows 1 and 6, findings 6c and 6d). Every "since closed" note was re-probed on a build of the tag.
+- **Re-checked:** 2026-11-24 against tag `v2.0.1` at `f021e85`, and again on 2026-12-03 against release candidate `v2.1.0` at `381071d`. The table and the 6a-6d findings stay as they were found at `d7daeaf`; their line numbers are at that commit. What `v2.0.1` changed about a finding is noted beside it (rows 1 and 6, findings 6c and 6d). Every "since closed" note was re-probed on builds of the tag and the release candidate.
 - **Status:** a snapshot. The gaps below have since been closed. [axi-conformance.md](axi-conformance.md) is now the current record (the README links it); this file is only history.
 
 | # | Principle (axi.md) | Verdict | Evidence | Closed by |
