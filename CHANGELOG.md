@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The header comment of `.golangci.yml` no longer claims the linter selection is "identical in CI and in local runs". It says the selection (errcheck, govet, ineffassign, staticcheck) is pinned for local runs and for the other samestrin projects, that CI runs `go vet` and `gofmt -s` only, and that the lint backlog (errcheck and the other three linters) is open, tracked as technical-debt row `3b806be62805a96a`. No config keys changed.
 - The demo GIF is re-rendered with the v2.0.1 release binary, and its tape uses the dark style the other llm-*-axi demos use (1000x620, Catppuccin Mocha, JetBrains Mono). The README no longer calls the GIF a v1.2.0 render.
 - The AXI catalog entry's `reviewed_revision` is re-pinned to `381071d`, the `v2.1.0` release-candidate base, with every `file:line` citation and CLI probe re-checked there; the owner must re-pin it to the squash-merge commit before tagging. `docs/axi-audit.md` also records the `v2.1.0` re-check. The entry now cites the MCP server passing tool input after `--` and `setup` refusing the home directory and symlinks out of the project.
 - The AXI catalog entry's `domain` is `Code navigation / Semantic search`, matching the entry submitted to axi.md (kunchenguid/axi#291).
