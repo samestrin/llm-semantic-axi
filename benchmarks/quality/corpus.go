@@ -98,16 +98,10 @@ func Index(ctx context.Context, root, dbPath string) ([]semantic.Chunk, error) {
 	if len(chunks) == 0 {
 		return nil, fmt.Errorf("index of %s stored no chunks", root)
 	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, err
-	}
+	// The index manager stores chunk paths under root exactly as given.
 	for i := range chunks {
-		rel, err := filepath.Rel(realRoot, chunks[i].FilePath)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			rel, err = filepath.Rel(root, chunks[i].FilePath)
-		}
-		if err != nil || strings.HasPrefix(rel, "..") {
+		rel, err := filepath.Rel(root, chunks[i].FilePath)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, fmt.Errorf("chunk %s is outside the corpus %s", chunks[i].FilePath, root)
 		}
 		chunks[i].FilePath = filepath.ToSlash(rel)

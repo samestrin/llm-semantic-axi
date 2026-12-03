@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samestrin/llm-semantic-axi/v2/benchmarks"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -167,5 +168,68 @@ func TestCheckoutFailsWithoutTheCommit(t *testing.T) {
 	}
 	if _, statErr := os.Stat(dir); !os.IsNotExist(statErr) {
 		t.Errorf("a failed checkout left %s behind", dir)
+	}
+}
+
+// Defends against an empty corpus passing as the pin: an index that stored
+// nothing is an error, not a set of labels that all name no chunk.
+func TestIndexFailsOnEmptyCorpus(t *testing.T) {
+	root := t.TempDir()
+	_, err := Index(context.Background(), root, filepath.Join(t.TempDir(), "index.db"))
+	if err == nil || !strings.Contains(err.Error(), "stored no chunks") {
+		t.Fatalf("err = %v, want one that says the index stored no chunks", err)
+	}
+}
+
+// Defends against a corpus smaller than the pin passing as the pin: a file
+// the indexer skipped fails the index rather than dropping its chunks.
+func TestIndexFailsWhenAFileIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n\nfunc A() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(root, "b.go")
+	if err := os.WriteFile(locked, []byte("package a\n\nfunc B() {}\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o644) })
+	if f, err := os.Open(locked); err == nil {
+		f.Close()
+		t.Skip("this user can read a mode 0 file, so nothing is skipped")
+	}
+	_, err := Index(context.Background(), root, filepath.Join(t.TempDir(), "index.db"))
+	if err == nil || !strings.Contains(err.Error(), "skipped 1 files") {
+		t.Fatalf("err = %v, want one that says the index skipped 1 files", err)
+	}
+}
+
+// Defends the label key: chunk paths come back relative to the corpus root,
+// given as a relative path, and the embedder names its model and dimensions.
+func TestIndexReturnsCorpusRelativePaths(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "pkg", "a.go"), []byte("package pkg\n\nfunc A() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunks, err := Index(context.Background(), rel, filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Resolve(chunks, Label{File: "pkg/a.go", Symbol: "A", Line: 3})
+	if len(got) != 1 {
+		t.Fatalf("pkg/a.go:3 A resolves to %d chunks in %+v, want 1", len(got), chunks)
+	}
+	if e := (embedder{benchmarks.HashEmbedder{Dims: 64}}); e.Model() != "hash-64" || e.Dimensions() != 64 {
+		t.Errorf("embedder = %s/%d, want hash-64/64", e.Model(), e.Dimensions())
 	}
 }
