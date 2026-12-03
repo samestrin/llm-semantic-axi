@@ -2,6 +2,7 @@ package treesitter
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -337,50 +338,49 @@ func TestJavaRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		t.Fatalf("Index: %v", err)
 	}
 
-	got := storedRefs(t, storage)
+	// A class and its constructors share a name, so edges are keyed by chunk
+	// type and name, and the two constructors' edges are pooled.
+	ctx := context.Background()
+	chunks, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	got := map[string][]string{}
+	for _, c := range chunks {
+		refs, err := storage.GetRefs(ctx, c.ID)
+		if err != nil {
+			t.Fatalf("GetRefs(%s): %v", c.Name, err)
+		}
+		key := c.Type.String() + " " + c.Name
+		if got[key] == nil {
+			got[key] = []string{}
+		}
+		for _, r := range refs {
+			got[key] = append(got[key], string(r.RefType)+":"+r.RefName)
+		}
+		sort.Strings(got[key])
+	}
 	want := map[string][]string{
 		// Top-level imports go to the file's first chunk, as in Python and
 		// Rust: last segment, a static import names its member, a wildcard
-		// names nothing.
-		"Repo":  {"imports:List", "imports:emptyList"},
-		"get":   {"calls:helper", "calls:this.fetch", "calls:this.fetch"},
-		"fetch": {},
+		// names nothing. The class owns no call: compute() in the field
+		// initialiser and boot() in the static block have no method.
+		"struct Repo": {"imports:List", "imports:emptyList"},
+		// this(0), super(n) and new Helper() name constructors.
+		"method Repo": {"calls:init"},
+		// get() is get itself; this.missing() has no own-class method; the
+		// anonymous class's this.fetch() is not Repo's. The lambda's is.
+		"method get":   {"calls:helper", "calls:this.fetch", "calls:this.fetch"},
+		"method fetch": {},
 	}
 	for name, edges := range want {
 		if strings.Join(got[name], ",") != strings.Join(edges, ",") {
 			t.Errorf("%s edges = %v, want %v", name, got[name], edges)
 		}
 	}
-	// The two constructors share the name Repo with the class, so check the
-	// edges by type: the second constructor's init() is its only call.
-	ctx := context.Background()
-	chunks, err := storage.List(ctx, semantic.ListOptions{})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	var ctorEdges []string
-	for _, c := range chunks {
-		if c.Type != semantic.ChunkMethod || c.Name != "Repo" {
-			continue
-		}
-		refs, err := storage.GetRefs(ctx, c.ID)
-		if err != nil {
-			t.Fatalf("GetRefs: %v", err)
-		}
-		for _, r := range refs {
-			ctorEdges = append(ctorEdges, string(r.RefType)+":"+r.RefName)
-		}
-	}
-	if strings.Join(ctorEdges, ",") != "calls:init" {
-		t.Errorf("constructor edges = %v, want only calls:init", ctorEdges)
-	}
 	for name, edges := range got {
-		for _, e := range edges {
-			for _, bad := range []string{"compute", "boot", "Helper", "this.missing", "Base", "Repo", "get", "io"} {
-				if e == "calls:"+bad || e == "imports:"+bad {
-					t.Errorf("%s has edge %q, which the plan says records none", name, e)
-				}
-			}
+		if _, ok := want[name]; !ok {
+			t.Errorf("unexpected chunk %q with edges %v", name, edges)
 		}
 	}
 }

@@ -108,3 +108,180 @@ func (c *JavaChunker) signature(node *gotreesitter.Node, content []byte) string 
 	}
 	return strings.TrimRight(text, " {")
 }
+
+var _ semantic.RefExtractor = (*JavaChunker)(nil)
+
+// ExtractRefs records the calls and imports in Java source, in the shape of
+// PythonChunker.ExtractRefs and RustChunker.ExtractRefs. There are no
+// uses_type edges.
+//
+// A call belongs to the innermost chunk around it, and only when that chunk is
+// a method or constructor: a class spans its methods and would otherwise
+// "call" everything they call, and a call in a field initialiser or a static
+// block has no method to belong to. A call is recorded for a bare name (f())
+// and for a this. receiver (this.f()) whose method the caller's own class
+// declares. this. inside an anonymous or local class body names that class,
+// so it records nothing; a lambda keeps the method's this. Other receivers,
+// new X(), this(...) and super(...) write no edge: the resolver links on the
+// last name alone, so they would link to whatever lone chunk shares it.
+//
+// Unlike the shared recursion rule, a bare m() inside method m records no
+// edge: Java has no free functions, so it is the method calling itself (owner
+// decision, 2026-12-03).
+//
+// An import belongs to the file's first chunk, as in GoChunker; one inside a
+// fallback text window writes no edge.
+func (c *JavaChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
+	var owners, windows []semantic.Chunk
+	for _, ch := range chunks {
+		if ch.Type != semantic.ChunkFile {
+			owners = append(owners, ch)
+		} else {
+			windows = append(windows, ch)
+		}
+	}
+	if len(owners) == 0 {
+		return nil, nil
+	}
+
+	tree, err := ParseSource(content, c.lang)
+	if err != nil {
+		return nil, err
+	}
+	defer tree.Release()
+
+	var refs []semantic.ChunkRef
+	c.walkRefs(tree.RootNode(), content, owners, windows, false, false, &refs)
+	return refs, nil
+}
+
+// walkRefs walks the tree below node. inMethod is set once the walk is inside
+// a method or constructor body; rebound is set once it has also entered a
+// class body there, after which this. no longer names the caller's class.
+func (c *JavaChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, inMethod, rebound bool, refs *[]semantic.ChunkRef) {
+	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
+		childIn, childRebound := inMethod, rebound
+		switch nodeType {
+		case "method_declaration", "constructor_declaration", "compact_constructor_declaration":
+			childIn = true
+		case "class_body", "interface_body", "enum_body", "annotation_type_body":
+			childRebound = rebound || inMethod
+		case "method_invocation":
+			id := innermostChunk(owners, nodeLine(child))
+			name := c.callName(child, content, rebound)
+			if strings.HasPrefix(name, "this.") && !javaClassHasMethod(owners, id, bareName(name)) {
+				name = ""
+			}
+			if name != "" && isFunctionChunk(owners, id) && !javaIsRecursion(owners, id, name) {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+			}
+		case "import_declaration":
+			if innermostChunk(windows, nodeLine(child)) != "" {
+				return
+			}
+			if name := c.importName(child, content); name != "" {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: owners[0].ID, RefType: semantic.RefImports, RefName: name})
+			}
+			return
+		}
+		c.walkRefs(child, content, owners, windows, childIn, childRebound, refs)
+	})
+}
+
+// callName returns the name a method invocation is recorded under, or "" when
+// it has a receiver other than this, or a this. that names another class.
+func (c *JavaChunker) callName(call *gotreesitter.Node, content []byte, rebound bool) string {
+	name := GetNodeText(GetChildByFieldName(call, "name", c.lang), content)
+	if name == "" {
+		return ""
+	}
+	obj := GetChildByFieldName(call, "object", c.lang)
+	switch {
+	case obj == nil:
+		return name
+	case obj.Type(c.lang) == "this" && !rebound:
+		return "this." + name
+	}
+	return ""
+}
+
+// javaIsRecursion is isRecursion with the Java exception: a bare m() inside
+// method m is the method itself, as this.m() is.
+func javaIsRecursion(chunks []semantic.Chunk, id, name string) bool {
+	for _, ch := range chunks {
+		if ch.ID == id {
+			return bareName(name) == ch.Name
+		}
+	}
+	return false
+}
+
+// javaClassHasMethod reports whether the class around the method with this ID
+// itself declares a method named name. Unlike containerHasMethod, a method of
+// a class nested inside the caller's class does not count: this.f() cannot
+// reach it, and the resolver would link to it.
+func javaClassHasMethod(chunks []semantic.Chunk, id, name string) bool {
+	for i := range chunks {
+		if chunks[i].ID != id {
+			continue
+		}
+		caller := chunks[i]
+		if caller.Type != semantic.ChunkMethod {
+			return false
+		}
+		class := enclosingType(chunks, caller)
+		if class == nil {
+			return false
+		}
+		for _, ch := range chunks {
+			if ch.Type == semantic.ChunkMethod && ch.Name == name {
+				if own := enclosingType(chunks, ch); own != nil && own.ID == class.ID {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// enclosingType returns the smallest class, interface, enum or record chunk
+// whose lines hold ch, or nil.
+func enclosingType(chunks []semantic.Chunk, ch semantic.Chunk) *semantic.Chunk {
+	var best *semantic.Chunk
+	for i := range chunks {
+		t := &chunks[i]
+		if t.Type != semantic.ChunkStruct && t.Type != semantic.ChunkInterface {
+			continue
+		}
+		if t.StartLine > ch.StartLine || t.EndLine < ch.EndLine {
+			continue
+		}
+		if best == nil || t.EndLine-t.StartLine < best.EndLine-best.StartLine {
+			best = t
+		}
+	}
+	return best
+}
+
+// importName returns the name an import declaration brings in: the last
+// segment of its path, so a static import names its member. A wildcard
+// import names nothing.
+func (c *JavaChunker) importName(decl *gotreesitter.Node, content []byte) string {
+	var path *gotreesitter.Node
+	for i := 0; i < decl.NamedChildCount(); i++ {
+		switch n := decl.NamedChild(i); n.Type(c.lang) {
+		case "asterisk":
+			return ""
+		case "identifier", "scoped_identifier":
+			path = n
+		}
+	}
+	if path == nil {
+		return ""
+	}
+	if path.Type(c.lang) == "scoped_identifier" {
+		path = GetChildByFieldName(path, "name", c.lang)
+	}
+	return GetNodeText(path, content)
+}
