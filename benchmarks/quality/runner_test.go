@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,7 +41,7 @@ func writeTestCache(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	vectors := make(map[string][]float32, len(recorder.texts))
-	for _, query := range []string{"How is a bearer token authenticated?", "RenderInvoice"} {
+	for _, query := range []string{"How is a bearer token authenticated?", "RenderInvoice", "Authenticate"} {
 		recorder.texts[query] = true
 	}
 	for text := range recorder.texts {
@@ -86,6 +87,12 @@ func writeRunnerQueries(t *testing.T) string {
     kind: name
     queries: [RenderInvoice]
     labels: [{file: sample.go, symbol: RenderInvoice, line: 7, grade: 2}]
+  - id: combined
+    kind: name
+    queries: [Authenticate, RenderInvoice]
+    labels:
+      - {file: sample.go, symbol: Authenticate, line: 4, grade: 2}
+      - {file: sample.go, symbol: RenderInvoice, line: 7, grade: 1}
 `
 	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
@@ -135,12 +142,15 @@ func TestRunModesUsesOnlyCachedEmbeddings(t *testing.T) {
 	}
 	for _, mode := range []Mode{ModeDense, ModeLexical, ModeHybrid, ModeHybridRerank} {
 		report := reports[mode]
-		if report == nil || report.Overall.Queries != 2 || len(report.Rows) != 2 {
-			t.Errorf("%s report = %+v, want two scored rows", mode, report)
+		if report == nil || report.Overall.Queries != 3 || len(report.Rows) != 3 {
+			t.Errorf("%s report = %+v, want three scored rows", mode, report)
 		}
 	}
 	if reranks.Load() == 0 {
 		t.Error("hybrid + reranker made no reranker request")
+	}
+	if reflect.DeepEqual(reports[ModeHybrid], reports[ModeHybridRerank]) {
+		t.Error("reranker requests succeeded but left the scored ranking unchanged")
 	}
 }
 
