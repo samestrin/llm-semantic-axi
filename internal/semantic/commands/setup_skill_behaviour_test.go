@@ -141,8 +141,9 @@ func TestCommittedSkillFrontmatterIsValid(t *testing.T) {
 // described "a Go symbol". An agent reading that stops asking about the other
 // four languages, which is the same silent wrong answer as an empty result
 // reported as "none exist". Epic 28 added Java, C# and Kotlin, so the line
-// names all eight, and no line still counts "those five". Both copies are checked, so neither the committed
-// file nor the text setup writes can carry the stale claim on its own.
+// names all eight, and no line still counts "those five". Both copies are
+// checked, so neither the committed file nor the text setup writes can carry
+// the stale claim on its own.
 func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
 	_, committed := readCommittedSkill(t)
 	for _, copy := range []struct {
