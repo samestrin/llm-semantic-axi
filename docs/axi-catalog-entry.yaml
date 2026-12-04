@@ -86,16 +86,20 @@
 #   9. Call-edge languages: the only ExtractRefs implementations are
 #      internal/semantic/refs_go.go:14,
 #      internal/semantic/treesitter/refs_javascript.go:16,22 (JavaScript,
-#      TypeScript), treesitter/chunker_python.go:126 and
-#      treesitter/chunker_rust.go:203 (treesitter/fallback.go:115 only
-#      delegates); `grep -rn "func (.*) ExtractRefs" internal`.
+#      TypeScript), treesitter/chunker_python.go:126,
+#      treesitter/chunker_rust.go:203, treesitter/chunker_java.go:134,
+#      treesitter/chunker_csharp.go:196 and treesitter/chunker_kotlin.go:208
+#      (treesitter/fallback.go:115 only delegates); `grep -rn
+#      "func (.*) ExtractRefs" internal`. The Java, C# and Kotlin lines are
+#      from main after epic 28, which is later than `reviewed_revision`;
+#      re-pin it to a release that carries them before submitting.
 #  10. Token count: `make bench-tokens` re-counts benchmarks/outputs/ and exits 1
 #      if benchmarks/results-tokens.md disagrees (43477 vs 11241 tokens).
 - name: llm-semantic-axi
   url: https://github.com/samestrin/llm-semantic-axi
   author: samestrin
   domain: Code navigation / Semantic search
-  description: "Semantic code search over a local embedding index, with `callers` and `refs` call-edge lookup for Go, JavaScript, TypeScript, Python and Rust."
+  description: "Semantic code search over a local embedding index, with `callers` and `refs` call-edge lookup for Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin."
   admission:
     status: exception
     reviewed_revision: 381071d6c368f2fff645983d6ad9939933fc00e1
@@ -122,6 +126,9 @@
       - internal/semantic/treesitter/refs_javascript.go
       - internal/semantic/treesitter/chunker_python.go
       - internal/semantic/treesitter/chunker_rust.go
+      - internal/semantic/treesitter/chunker_java.go
+      - internal/semantic/treesitter/chunker_csharp.go
+      - internal/semantic/treesitter/chunker_kotlin.go
     source_observations:
       - "TOON is the default output: every command prints TOON unless --json or --plain replaces it (internal/semantic/commands/axi.go, resolveOutputMode). --axi is still accepted as an alias for TOON; contradictory format flags, such as --plain --json or --axi with --json or --plain, exit 2. TOON is encoded through go-axi (pkg/output/axi.go), and the MCP server runs the CLI in TOON, passing each tool's path, query, symbol or id after `--` and refusing one that starts with `-`, so tool input cannot become a CLI option (internal/semantic/mcpserver/handlers.go)."
       - "A default search row carries four fields (file as path:line, name, score, content), and content over 200 characters is cut with a note of how many characters were left out and --full for the rest (internal/semantic/commands/search.go, axiSearchRows and axiCut). Default callers rows carry three fields (file as path:line, name, ref) and refs rows four (file as path:line, ref, resolved, type, external references omitting file), with --full restoring every field (internal/semantic/commands/refs.go, writeCallersJSON and writeRefsJSON). memory list rows carry id, question, status and the cut answer (as does the answer memory store echoes back), and memory stats rows id, question, retrieval_count, avg_score, with --full restoring every field (internal/semantic/commands/memory.go, axiMemoryListRows and axiMemoryStatsRows)."
@@ -131,6 +138,6 @@
       - "setup registers a SessionStart hook with Claude Code (.claude/settings.json) and Codex (.codex/hooks.json, with [features] hooks = true in .codex/config.toml), and an OpenCode plugin (.opencode/plugins/llm-semantic.ts) on session.created; each runs `llm-semantic index-status || true`, so a session starts with the directory's index status. It also writes the Agent Skill to .claude/skills/llm-semantic/. --target (repeatable) narrows to the named agents; only files under the current directory are written: a .claude, .codex or .opencode path that is a symlink out of it is refused (exit 1), and so is the home directory (exit 2) (internal/semantic/commands/setup.go; `llm-semantic setup --dry-run` lists the five files)."
       - "A bare `llm-semantic` run shows live data: the executable path and the index status of the current directory; unindexed, it prints status not_indexed with `llm-semantic index .` as the next step and exits 0 (internal/semantic/commands/root.go)."
       - "--json keeps its pre-AXI schema so existing scripts keep working: a bare result array with full, untruncated fields and no total, status or help (search.go, outputJSON); callers and refs keep their object with count and full fields (refs.go). It is printed only when --json is passed."
-      - "Only the Go, JavaScript, TypeScript, Python and Rust chunkers implement ExtractRefs (internal/semantic/refs_go.go, treesitter/refs_javascript.go, treesitter/chunker_python.go, treesitter/chunker_rust.go), so callers and refs have call edges for those five languages only."
+      - "Only the Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin chunkers implement ExtractRefs (internal/semantic/refs_go.go, treesitter/refs_javascript.go, treesitter/chunker_python.go, treesitter/chunker_rust.go, treesitter/chunker_java.go, treesitter/chunker_csharp.go, treesitter/chunker_kotlin.go), so callers and refs have call edges for those eight languages only."
       - "benchmarks/results-tokens.md, re-checked by `make bench-tokens`: over 10 searches of this repository, TOON printed 11,241 cl100k tokens and --json 43,477 (25.9%). The embeddings were an offline stand-in, so only the comparison between renderings is meaningful."
-    exception: "--json is an opt-in compatibility mode that keeps its pre-AXI schema (no truncation, total, status or help) so existing scripts keep working; principles 2-5 are met in the default TOON output but not under --json. callers and refs have call edges for Go, JavaScript, TypeScript, Python and Rust only; in other languages they report 'not indexed for edges' rather than an empty answer. setup installs a session-start hook only and no session-end hook, so principle 7's lifecycle capture is not done: the tool keeps no session state to capture."
+    exception: "--json is an opt-in compatibility mode that keeps its pre-AXI schema (no truncation, total, status or help) so existing scripts keep working; principles 2-5 are met in the default TOON output but not under --json. callers and refs have call edges for Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin only; in other languages they report 'not indexed for edges' rather than an empty answer. setup installs a session-start hook only and no session-end hook, so principle 7's lifecycle capture is not done: the tool keeps no session state to capture."

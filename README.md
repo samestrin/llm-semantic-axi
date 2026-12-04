@@ -13,7 +13,7 @@ The session runs `--version`, a `search` and a `callers` query against a release
 ## Why
 
 - Grep finds exact text, not intent. `llm-semantic search "where is the retry logic"` finds the code that does it, whatever it is named.
-- Following a call chain by hand costs an agent many reads. `callers` and `refs` answer from call edges recorded at index time, with no language server, for Go, JavaScript, TypeScript, Python and Rust.
+- Following a call chain by hand costs an agent many reads. `callers` and `refs` answer from call edges recorded at index time, with no language server, for Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin.
 - Tool output is paid for in tokens. The default output is TOON, a token-dense format built to the [AXI](https://axi.md) principles, with at most four fields per result, long content cut and a stated total. `--plain` prints text for a person instead.
 - An empty answer is easy to misread as "none exist". Every command says which kind of empty it is: no match, an empty index, a symbol not indexed, a language with no recorded call edges, or an index that is behind the working tree.
 - Code, docs and stored decisions are different questions. Profiles (`code`, `docs`, `memory`, `sprints`) keep each in its own index — `.index` for `code`, `.index/<profile>` for the rest with the default sqlite store, and a matching collection with Qdrant — so a docs question is not answered from source.
@@ -264,7 +264,7 @@ The tool was extracted from [samestrin/llm-tools](https://github.com/samestrin/l
 
 ## Limits
 
-- **`callers` and `refs` record call edges for Go, JavaScript, TypeScript, Python and Rust only.** In any other language, an empty answer means "not indexed for edges", not "no callers"; the output says so. Even in those five languages some call shapes are not recorded, so an empty answer is not proof. [docs/languages.md](docs/languages.md) lists what each language records.
+- **`callers` and `refs` record call edges for Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin only.** In any other language, an empty answer means "not indexed for edges", not "no callers"; the output says so. Even in those eight languages some call shapes are not recorded, so an empty answer is not proof. [docs/languages.md](docs/languages.md) lists what each language records.
 - An index built before a language gained call edges has none for it until `llm-semantic index --force`.
 - There is no bundled embedding model. `index` and `search` fail without a reachable endpoint, and the quality of `search` is the quality of the model you point it at.
 - `--json` keeps its pre-AXI schema: no truncation, no `total`, no zero-result message. Those are in the default TOON output and `--plain` only.
