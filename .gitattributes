@@ -3,3 +3,4 @@
 benchmarks/outputs/** -text
 benchmarks/cl100k_base.tiktoken -text
 benchmarks/results-tokens.md -text
+benchmarks/quality/embeddings.cache -text
