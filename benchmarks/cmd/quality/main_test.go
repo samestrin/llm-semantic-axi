@@ -209,6 +209,13 @@ func TestWriteRecordsTheBaseline(t *testing.T) {
 	if !hasModeRow(stdout, quality.ModeHybrid) {
 		t.Errorf("write did not print the numbers it recorded:\n%s", stdout)
 	}
+	report, err := os.ReadFile(filepath.Join(f.dir, quality.ReportFile))
+	if err != nil {
+		t.Fatalf("write did not render the report: %v", err)
+	}
+	if want, _ := quality.RenderReport(&got); string(report) != want {
+		t.Errorf("written report does not match the written baseline:\n%s", report)
+	}
 }
 
 // Defends against a run that cannot find its cache reporting an empty or

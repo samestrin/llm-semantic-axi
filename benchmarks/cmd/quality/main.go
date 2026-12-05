@@ -3,7 +3,7 @@
 // server, so it needs git and go and no network.
 //
 //	go run ./benchmarks/cmd/quality             # print each mode's scores
-//	go run ./benchmarks/cmd/quality -write      # and rewrite results-quality.json
+//	go run ./benchmarks/cmd/quality -write      # and rewrite results-quality.json and .md
 //	go run ./benchmarks/cmd/quality -generate   # rebuild the cache from LLM_SEMANTIC_API_URL
 //
 // The hybrid + reranker mode runs only when LLM_SEMANTIC_RERANKER_API_URL is
@@ -79,7 +79,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "quality:", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "\nwrote %s\n", path)
+		fmt.Fprintf(stdout, "\nwrote %s and %s\n", path, filepath.Join(*dir, quality.ReportFile))
 	}
 	return 0
 }

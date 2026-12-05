@@ -207,40 +207,7 @@ func TestCommittedCacheRunsEveryModeOffline(t *testing.T) {
 	if len(cache.vectors) < 3000 {
 		t.Fatalf("cache holds %d vectors, want the complete corpus and queries", len(cache.vectors))
 	}
-	original := http.DefaultTransport
-	http.DefaultTransport = loopbackOnlyTransport{base: original}
-	t.Cleanup(func() { http.DefaultTransport = original })
-
-	ctx := context.Background()
-	repo, err := RepoRoot(ctx, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := benchmarks.CheckoutDir
-	remove, err := Checkout(ctx, repo, CorpusCommit, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := remove(); err != nil {
-			t.Errorf("remove corpus: %v", err)
-		}
-	})
-	reranker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"results":[]}`)
-	}))
-	defer reranker.Close()
-	t.Setenv("LLM_SEMANTIC_RERANKER_API_URL", reranker.URL)
-	reports, err := RunModes(ctx, RunConfig{
-		CorpusRoot:  root,
-		DBPath:      filepath.Join(t.TempDir(), "quality.db"),
-		CachePath:   CacheFile,
-		QueriesPath: QueriesFile,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	reports := committedRun(t).Modes
 	set, err := LoadQueries(QueriesFile)
 	if err != nil {
 		t.Fatal(err)
