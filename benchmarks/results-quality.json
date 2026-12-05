@@ -1,0 +1,6092 @@
+{
+  "model": "sentence-transformers/static-retrieval-mrl-en-v1",
+  "dimensions": 768,
+  "corpus_commit": "9ff21f649235f6cccc26ee86a6f8d7c84aecd853",
+  "modes": {
+    "dense": {
+      "overall": {
+        "recall_at_5": 0.3074074074074074,
+        "recall_at_10": 0.40185185185185185,
+        "mrr": 0.4301234567901235,
+        "ndcg_at_10": 0.33746317124859804,
+        "queries": 45
+      },
+      "by_kind": {
+        "concept": {
+          "recall_at_5": 0.28846153846153844,
+          "recall_at_10": 0.3205128205128205,
+          "mrr": 0.38824786324786326,
+          "ndcg_at_10": 0.2766580339165991,
+          "queries": 26
+        },
+        "doc": {
+          "recall_at_5": 0.1875,
+          "recall_at_10": 0.4270833333333333,
+          "mrr": 0.3076388888888889,
+          "ndcg_at_10": 0.24455994457438487,
+          "queries": 8
+        },
+        "name": {
+          "recall_at_5": 0.43939393939393945,
+          "recall_at_10": 0.5757575757575757,
+          "mrr": 0.6181818181818182,
+          "ndcg_at_10": 0.5487503879782053,
+          "queries": 11
+        }
+      },
+      "rows": [
+        {
+          "id": "fusion",
+          "kind": "concept",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.24276059763685967,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearcher",
+              "line": 89
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearchOptions",
+              "line": 98
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "SafeLexicalSearch",
+              "line": 337
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "LexicalSearch",
+              "line": 967
+            },
+            {
+              "file": "internal/semantic/lexical_index.go",
+              "symbol": "LexicalIndex",
+              "line": 13
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalSearcher_InterfaceCompatibility",
+              "line": 720
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_FusesDenseAndLexical",
+              "line": 69
+            },
+            {
+              "file": "internal/semantic/fusion.go",
+              "symbol": "FuseRRFWithTopK",
+              "line": 76
+            }
+          ]
+        },
+        {
+          "id": "embedding-retry",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "parseEmbeddings",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_test.go",
+              "symbol": "TestEmbedder_Embed",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/embedder_cohere_test.go",
+              "symbol": "TestCohereEmbedder_EmbedBatch",
+              "line": 66
+            },
+            {
+              "file": "internal/semantic/embedder_http_extra_test.go",
+              "symbol": "TestEmbedder_Embed_NoEmbeddingReturned",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "EmbedderConfig",
+              "line": 15
+            }
+          ]
+        },
+        {
+          "id": "reindex-decision",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "internal/semantic/types.go",
+              "symbol": "IndexStats",
+              "line": 165
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
+              "line": 138
+            },
+            {
+              "file": "benchmarks/outputs/plain/q02.txt",
+              "symbol": "q02",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile.go",
+              "symbol": "IndexLock",
+              "line": 13
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Fixed",
+              "line": 46
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "Status",
+              "line": 1090
+            },
+            {
+              "file": "benchmarks/outputs/json/q02.json",
+              "symbol": "q02",
+              "line": 65
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveIndexPath",
+              "line": 468
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Changed (part 2)",
+              "line": 41
+            }
+          ]
+        },
+        {
+          "id": "go-call-edges",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.2,
+          "ndcg_at_10": 0.1235584435560261,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e How it works",
+              "line": 241
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.1.0] - 2026-11-10 \u003e Added",
+              "line": 60
+            },
+            {
+              "file": "docs/languages.md",
+              "symbol": "languages \u003e Languages and call edges \u003e Known limit: call edges exist for Go, JavaScript, TypeScript, Python and Rust only",
+              "line": 29
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.1.0] - 2026-11-10 \u003e Changed",
+              "line": 67
+            },
+            {
+              "file": "internal/semantic/overlap.go",
+              "symbol": "extractParentContext",
+              "line": 123
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_rust.go",
+              "symbol": "ExtractRefs",
+              "line": 185
+            },
+            {
+              "file": "internal/semantic/refs_sql.go",
+              "symbol": "getCallersByNameSQL",
+              "line": 193
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Scope",
+              "line": 49
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Added (part 3)",
+              "line": 98
+            }
+          ]
+        },
+        {
+          "id": "rerank",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.5316519652587917,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "runSearch",
+              "line": 171
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankingReordersResults",
+              "line": 357
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankerErrorHonoursCallerTopK",
+              "line": 455
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankingHonoursCallerTopK",
+              "line": 424
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "Search",
+              "line": 54
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "searchCmd",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/reranker.go",
+              "symbol": "RerankerInterface",
+              "line": 13
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankerErrorFallsBackToEmbeddingScores",
+              "line": 479
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankCandidatesCapsOverFetch",
+              "line": 395
+            }
+          ]
+        },
+        {
+          "id": "index-lock",
+          "kind": "concept",
+          "recall_at_5": 0.75,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 0.9412905623159089,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 111
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 25
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 128
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_Lock_Timeout",
+              "line": 84
+            }
+          ]
+        },
+        {
+          "id": "sqlite-schema",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.1375554841440053,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "SQLiteStorage",
+              "line": 22
+            },
+            {
+              "file": "benchmarks/outputs/json/q06.json",
+              "symbol": "q06",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q06.txt",
+              "symbol": "q06",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/fts_sqlite_test.go",
+              "symbol": "TestFTS5TableCreation",
+              "line": 10
+            },
+            {
+              "file": "internal/semantic/mcpserver/execute_test.go",
+              "symbol": "TestGetToolDefinitions_EverySchemaIsAValidObjectSchema",
+              "line": 662
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "ftsTableExists",
+              "line": 474
+            },
+            {
+              "file": "benchmarks/outputs/json/q06.json",
+              "symbol": "q06",
+              "line": 73
+            },
+            {
+              "file": "internal/semantic/storage_sqlite_stats_extra_test.go",
+              "symbol": "TestSQLiteStorage_FreshDatabaseHasMtimeIndex",
+              "line": 357
+            },
+            {
+              "file": "internal/semantic/fts_sqlite_test.go",
+              "symbol": "TestFTS5Migration_ExistingDB",
+              "line": 387
+            }
+          ]
+        },
+        {
+          "id": "lexical-fts",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.1375554841440053,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearcher",
+              "line": 89
+            },
+            {
+              "file": "internal/semantic/lexical_index.go",
+              "symbol": "LexicalIndex",
+              "line": 13
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "HybridSearch",
+              "line": 177
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "LexicalSearch",
+              "line": 967
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearchOptions",
+              "line": 98
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestSQLiteStorage_ImplementsLexicalSearcher",
+              "line": 513
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalSearcher_InterfaceCompatibility",
+              "line": 720
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalIndex_SearchDelegation",
+              "line": 525
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalIndex_ClosedIndex",
+              "line": 703
+            }
+          ]
+        },
+        {
+          "id": "chunk-overlap",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.2751109682880106,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/diff_reindex_test.go",
+              "symbol": "TestReadEmbeddings_SQLite",
+              "line": 121
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "parseEmbeddings",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/embedder_test.go",
+              "symbol": "TestEmbedder_Embed",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/embed_enrichment.go",
+              "symbol": "EnrichForEmbedding",
+              "line": 5
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            }
+          ]
+        },
+        {
+          "id": "relevance-labels",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.25,
+          "mrr": 1,
+          "ndcg_at_10": 0.4770382338730849,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/relevance_test.go",
+              "symbol": "TestLabelRelevance_WithCalibration",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/calibration.go",
+              "symbol": "CalibrationMetadata",
+              "line": 24
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "applyRelevanceLabels",
+              "line": 475
+            },
+            {
+              "file": "internal/semantic/calibration_probes_test.go",
+              "symbol": "TestSearcher_UsesStoredCalibrationForLabels",
+              "line": 127
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationRecalibratesOnDemand",
+              "line": 275
+            },
+            {
+              "file": "internal/semantic/calibration_test.go",
+              "symbol": "TestCalculateThresholds_EdgeCases",
+              "line": 81
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "runCalibration",
+              "line": 425
+            },
+            {
+              "file": "internal/semantic/commands/search_test.go",
+              "symbol": "TestSearchCmd_ThresholdDefault_Unchanged",
+              "line": 495
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestSearch_PercentileFallback",
+              "line": 634
+            }
+          ]
+        },
+        {
+          "id": "calibration",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0.25,
+          "mrr": 0.1111111111111111,
+          "ndcg_at_10": 0.14360281747436798,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/relevance.go",
+              "symbol": "LabelRelevance",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/calibration.go",
+              "symbol": "CalibrationMetadata",
+              "line": 24
+            },
+            {
+              "file": "internal/semantic/relevance_test.go",
+              "symbol": "TestLabelRelevance_WithCalibration",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationRecalibratesOnDemand",
+              "line": 275
+            },
+            {
+              "file": "internal/semantic/calibration_probes_test.go",
+              "symbol": "TestSearcher_UsesStoredCalibrationForLabels",
+              "line": 127
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "runCalibration",
+              "line": 425
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationReportsAnEmptyIndexAsAWarning",
+              "line": 291
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationStoresThresholdsOnAFreshIndex",
+              "line": 224
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationReusesAnExistingCalibration",
+              "line": 257
+            }
+          ]
+        },
+        {
+          "id": "offline-fallback",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.2751109682880106,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Local by default",
+              "line": 31
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Search",
+              "line": 255
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "docs/demo/README.md",
+              "symbol": "README \u003e Demo \u003e The committed render",
+              "line": 34
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "StoreMemory",
+              "line": 1014
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_cohere_test.go",
+              "symbol": "TestCohereEmbedder_EmbedBatch",
+              "line": 66
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            }
+          ]
+        },
+        {
+          "id": "staleness",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.25,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.12092199990360374,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "stalenessLine",
+              "line": 87
+            },
+            {
+              "file": "internal/semantic/commands/refs.go",
+              "symbol": "addStaleness",
+              "line": 385
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "writeStalenessLine",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "unknownStalenessReason",
+              "line": 101
+            },
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "TestStalenessLineNamesEveryUnknownReason",
+              "line": 336
+            },
+            {
+              "file": "internal/semantic/types.go",
+              "symbol": "IndexHealth",
+              "line": 174
+            },
+            {
+              "file": "benchmarks/outputs/json/q10.json",
+              "symbol": "q10",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/staleness.go",
+              "symbol": "Fresh",
+              "line": 52
+            },
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "assertAXIStaleness",
+              "line": 195
+            }
+          ]
+        },
+        {
+          "id": "diff-reindex",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/diff_reindex.go",
+              "symbol": "DiffResult",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/embed_enrichment.go",
+              "symbol": "EnrichForEmbedding",
+              "line": 5
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "fileSnapshot",
+              "line": 1398
+            },
+            {
+              "file": "benchmarks/outputs/json/q01.json",
+              "symbol": "q01",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "ChunkWithEmbedding",
+              "line": 83
+            },
+            {
+              "file": "internal/semantic/diff_reindex_test.go",
+              "symbol": "TestReadEmbeddings_SQLite",
+              "line": 121
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            }
+          ]
+        },
+        {
+          "id": "recency-boost",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.638787886479598,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Search",
+              "line": 255
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestMultisearch_BoostDisabled",
+              "line": 494
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "boostKeywordMatches",
+              "line": 277
+            },
+            {
+              "file": "internal/semantic/offline_searcher_test.go",
+              "symbol": "TestOfflineSearcher_BoostClampsToOne",
+              "line": 85
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "applyReranking",
+              "line": 122
+            },
+            {
+              "file": "internal/semantic/recency_test.go",
+              "symbol": "TestApplyRecencyBoost_ToSearchResults",
+              "line": 278
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestMultisearch_BoostChangesRanking",
+              "line": 534
+            },
+            {
+              "file": "internal/semantic/offline_searcher_test.go",
+              "symbol": "TestOfflineSearcher_IgnoresSingleCharacterWords",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestSearch_DefaultBehavior_Unchanged",
+              "line": 231
+            }
+          ]
+        },
+        {
+          "id": "quantize",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemoryWithEmbedding",
+              "line": 178
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/memory.go",
+              "symbol": "EstimateMemory",
+              "line": 224
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "parseEmbeddings",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "embeddingRequest",
+              "line": 73
+            },
+            {
+              "file": "internal/semantic/embedder_cohere_test.go",
+              "symbol": "TestCohereEmbedder_EmbedBatch",
+              "line": 66
+            }
+          ]
+        },
+        {
+          "id": "multisearch-blend",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.36121211352040195,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestMultisearchOptions_Validation",
+              "line": 61
+            },
+            {
+              "file": "internal/semantic/multisearch.go",
+              "symbol": "FormatByQuery",
+              "line": 273
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_KeepsHighestScore",
+              "line": 137
+            },
+            {
+              "file": "internal/semantic/multi_profile.go",
+              "symbol": "Multisearch",
+              "line": 194
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_MergesQueriesAndProfiles",
+              "line": 79
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_BoostDisabled",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_TopK",
+              "line": 196
+            },
+            {
+              "file": "internal/semantic/commands/multisearch.go",
+              "symbol": "multisearchCmd",
+              "line": 15
+            }
+          ]
+        },
+        {
+          "id": "mcp-runs-cli",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "cmd/llm-semantic-mcp/main_test.go",
+              "symbol": "server",
+              "line": 65
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main.go",
+              "symbol": "run",
+              "line": 105
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main_test.go",
+              "symbol": "fakeCLI",
+              "line": 49
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e The CLI is the product",
+              "line": 17
+            },
+            {
+              "file": "benchmarks/outputs/json/q09.json",
+              "symbol": "q09",
+              "line": 42
+            },
+            {
+              "file": "benchmarks/outputs/plain/q09.txt",
+              "symbol": "q09",
+              "line": 1
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main.go",
+              "symbol": "writeErr",
+              "line": 99
+            },
+            {
+              "file": "install-release.sh",
+              "symbol": "install-release",
+              "line": 118
+            },
+            {
+              "file": "benchmarks/perf_test.go",
+              "symbol": "perfConfig",
+              "line": 251
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main.go",
+              "symbol": "Close",
+              "line": 76
+            }
+          ]
+        },
+        {
+          "id": "chunker-registration",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.25,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.15048880767085437,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/treesitter/treesitter.go",
+              "symbol": "TreeError",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_ruby.go",
+              "symbol": "RubyChunker",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "Register",
+              "line": 56
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_Chunk",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "Chunker",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "ChunkerFactory",
+              "line": 43
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_typescript.go",
+              "symbol": "extractNamed",
+              "line": 97
+            },
+            {
+              "file": "internal/semantic/treesitter/registry.go",
+              "symbol": "Registry",
+              "line": 10
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_ruby.go",
+              "symbol": "Chunk",
+              "line": 29
+            }
+          ]
+        },
+        {
+          "id": "embed-enrichment",
+          "kind": "concept",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.66967181649423,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "Chunker",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "preparedFile",
+              "line": 1241
+            },
+            {
+              "file": "internal/semantic/types.go",
+              "symbol": "ChunkType",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "ChunkWithEmbedding",
+              "line": 83
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_Chunk",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/refs_resolve_test.go",
+              "symbol": "TestResolveRefs_QualifiedNames",
+              "line": 25
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "Read",
+              "line": 502
+            },
+            {
+              "file": "internal/semantic/refs.go",
+              "symbol": "RefStorage",
+              "line": 31
+            }
+          ]
+        },
+        {
+          "id": "index-path",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.2,
+          "ndcg_at_10": 0.2471168871120522,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Fixed",
+              "line": 46
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "benchmarks/outputs/json/q02.json",
+              "symbol": "q02",
+              "line": 65
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "indexPerFile",
+              "line": 304
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Changed (part 2)",
+              "line": 41
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "IndexPath",
+              "line": 1541
+            },
+            {
+              "file": "internal/semantic/lexical_index.go",
+              "symbol": "getFTSPath",
+              "line": 454
+            },
+            {
+              "file": "docs/storage-contract.md",
+              "symbol": "storage-contract \u003e Storage Contract — Version 1 \u003e The six point kinds \u003e 6. The `last_index` point (singleton)",
+              "line": 151
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "indexWithCrossFileBatching",
+              "line": 377
+            }
+          ]
+        },
+        {
+          "id": "empty-index-zero-results",
+          "kind": "concept",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.6012610260559063,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e What this is",
+              "line": 5
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
+              "line": 138
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestSearchAXIOverAnEmptyIndexCarriesTheStatus",
+              "line": 46
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestSearchPlainOverAnEmptyIndexSaysTheIndexIsEmpty",
+              "line": 27
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalIndex_EmptyIndex",
+              "line": 657
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestSearchAXINoMatchOverAPopulatedIndexIsNotEmpty",
+              "line": 81
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestMultisearchOverAnEmptyIndexSaysTheIndexIsEmpty",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/commands/memory_behaviour_test.go",
+              "symbol": "TestMemorySearchOverAnEmptyStoreSaysTheStoreIsEmpty",
+              "line": 393
+            }
+          ]
+        },
+        {
+          "id": "zero-callers-diagnosis",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.638787886479598,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/refs_behaviour_test.go",
+              "symbol": "TestCallersAndRefsAnswerForTypeScriptAndJavaScript",
+              "line": 177
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e What this is",
+              "line": 5
+            },
+            {
+              "file": "internal/semantic/commands/refs_test.go",
+              "symbol": "TestFormatCallers_JSON",
+              "line": 89
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Nothing reports success when it did not succeed",
+              "line": 8
+            },
+            {
+              "file": "internal/semantic/commands/refs_zero_edges_test.go",
+              "symbol": "TestCallersOfALanguageWithOnlyImportEdgesIsNotIndexedForEdges",
+              "line": 144
+            },
+            {
+              "file": "internal/semantic/commands/refs.go",
+              "symbol": "writeCallersJSON",
+              "line": 269
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Technical debt",
+              "line": 39
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [Unreleased] \u003e Fixed",
+              "line": 13
+            },
+            {
+              "file": "docs/languages.md",
+              "symbol": "languages \u003e Languages and call edges",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "memory-store-search",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/memory.go",
+              "symbol": "memoryResultHelp",
+              "line": 1534
+            },
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemoryWithEmbedding",
+              "line": 178
+            },
+            {
+              "file": "internal/semantic/storage_sqlite_memory_filters_test.go",
+              "symbol": "entryIDs",
+              "line": 365
+            },
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemoryListOptions",
+              "line": 184
+            },
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemorySearchOptions",
+              "line": 169
+            },
+            {
+              "file": "benchmarks/outputs/json/q08.json",
+              "symbol": "q08",
+              "line": 43
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "memoryPointID",
+              "line": 986
+            },
+            {
+              "file": "internal/semantic/storage_sqlite_memory_filters_test.go",
+              "symbol": "memoryIDs",
+              "line": 52
+            },
+            {
+              "file": "internal/semantic/commands/memory.go",
+              "symbol": "zeroResultsMemoryStoreEmpty",
+              "line": 424
+            },
+            {
+              "file": "benchmarks/outputs/json/q08.json",
+              "symbol": "q08",
+              "line": 117
+            }
+          ]
+        },
+        {
+          "id": "python-chunking",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "NewPythonChunker",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "Chunk",
+              "line": 29
+            },
+            {
+              "file": "internal/semantic/commands/refs_behaviour_test.go",
+              "symbol": "pythonWorkspace",
+              "line": 263
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_python.go",
+              "symbol": "PythonChunker",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "lineNumber",
+              "line": 113
+            },
+            {
+              "file": "internal/semantic/treesitter/testdata/python/sample.py",
+              "symbol": "nested_example",
+              "line": 28
+            },
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "getIndentation",
+              "line": 166
+            },
+            {
+              "file": "internal/semantic/overlap.go",
+              "symbol": "extractPythonClassContext",
+              "line": 154
+            },
+            {
+              "file": "internal/semantic/treesitter/testdata/python/sample.py",
+              "symbol": "standalone_function",
+              "line": 22
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "splitCSV",
+              "line": 450
+            }
+          ]
+        },
+        {
+          "id": "exit-codes-code",
+          "kind": "concept",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.4796249331362629,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForRuntimeErrors",
+              "line": 56
+            },
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestExitCodeForDoesNotClassifyWrappedSubprocessErrors",
+              "line": 228
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestPrintErrorReturnsTheClassifiedCode",
+              "line": 83
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForNilIsSuccess",
+              "line": 77
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "ErrorResult",
+              "line": 397
+            },
+            {
+              "file": "internal/semantic/commands/flag_errors_behaviour_test.go",
+              "symbol": "TestOtherFlagErrorsPointAtHelpWithoutTheFlagList",
+              "line": 92
+            },
+            {
+              "file": "internal/semantic/errors_test.go",
+              "symbol": "TestSemanticError_Error",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/mcpserver/execute_test.go",
+              "symbol": "TestExecuteHandler_ReportsAFailedSubprocessWithItsOutput",
+              "line": 336
+            },
+            {
+              "file": "internal/semantic/commands/root_behaviour_test.go",
+              "symbol": "TestUnknownStorageIsRejected",
+              "line": 646
+            }
+          ]
+        },
+        {
+          "id": "name-fuserrf",
+          "kind": "name",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7525583045803862,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 92
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_NilInputs",
+              "line": 153
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 111
+            },
+            {
+              "file": "benchmarks/outputs/plain/q05.txt",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_ConfigurableK",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_BothEmpty",
+              "line": 138
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_EmptyLexical",
+              "line": 114
+            }
+          ]
+        },
+        {
+          "id": "name-escapefts5query",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/multisearch.go",
+              "symbol": "FormatByQuery",
+              "line": 273
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestFormatByQuery",
+              "line": 673
+            },
+            {
+              "file": "internal/semantic/commands/multisearch_behaviour_test.go",
+              "symbol": "TestMultisearchByQueryGroupsResults",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestFormatByQuery_EmptyQueryResults",
+              "line": 727
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "LexicalSearchMemory",
+              "line": 344
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "contains",
+              "line": 307
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "backfillMemoryFTS5",
+              "line": 547
+            },
+            {
+              "file": "internal/semantic/fts_sqlite_test.go",
+              "symbol": "TestMemoryFTS5TriggerSync_Insert",
+              "line": 885
+            },
+            {
+              "file": "internal/semantic/fts_sqlite_test.go",
+              "symbol": "TestMemoryFTS5SpecialCharacters",
+              "line": 1035
+            }
+          ]
+        },
+        {
+          "id": "name-hybridsearch",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0.5,
+          "mrr": 0.1,
+          "ndcg_at_10": 0.10987173866025333,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestHybridSearch_NotCalledByDefault",
+              "line": 402
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestHybridSearch_EnhancedOutput",
+              "line": 591
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_TopKLimit",
+              "line": 136
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_FallsBackOnLexicalError",
+              "line": 152
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearchMemory_Errors",
+              "line": 194
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestHybridSearch_RequiresLexicalStorage",
+              "line": 611
+            },
+            {
+              "file": "internal/semantic/commands/search_test.go",
+              "symbol": "TestSearchCmd_DefaultBehavior_NoHybrid",
+              "line": 296
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_WeightedFusionRespectsAlpha",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearchMemory_TopKLimit",
+              "line": 211
+            }
+          ]
+        },
+        {
+          "id": "name-checkstaleness",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "TestRefStalenessWithoutAStorageIsUnknown",
+              "line": 384
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "printStalenessLine",
+              "line": 161
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "writeStalenessLine",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_GitUnavailable",
+              "line": 378
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_RenameCountsOnce",
+              "line": 359
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_RejectsNonHashRecord",
+              "line": 398
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "axiStaleness",
+              "line": 53
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_CancelledContext",
+              "line": 440
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_StatusFailureIsUnknown",
+              "line": 468
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_UnknownCases",
+              "line": 211
+            }
+          ]
+        },
+        {
+          "id": "name-gochunker",
+          "kind": "name",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7763433706236034,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_IntegrationWithRealChunkers",
+              "line": 204
+            },
+            {
+              "file": "internal/semantic/chunker_generic.go",
+              "symbol": "GenericChunker",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/chunker_generic.go",
+              "symbol": "NewGenericChunker",
+              "line": 17
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_ExcludesSpecializedExtensions",
+              "line": 129
+            },
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_Register",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_RegistrationOrderMatters",
+              "line": 87
+            },
+            {
+              "file": "benchmarks/outputs/json/q03.json",
+              "symbol": "q03",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/chunker_markdown.go",
+              "symbol": "NewMarkdownChunker",
+              "line": 20
+            }
+          ]
+        },
+        {
+          "id": "name-deduplicateoverlapping",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestDeduplicateOverlapping_EmptyInput",
+              "line": 165
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_EmptyChunks",
+              "line": 125
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestDeduplicateOverlapping",
+              "line": 132
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "setOverlapConfig",
+              "line": 160
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_MaxLength",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/overlap.go",
+              "symbol": "buildOverlappedContent",
+              "line": 65
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_BothOverlapAndContext",
+              "line": 94
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "getOverlapConfig",
+              "line": 167
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_WithOverlap",
+              "line": 23
+            }
+          ]
+        },
+        {
+          "id": "name-newindexlock",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock",
+              "line": 42
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock_Contention",
+              "line": 57
+            },
+            {
+              "file": "benchmarks/outputs/plain/q07.txt",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 128
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 162
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestNewIndexLock_SQLite",
+              "line": 10
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q07.txt",
+              "symbol": "q07",
+              "line": 37
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_LockUnlock",
+              "line": 29
+            },
+            {
+              "file": "internal/semantic/lockfile.go",
+              "symbol": "TryLock",
+              "line": 56
+            }
+          ]
+        },
+        {
+          "id": "name-applytemporaldecay",
+          "kind": "name",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 1,
+          "mrr": 0.2,
+          "ndcg_at_10": 0.44724643710618084,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/temporal_decay.go",
+              "symbol": "DefaultTemporalDecayConfig",
+              "line": 21
+            },
+            {
+              "file": "internal/semantic/temporal_decay.go",
+              "symbol": "ValidateTemporalDecayConfig",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "BenchmarkCalculateTemporalDecay",
+              "line": 146
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestDefaultTemporalDecayConfig",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestValidateTemporalDecayConfig",
+              "line": 19
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestApplyTemporalDecay",
+              "line": 77
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestCalculateTemporalDecay",
+              "line": 41
+            }
+          ]
+        },
+        {
+          "id": "name-offlineembedder",
+          "kind": "name",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 1,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_OnlineMode",
+              "line": 55
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_BatchFallback",
+              "line": 122
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_FallbackOnNetworkError",
+              "line": 78
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_Dimensions",
+              "line": 217
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "IsOffline",
+              "line": 45
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "Model",
+              "line": 51
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_NoFallbackOnOtherErrors",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "MockEmbedderForOffline",
+              "line": 9
+            }
+          ]
+        },
+        {
+          "id": "name-encodeaxi",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "pkg/output/axi.go",
+              "symbol": "SetDefaultAXI",
+              "line": 23
+            },
+            {
+              "file": "internal/semantic/commands/axi_behaviour_test.go",
+              "symbol": "withAXI",
+              "line": 59
+            },
+            {
+              "file": "internal/semantic/commands/index_status.go",
+              "symbol": "indexStatusAXI",
+              "line": 51
+            },
+            {
+              "file": "benchmarks/outputs/json/q04.json",
+              "symbol": "q04",
+              "line": 1
+            },
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestEncodeAXIReportsAnUnmarshalableValue",
+              "line": 166
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/multisearch.go",
+              "symbol": "OutputFormat",
+              "line": 16
+            },
+            {
+              "file": "internal/semantic/commands/axi.go",
+              "symbol": "emitJSON",
+              "line": 104
+            },
+            {
+              "file": "pkg/output/formatter_test.go",
+              "symbol": "TestFormatter_Print_JSON",
+              "line": 56
+            }
+          ]
+        },
+        {
+          "id": "name-stringtouuid",
+          "kind": "name",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.66967181649423,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage_qdrant_grpc_test.go",
+              "symbol": "TestStringToUUID",
+              "line": 1779
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "fileHashID",
+              "line": 1401
+            },
+            {
+              "file": "docs/storage-contract.md",
+              "symbol": "storage-contract \u003e Storage Contract — Version 1 \u003e The six point kinds \u003e 1. Chunk points (code chunks)",
+              "line": 31
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_stats.go",
+              "symbol": "retrievalLogID",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "lastIndexID",
+              "line": 1788
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Format",
+              "line": 50
+            },
+            {
+              "file": "docs/storage-contract.md",
+              "symbol": "storage-contract \u003e Storage Contract — Version 1 \u003e The six point kinds \u003e 4. Memory entry points",
+              "line": 90
+            },
+            {
+              "file": "benchmarks/generate.go",
+              "symbol": "RunConfig",
+              "line": 133
+            }
+          ]
+        },
+        {
+          "id": "doc-install",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0.25,
+          "mrr": 0.125,
+          "ndcg_at_10": 0.08857376396551761,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "install-release.sh",
+              "symbol": "install-release",
+              "line": 1
+            },
+            {
+              "file": "skills/llm-semantic/SKILL.md",
+              "symbol": "SKILL:frontmatter",
+              "line": 1
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Install \u003e Uninstall",
+              "line": 82
+            },
+            {
+              "file": "skills/llm-semantic/SKILL.md",
+              "symbol": "SKILL \u003e llm-semantic",
+              "line": 6
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Quick start",
+              "line": 92
+            },
+            {
+              "file": "install-release.sh",
+              "symbol": "install-release",
+              "line": 118
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Install \u003e For coding agents",
+              "line": 71
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Install \u003e Upgrade",
+              "line": 78
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "doc-call-edge-languages",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.1111111111111111,
+          "ndcg_at_10": 0.08002159439830057,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/refs_test.go",
+              "symbol": "TestFormatCallers_JSON",
+              "line": 89
+            },
+            {
+              "file": "docs/languages.md",
+              "symbol": "languages \u003e Languages and call edges",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/commands/refs_behaviour_test.go",
+              "symbol": "TestCallersAndRefsAnswerForTypeScriptAndJavaScript",
+              "line": 177
+            },
+            {
+              "file": "internal/semantic/commands/search_help_test.go",
+              "symbol": "TestResultHelpClaimsEveryCallEdgeLanguage",
+              "line": 8
+            },
+            {
+              "file": "internal/semantic/commands/refs_zero_edges_test.go",
+              "symbol": "TestCallersOfALanguageWithOnlyImportEdgesIsNotIndexedForEdges",
+              "line": 144
+            },
+            {
+              "file": "internal/semantic/commands/refs_zero_edges_test.go",
+              "symbol": "TestZeroCallersInALanguageWithOnlyImportEdges",
+              "line": 201
+            },
+            {
+              "file": "internal/semantic/refs_wiring_test.go",
+              "symbol": "TestIndexManager_ResolvesRefsDuringIndex",
+              "line": 55
+            },
+            {
+              "file": "internal/semantic/commands/refs.go",
+              "symbol": "writeCallersJSON",
+              "line": 269
+            },
+            {
+              "file": "internal/semantic/commands/refs.go",
+              "symbol": "diagnoseZeroEdges",
+              "line": 148
+            }
+          ]
+        },
+        {
+          "id": "doc-exit-codes",
+          "kind": "doc",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.3800937667159343,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForNilIsSuccess",
+              "line": 77
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForRuntimeErrors",
+              "line": 56
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e The CLI is the product",
+              "line": 17
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "PrintError",
+              "line": 339
+            },
+            {
+              "file": "pkg/output/axi.go",
+              "symbol": "EncodeAXI",
+              "line": 111
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestPrintErrorReturnsTheClassifiedCode",
+              "line": 83
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Nothing reports success when it did not succeed",
+              "line": 8
+            },
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestAXIErrorStillReturnsTheClassifiedExitCode",
+              "line": 134
+            },
+            {
+              "file": "cmd/llm-semantic/main_test.go",
+              "symbol": "runMain",
+              "line": 154
+            }
+          ]
+        },
+        {
+          "id": "doc-point-ids",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "contractPoint",
+              "line": 233
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_fake_test.go",
+              "symbol": "pointKey",
+              "line": 676
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_fake_test.go",
+              "symbol": "getPoints",
+              "line": 359
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "scoredPointToChunk",
+              "line": 1685
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "memoryToPoint",
+              "line": 991
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_fake_test.go",
+              "symbol": "Scroll",
+              "line": 499
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "QdrantStorage",
+              "line": 59
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "Delete",
+              "line": 415
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "List",
+              "line": 553
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "Read",
+              "line": 385
+            }
+          ]
+        },
+        {
+          "id": "doc-token-benchmark",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Re-counting",
+              "line": 70
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Measure",
+              "line": 128
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [Unreleased]",
+              "line": 7
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Tokenizer",
+              "line": 75
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Count",
+              "line": 125
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [Unreleased] \u003e Changed",
+              "line": 9
+            },
+            {
+              "file": "benchmarks/cmd/count-tokens/main.go",
+              "symbol": "main",
+              "line": 16
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "doc-release",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 1,
+          "mrr": 0.125,
+          "ndcg_at_10": 0.3154648767857287,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/root.go",
+              "symbol": "deriveCollectionFromPath",
+              "line": 355
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Added",
+              "line": 22
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Scope",
+              "line": 49
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "resultHelp",
+              "line": 306
+            },
+            {
+              "file": "benchmarks/readme_performance_test.go",
+              "symbol": "tableRows",
+              "line": 35
+            },
+            {
+              "file": "internal/semantic/git.go",
+              "symbol": "gitChangedFiles",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/index_manager_update_errors_test.go",
+              "symbol": "faultStorage",
+              "line": 219
+            },
+            {
+              "file": "internal/semantic/lexical_index_stats_test.go",
+              "symbol": "TestLexicalIndex_PruneRetrievalLog",
+              "line": 182
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e How it works",
+              "line": 241
+            }
+          ]
+        },
+        {
+          "id": "doc-deterministic",
+          "kind": "doc",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 1,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/mcpserver/execute_test.go",
+              "symbol": "TestGetToolDefinitions_EveryToolIsPrefixedAndRoutable",
+              "line": 631
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Scope",
+              "line": 47
+            },
+            {
+              "file": "internal/semantic/commands/scope_test.go",
+              "symbol": "TestResolveScope_NoConfigKeepsFlagValues",
+              "line": 67
+            },
+            {
+              "file": "internal/semantic/embedder_test.go",
+              "symbol": "TestEmbedderConfig_Defaults",
+              "line": 132
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "UpdateOptions",
+              "line": 105
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Scope",
+              "line": 49
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main_test.go",
+              "symbol": "TestServer_AdvertisesEveryToolDefinition",
+              "line": 145
+            },
+            {
+              "file": "benchmarks/results-performance.md",
+              "symbol": "results-performance \u003e Performance",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "doc-how-it-works",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.1,
+          "ndcg_at_10": 0.09232555472959784,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
+              "line": 138
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Usage",
+              "line": 128
+            },
+            {
+              "file": "docs/staleness.md",
+              "symbol": "staleness \u003e How stale the index is",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/commands/index_status.go",
+              "symbol": "withStatusHelp",
+              "line": 58
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveIndexPath",
+              "line": 468
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Local by default",
+              "line": 31
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "indexIsEmpty",
+              "line": 567
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "markZeroResults",
+              "line": 590
+            }
+          ]
+        }
+      ],
+      "unlabelled": 402
+    },
+    "hybrid": {
+      "overall": {
+        "recall_at_5": 0.30185185185185187,
+        "recall_at_10": 0.4111111111111111,
+        "mrr": 0.4410758377425044,
+        "ndcg_at_10": 0.3495743247954734,
+        "queries": 45
+      },
+      "by_kind": {
+        "concept": {
+          "recall_at_5": 0.2532051282051282,
+          "recall_at_10": 0.3301282051282052,
+          "mrr": 0.37382478632478633,
+          "ndcg_at_10": 0.26969476925018887,
+          "queries": 26
+        },
+        "doc": {
+          "recall_at_5": 0.22916666666666666,
+          "recall_at_10": 0.4270833333333333,
+          "mrr": 0.3107638888888889,
+          "ndcg_at_10": 0.2598361449042932,
+          "queries": 8
+        },
+        "name": {
+          "recall_at_5": 0.46969696969696967,
+          "recall_at_10": 0.5909090909090909,
+          "mrr": 0.6948051948051949,
+          "ndcg_at_10": 0.603644677823368,
+          "queries": 11
+        }
+      },
+      "rows": [
+        {
+          "id": "fusion",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.5,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.19106096720545523,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearcher",
+              "line": 89
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "benchmarks/outputs/plain/q05.txt",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearchOptions",
+              "line": 98
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "SafeLexicalSearch",
+              "line": 337
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "searchCmd",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "LexicalSearch",
+              "line": 967
+            }
+          ]
+        },
+        {
+          "id": "embedding-retry",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "benchmarks/outputs/plain/q01.txt",
+              "symbol": "q01",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "parseEmbeddings",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_test.go",
+              "symbol": "TestEmbedder_Embed",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            }
+          ]
+        },
+        {
+          "id": "reindex-decision",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "internal/semantic/types.go",
+              "symbol": "IndexStats",
+              "line": 165
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
+              "line": 138
+            },
+            {
+              "file": "benchmarks/outputs/plain/q02.txt",
+              "symbol": "q02",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile.go",
+              "symbol": "IndexLock",
+              "line": 13
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Fixed",
+              "line": 46
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "Status",
+              "line": 1090
+            },
+            {
+              "file": "benchmarks/outputs/json/q02.json",
+              "symbol": "q02",
+              "line": 65
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveIndexPath",
+              "line": 468
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Changed (part 2)",
+              "line": 41
+            }
+          ]
+        },
+        {
+          "id": "go-call-edges",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.125,
+          "ndcg_at_10": 0.10075757095025123,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e How it works",
+              "line": 241
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.1.0] - 2026-11-10 \u003e Added",
+              "line": 60
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "docs/languages.md",
+              "symbol": "languages \u003e Languages and call edges \u003e Known limit: call edges exist for Go, JavaScript, TypeScript, Python and Rust only",
+              "line": 29
+            },
+            {
+              "file": "benchmarks/outputs/plain/q03.txt",
+              "symbol": "q03",
+              "line": 1
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.1.0] - 2026-11-10 \u003e Changed",
+              "line": 67
+            },
+            {
+              "file": "internal/semantic/overlap.go",
+              "symbol": "extractParentContext",
+              "line": 123
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_rust.go",
+              "symbol": "ExtractRefs",
+              "line": 185
+            }
+          ]
+        },
+        {
+          "id": "rerank",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.5316519652587917,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "runSearch",
+              "line": 171
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankingReordersResults",
+              "line": 357
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankerErrorHonoursCallerTopK",
+              "line": 455
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankingHonoursCallerTopK",
+              "line": 424
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "Search",
+              "line": 54
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "searchCmd",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/reranker.go",
+              "symbol": "RerankerInterface",
+              "line": 13
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankerErrorFallsBackToEmbeddingScores",
+              "line": 479
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestSearch_RerankCandidatesCapsOverFetch",
+              "line": 395
+            }
+          ]
+        },
+        {
+          "id": "index-lock",
+          "kind": "concept",
+          "recall_at_5": 0.75,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 0.9455525307926625,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 25
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 111
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_Lock_Timeout",
+              "line": 84
+            },
+            {
+              "file": "internal/semantic/lockfile.go",
+              "symbol": "Unlock",
+              "line": 63
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock_Contention",
+              "line": 57
+            }
+          ]
+        },
+        {
+          "id": "sqlite-schema",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.16666666666666666,
+          "ndcg_at_10": 0.11377041810078811,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/plain/q06.txt",
+              "symbol": "q06",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "SQLiteStorage",
+              "line": 22
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/json/q06.json",
+              "symbol": "q06",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/fts_sqlite_test.go",
+              "symbol": "TestFTS5TableCreation",
+              "line": 10
+            },
+            {
+              "file": "internal/semantic/mcpserver/execute_test.go",
+              "symbol": "TestGetToolDefinitions_EverySchemaIsAValidObjectSchema",
+              "line": 662
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "ftsTableExists",
+              "line": 474
+            },
+            {
+              "file": "benchmarks/outputs/json/q06.json",
+              "symbol": "q06",
+              "line": 73
+            }
+          ]
+        },
+        {
+          "id": "lexical-fts",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.1375554841440053,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearcher",
+              "line": 89
+            },
+            {
+              "file": "internal/semantic/lexical_index.go",
+              "symbol": "LexicalIndex",
+              "line": 13
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "HybridSearch",
+              "line": 177
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "LexicalSearch",
+              "line": 967
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "LexicalSearchOptions",
+              "line": 98
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestSQLiteStorage_ImplementsLexicalSearcher",
+              "line": 513
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalSearcher_InterfaceCompatibility",
+              "line": 720
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalIndex_SearchDelegation",
+              "line": 525
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalIndex_ClosedIndex",
+              "line": 703
+            }
+          ]
+        },
+        {
+          "id": "chunk-overlap",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.2751109682880106,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/diff_reindex_test.go",
+              "symbol": "TestReadEmbeddings_SQLite",
+              "line": 121
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "parseEmbeddings",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/embedder_test.go",
+              "symbol": "TestEmbedder_Embed",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/embed_enrichment.go",
+              "symbol": "EnrichForEmbedding",
+              "line": 5
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            }
+          ]
+        },
+        {
+          "id": "relevance-labels",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.5,
+          "mrr": 0.2,
+          "ndcg_at_10": 0.2301667641875206,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/relevance_test.go",
+              "symbol": "TestLabelRelevance_WithCalibration",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/calibration_test.go",
+              "symbol": "TestCalculateThresholds_EdgeCases",
+              "line": 81
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestSearch_PercentileFallback",
+              "line": 634
+            },
+            {
+              "file": "internal/semantic/relevance_test.go",
+              "symbol": "TestLabelByPercentile",
+              "line": 56
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestSearch_EnhancedOutput_RelevanceLabels",
+              "line": 481
+            },
+            {
+              "file": "internal/semantic/relevance_test.go",
+              "symbol": "TestSearchResult_RelevanceField",
+              "line": 169
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "outputText",
+              "line": 382
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestMultisearch_ResultsSortedByScore",
+              "line": 596
+            }
+          ]
+        },
+        {
+          "id": "calibration",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0.25,
+          "mrr": 0.1111111111111111,
+          "ndcg_at_10": 0.14360281747436798,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/relevance.go",
+              "symbol": "LabelRelevance",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/calibration.go",
+              "symbol": "CalibrationMetadata",
+              "line": 24
+            },
+            {
+              "file": "internal/semantic/relevance_test.go",
+              "symbol": "TestLabelRelevance_WithCalibration",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationRecalibratesOnDemand",
+              "line": 275
+            },
+            {
+              "file": "internal/semantic/calibration_probes_test.go",
+              "symbol": "TestSearcher_UsesStoredCalibrationForLabels",
+              "line": 127
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "runCalibration",
+              "line": 425
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationReportsAnEmptyIndexAsAWarning",
+              "line": 291
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationStoresThresholdsOnAFreshIndex",
+              "line": 224
+            },
+            {
+              "file": "internal/semantic/commands/index_behaviour_test.go",
+              "symbol": "TestRunCalibrationReusesAnExistingCalibration",
+              "line": 257
+            }
+          ]
+        },
+        {
+          "id": "offline-fallback",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.2751109682880106,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Local by default",
+              "line": 31
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Search",
+              "line": 255
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "docs/demo/README.md",
+              "symbol": "README \u003e Demo \u003e The committed render",
+              "line": 34
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "StoreMemory",
+              "line": 1014
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_cohere_test.go",
+              "symbol": "TestCohereEmbedder_EmbedBatch",
+              "line": 66
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            }
+          ]
+        },
+        {
+          "id": "staleness",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.25,
+          "mrr": 1,
+          "ndcg_at_10": 0.28077218886614447,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/staleness.go",
+              "symbol": "Staleness",
+              "line": 35
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "stalenessLine",
+              "line": 87
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "writeStalenessLine",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "TestStalenessLineNamesEveryUnknownReason",
+              "line": 336
+            },
+            {
+              "file": "internal/semantic/staleness.go",
+              "symbol": "Fresh",
+              "line": 52
+            },
+            {
+              "file": "benchmarks/outputs/json/q10.json",
+              "symbol": "q10",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/commands/refs.go",
+              "symbol": "addStaleness",
+              "line": 385
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Output and exit codes",
+              "line": 205
+            }
+          ]
+        },
+        {
+          "id": "diff-reindex",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/diff_reindex.go",
+              "symbol": "DiffResult",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/embed_enrichment.go",
+              "symbol": "EnrichForEmbedding",
+              "line": 5
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "fileSnapshot",
+              "line": 1398
+            },
+            {
+              "file": "benchmarks/outputs/json/q01.json",
+              "symbol": "q01",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "ChunkWithEmbedding",
+              "line": 83
+            },
+            {
+              "file": "internal/semantic/diff_reindex_test.go",
+              "symbol": "TestReadEmbeddings_SQLite",
+              "line": 121
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            }
+          ]
+        },
+        {
+          "id": "recency-boost",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.638787886479598,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/mcpserver/tools.go",
+              "symbol": "GetToolDefinitions",
+              "line": 80
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Search",
+              "line": 255
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "searchAliasCmd",
+              "line": 457
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestMultisearch_BoostDisabled",
+              "line": 494
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "searchCmd",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "boostKeywordMatches",
+              "line": 277
+            },
+            {
+              "file": "internal/semantic/offline_searcher_test.go",
+              "symbol": "TestOfflineSearcher_BoostClampsToOne",
+              "line": 85
+            },
+            {
+              "file": "internal/semantic/search.go",
+              "symbol": "applyReranking",
+              "line": 122
+            },
+            {
+              "file": "internal/semantic/recency_test.go",
+              "symbol": "TestApplyRecencyBoost_ToSearchResults",
+              "line": 278
+            }
+          ]
+        },
+        {
+          "id": "quantize",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemoryWithEmbedding",
+              "line": 178
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "Embed",
+              "line": 104
+            },
+            {
+              "file": "internal/semantic/memory.go",
+              "symbol": "EstimateMemory",
+              "line": 224
+            },
+            {
+              "file": "internal/semantic/embedder_openrouter.go",
+              "symbol": "Embed",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/embedder_cohere.go",
+              "symbol": "Embed",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "Embed",
+              "line": 93
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface.go",
+              "symbol": "parseEmbeddings",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/embedder_huggingface_test.go",
+              "symbol": "TestHuggingFaceEmbedder_EmbedBatch",
+              "line": 47
+            },
+            {
+              "file": "internal/semantic/embedder.go",
+              "symbol": "embeddingRequest",
+              "line": 73
+            },
+            {
+              "file": "internal/semantic/embedder_cohere_test.go",
+              "symbol": "TestCohereEmbedder_EmbedBatch",
+              "line": 66
+            }
+          ]
+        },
+        {
+          "id": "multisearch-blend",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.36121211352040195,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestMultisearchOptions_Validation",
+              "line": 61
+            },
+            {
+              "file": "internal/semantic/multisearch.go",
+              "symbol": "FormatByQuery",
+              "line": 273
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_KeepsHighestScore",
+              "line": 137
+            },
+            {
+              "file": "internal/semantic/multi_profile.go",
+              "symbol": "Multisearch",
+              "line": 194
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_MergesQueriesAndProfiles",
+              "line": 79
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_BoostDisabled",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/multi_profile_multisearch_test.go",
+              "symbol": "TestMultiProfileSearcher_Multisearch_TopK",
+              "line": 196
+            },
+            {
+              "file": "internal/semantic/commands/multisearch.go",
+              "symbol": "multisearchCmd",
+              "line": 15
+            }
+          ]
+        },
+        {
+          "id": "mcp-runs-cli",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/plain/q09.txt",
+              "symbol": "q09",
+              "line": 1
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main_test.go",
+              "symbol": "server",
+              "line": 65
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main.go",
+              "symbol": "run",
+              "line": 105
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main_test.go",
+              "symbol": "fakeCLI",
+              "line": 49
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e The CLI is the product",
+              "line": 17
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e How it works",
+              "line": 241
+            },
+            {
+              "file": "benchmarks/outputs/json/q09.json",
+              "symbol": "q09",
+              "line": 42
+            },
+            {
+              "file": "docs/axi-conformance.md",
+              "symbol": "axi-conformance \u003e AXI conformance",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "chunker-registration",
+          "kind": "concept",
+          "recall_at_5": 0.25,
+          "recall_at_10": 0.25,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.15048880767085437,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/treesitter/treesitter.go",
+              "symbol": "TreeError",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_ruby.go",
+              "symbol": "RubyChunker",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "Register",
+              "line": 56
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_Chunk",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "Chunker",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "ChunkerFactory",
+              "line": 43
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_typescript.go",
+              "symbol": "extractNamed",
+              "line": 97
+            },
+            {
+              "file": "internal/semantic/treesitter/registry.go",
+              "symbol": "Registry",
+              "line": 10
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_ruby.go",
+              "symbol": "Chunk",
+              "line": 29
+            }
+          ]
+        },
+        {
+          "id": "embed-enrichment",
+          "kind": "concept",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.66967181649423,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/chunker.go",
+              "symbol": "Chunker",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "preparedFile",
+              "line": 1241
+            },
+            {
+              "file": "internal/semantic/types.go",
+              "symbol": "ChunkType",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/storage.go",
+              "symbol": "ChunkWithEmbedding",
+              "line": 83
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_Chunk",
+              "line": 7
+            },
+            {
+              "file": "internal/semantic/refs_resolve_test.go",
+              "symbol": "TestResolveRefs_QualifiedNames",
+              "line": 25
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "Read",
+              "line": 502
+            },
+            {
+              "file": "internal/semantic/refs.go",
+              "symbol": "RefStorage",
+              "line": 31
+            }
+          ]
+        },
+        {
+          "id": "index-path",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 0.2,
+          "ndcg_at_10": 0.2471168871120522,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Fixed",
+              "line": 46
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "benchmarks/outputs/json/q02.json",
+              "symbol": "q02",
+              "line": 65
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "indexPerFile",
+              "line": 304
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Changed (part 2)",
+              "line": 41
+            },
+            {
+              "file": "internal/semantic/storage_sqlite.go",
+              "symbol": "IndexPath",
+              "line": 1541
+            },
+            {
+              "file": "internal/semantic/lexical_index.go",
+              "symbol": "getFTSPath",
+              "line": 454
+            },
+            {
+              "file": "docs/storage-contract.md",
+              "symbol": "storage-contract \u003e Storage Contract — Version 1 \u003e The six point kinds \u003e 6. The `last_index` point (singleton)",
+              "line": 151
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "indexWithCrossFileBatching",
+              "line": 377
+            }
+          ]
+        },
+        {
+          "id": "empty-index-zero-results",
+          "kind": "concept",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.6012610260559063,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e What this is",
+              "line": 5
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
+              "line": 138
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestSearchAXIOverAnEmptyIndexCarriesTheStatus",
+              "line": 46
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestSearchPlainOverAnEmptyIndexSaysTheIndexIsEmpty",
+              "line": 27
+            },
+            {
+              "file": "internal/semantic/lexical_search_test.go",
+              "symbol": "TestLexicalIndex_EmptyIndex",
+              "line": 657
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestSearchAXINoMatchOverAPopulatedIndexIsNotEmpty",
+              "line": 81
+            },
+            {
+              "file": "internal/semantic/commands/empty_index_behaviour_test.go",
+              "symbol": "TestMultisearchOverAnEmptyIndexSaysTheIndexIsEmpty",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/commands/memory_behaviour_test.go",
+              "symbol": "TestMemorySearchOverAnEmptyStoreSaysTheStoreIsEmpty",
+              "line": 393
+            }
+          ]
+        },
+        {
+          "id": "zero-callers-diagnosis",
+          "kind": "concept",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.638787886479598,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/refs_behaviour_test.go",
+              "symbol": "TestCallersAndRefsAnswerForTypeScriptAndJavaScript",
+              "line": 177
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e What this is",
+              "line": 5
+            },
+            {
+              "file": "internal/semantic/commands/refs_test.go",
+              "symbol": "TestFormatCallers_JSON",
+              "line": 89
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Nothing reports success when it did not succeed",
+              "line": 8
+            },
+            {
+              "file": "internal/semantic/commands/refs_zero_edges_test.go",
+              "symbol": "TestCallersOfALanguageWithOnlyImportEdgesIsNotIndexedForEdges",
+              "line": 144
+            },
+            {
+              "file": "internal/semantic/commands/refs.go",
+              "symbol": "writeCallersJSON",
+              "line": 269
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Technical debt",
+              "line": 39
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [Unreleased] \u003e Fixed",
+              "line": 13
+            },
+            {
+              "file": "docs/languages.md",
+              "symbol": "languages \u003e Languages and call edges",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "memory-store-search",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/commands/memory.go",
+              "symbol": "memoryResultHelp",
+              "line": 1534
+            },
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemoryWithEmbedding",
+              "line": 178
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "benchmarks/outputs/plain/q08.txt",
+              "symbol": "q08",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/storage_sqlite_memory_filters_test.go",
+              "symbol": "entryIDs",
+              "line": 365
+            },
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemoryListOptions",
+              "line": 184
+            },
+            {
+              "file": "internal/semantic/memory_entry.go",
+              "symbol": "MemorySearchOptions",
+              "line": 169
+            },
+            {
+              "file": "benchmarks/outputs/json/q08.json",
+              "symbol": "q08",
+              "line": 43
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "memoryPointID",
+              "line": 986
+            }
+          ]
+        },
+        {
+          "id": "python-chunking",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "NewPythonChunker",
+              "line": 15
+            },
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "Chunk",
+              "line": 29
+            },
+            {
+              "file": "internal/semantic/commands/refs_behaviour_test.go",
+              "symbol": "pythonWorkspace",
+              "line": 263
+            },
+            {
+              "file": "internal/semantic/treesitter/chunker_python.go",
+              "symbol": "PythonChunker",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "lineNumber",
+              "line": 113
+            },
+            {
+              "file": "internal/semantic/treesitter/testdata/python/sample.py",
+              "symbol": "nested_example",
+              "line": 28
+            },
+            {
+              "file": "internal/semantic/chunker_python.go",
+              "symbol": "getIndentation",
+              "line": 166
+            },
+            {
+              "file": "internal/semantic/overlap.go",
+              "symbol": "extractPythonClassContext",
+              "line": 154
+            },
+            {
+              "file": "internal/semantic/treesitter/testdata/python/sample.py",
+              "symbol": "standalone_function",
+              "line": 22
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "splitCSV",
+              "line": 450
+            }
+          ]
+        },
+        {
+          "id": "exit-codes-code",
+          "kind": "concept",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.4796249331362629,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForRuntimeErrors",
+              "line": 56
+            },
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestExitCodeForDoesNotClassifyWrappedSubprocessErrors",
+              "line": 228
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestPrintErrorReturnsTheClassifiedCode",
+              "line": 83
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForNilIsSuccess",
+              "line": 77
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "ErrorResult",
+              "line": 397
+            },
+            {
+              "file": "internal/semantic/commands/flag_errors_behaviour_test.go",
+              "symbol": "TestOtherFlagErrorsPointAtHelpWithoutTheFlagList",
+              "line": 92
+            },
+            {
+              "file": "internal/semantic/errors_test.go",
+              "symbol": "TestSemanticError_Error",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/mcpserver/execute_test.go",
+              "symbol": "TestExecuteHandler_ReportsAFailedSubprocessWithItsOutput",
+              "line": 336
+            },
+            {
+              "file": "internal/semantic/commands/root_behaviour_test.go",
+              "symbol": "TestUnknownStorageIsRejected",
+              "line": 646
+            }
+          ]
+        },
+        {
+          "id": "name-fuserrf",
+          "kind": "name",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7763433706236034,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_NilInputs",
+              "line": 153
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q05.txt",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_BothEmpty",
+              "line": 138
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_ConfigurableK",
+              "line": 208
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_EmptyLexical",
+              "line": 114
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 92
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 111
+            }
+          ]
+        },
+        {
+          "id": "name-escapefts5query",
+          "kind": "name",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 0.9502344167898358,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "LexicalSearchMemory",
+              "line": 344
+            },
+            {
+              "file": "internal/semantic/multisearch.go",
+              "symbol": "FormatByQuery",
+              "line": 273
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestFormatByQuery",
+              "line": 673
+            },
+            {
+              "file": "internal/semantic/commands/multisearch_behaviour_test.go",
+              "symbol": "TestMultisearchByQueryGroupsResults",
+              "line": 105
+            },
+            {
+              "file": "internal/semantic/multisearch_test.go",
+              "symbol": "TestFormatByQuery_EmptyQueryResults",
+              "line": 727
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "contains",
+              "line": 307
+            },
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "backfillMemoryFTS5",
+              "line": 547
+            },
+            {
+              "file": "internal/semantic/fts_sqlite_test.go",
+              "symbol": "TestMemoryFTS5TriggerSync_Insert",
+              "line": 885
+            }
+          ]
+        },
+        {
+          "id": "name-hybridsearch",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestHybridSearch_NotCalledByDefault",
+              "line": 402
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestHybridSearch_EnhancedOutput",
+              "line": 591
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_TopKLimit",
+              "line": 136
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestHybridSearch_RequiresLexicalStorage",
+              "line": 611
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_FallsBackOnLexicalError",
+              "line": 152
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_WeightedFusionRespectsAlpha",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearchMemory_Errors",
+              "line": 194
+            },
+            {
+              "file": "internal/semantic/commands/search_test.go",
+              "symbol": "TestSearchCmd_DefaultBehavior_NoHybrid",
+              "line": 296
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestSearch_ExistingCallsStillWork",
+              "line": 958
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "name-checkstaleness",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_UnknownCases",
+              "line": 211
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_GitUnavailable",
+              "line": 378
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_RejectsNonHashRecord",
+              "line": 398
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_CancelledContext",
+              "line": 440
+            },
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "TestRefStalenessWithoutAStorageIsUnknown",
+              "line": 384
+            },
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "lastIndexOnly",
+              "line": 393
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "printStalenessLine",
+              "line": 161
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "writeStalenessLine",
+              "line": 173
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_IgnoresTheIndexItself",
+              "line": 313
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_MeasuresFromTheRecordedRoot",
+              "line": 520
+            }
+          ]
+        },
+        {
+          "id": "name-gochunker",
+          "kind": "name",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7984848580994975,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_IntegrationWithRealChunkers",
+              "line": 204
+            },
+            {
+              "file": "benchmarks/outputs/json/q03.json",
+              "symbol": "q03",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_ExcludesSpecializedExtensions",
+              "line": 129
+            },
+            {
+              "file": "internal/semantic/chunker_generic.go",
+              "symbol": "GenericChunker",
+              "line": 12
+            },
+            {
+              "file": "internal/semantic/chunker_go.go",
+              "symbol": "SupportedExtensions",
+              "line": 56
+            },
+            {
+              "file": "internal/semantic/chunker_generic.go",
+              "symbol": "NewGenericChunker",
+              "line": 17
+            },
+            {
+              "file": "internal/semantic/chunker_go.go",
+              "symbol": "typeToString",
+              "line": 211
+            },
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_Register",
+              "line": 7
+            }
+          ]
+        },
+        {
+          "id": "name-deduplicateoverlapping",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestDeduplicateOverlapping_EmptyInput",
+              "line": 165
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestDeduplicateOverlapping",
+              "line": 132
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_EmptyChunks",
+              "line": 125
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "setOverlapConfig",
+              "line": 160
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_MaxLength",
+              "line": 109
+            },
+            {
+              "file": "internal/semantic/overlap.go",
+              "symbol": "buildOverlappedContent",
+              "line": 65
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_BothOverlapAndContext",
+              "line": 94
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "getOverlapConfig",
+              "line": 167
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestApplyOverlap_WithOverlap",
+              "line": 23
+            }
+          ]
+        },
+        {
+          "id": "name-newindexlock",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0.5,
+          "mrr": 0.14285714285714285,
+          "ndcg_at_10": 0.2533958444772895,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock_Contention",
+              "line": 57
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock",
+              "line": 42
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestNewIndexLock_SQLite",
+              "line": 10
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 162
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_LockUnlock",
+              "line": 29
+            },
+            {
+              "file": "benchmarks/outputs/plain/q07.txt",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_Lock_Timeout",
+              "line": 84
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 128
+            }
+          ]
+        },
+        {
+          "id": "name-applytemporaldecay",
+          "kind": "name",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7349350438281766,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestApplyTemporalDecay",
+              "line": 77
+            },
+            {
+              "file": "internal/semantic/temporal_decay.go",
+              "symbol": "DefaultTemporalDecayConfig",
+              "line": 21
+            },
+            {
+              "file": "internal/semantic/temporal_decay.go",
+              "symbol": "ValidateTemporalDecayConfig",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/memory_search.go",
+              "symbol": "HybridSearchMemory",
+              "line": 19
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "BenchmarkCalculateTemporalDecay",
+              "line": 146
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestDefaultTemporalDecayConfig",
+              "line": 9
+            },
+            {
+              "file": "internal/semantic/commands/memory.go",
+              "symbol": "runMemorySearch",
+              "line": 278
+            },
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestValidateTemporalDecayConfig",
+              "line": 19
+            }
+          ]
+        },
+        {
+          "id": "name-offlineembedder",
+          "kind": "name",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 1,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "IsOffline",
+              "line": 45
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "OfflineSearcher",
+              "line": 241
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_OnlineMode",
+              "line": 55
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_BatchFallback",
+              "line": 122
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "NewOfflineSearcher",
+              "line": 247
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Dimensions",
+              "line": 120
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_FallbackOnNetworkError",
+              "line": 78
+            },
+            {
+              "file": "internal/semantic/offline_test.go",
+              "symbol": "TestOfflineEmbedder_Dimensions",
+              "line": 217
+            }
+          ]
+        },
+        {
+          "id": "name-encodeaxi",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestEncodeAXIReportsAnUnmarshalableValue",
+              "line": 166
+            },
+            {
+              "file": "internal/semantic/commands/axi.go",
+              "symbol": "emitJSON",
+              "line": 104
+            },
+            {
+              "file": "pkg/output/axi.go",
+              "symbol": "SetDefaultAXI",
+              "line": 23
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "benchmarks/outputs/json/q04.json",
+              "symbol": "q04",
+              "line": 1
+            },
+            {
+              "file": "docs/axi-catalog-entry.yaml",
+              "symbol": "axi-catalog-entry",
+              "line": 76
+            },
+            {
+              "file": "internal/semantic/commands/axi_behaviour_test.go",
+              "symbol": "withAXI",
+              "line": 59
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "Print",
+              "line": 73
+            }
+          ]
+        },
+        {
+          "id": "name-stringtouuid",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 1,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.6063228553749076,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage_qdrant_grpc_test.go",
+              "symbol": "TestStringToUUID",
+              "line": 1779
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "fileHashID",
+              "line": 1401
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "lastIndexID",
+              "line": 1788
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_stats.go",
+              "symbol": "retrievalLogID",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "calibrationMetadataID",
+              "line": 1707
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "contractID",
+              "line": 228
+            },
+            {
+              "file": "docs/storage-contract.md",
+              "symbol": "storage-contract \u003e Storage Contract — Version 1 \u003e The six point kinds \u003e 1. Chunk points (code chunks)",
+              "line": 31
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "memoryPointID",
+              "line": 986
+            }
+          ]
+        },
+        {
+          "id": "doc-install",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0.25,
+          "mrr": 0.125,
+          "ndcg_at_10": 0.08857376396551761,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "install-release.sh",
+              "symbol": "install-release",
+              "line": 1
+            },
+            {
+              "file": "skills/llm-semantic/SKILL.md",
+              "symbol": "SKILL:frontmatter",
+              "line": 1
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Install \u003e Uninstall",
+              "line": 82
+            },
+            {
+              "file": "skills/llm-semantic/SKILL.md",
+              "symbol": "SKILL \u003e llm-semantic",
+              "line": 6
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Quick start",
+              "line": 92
+            },
+            {
+              "file": "install-release.sh",
+              "symbol": "install-release",
+              "line": 118
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Install \u003e For coding agents",
+              "line": 71
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Install \u003e Upgrade",
+              "line": 78
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "doc-call-edge-languages",
+          "kind": "doc",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 0.25,
+          "ndcg_at_10": 0.30899163288891207,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/refs_zero_edges_test.go",
+              "symbol": "TestZeroCallersInALanguageWithOnlyImportEdges",
+              "line": 201
+            },
+            {
+              "file": "internal/semantic/commands/refs_zero_edges_test.go",
+              "symbol": "TestCallersOfALanguageWithOnlyImportEdgesIsNotIndexedForEdges",
+              "line": 144
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.1.0] - 2026-11-10 \u003e Added",
+              "line": 60
+            },
+            {
+              "file": "internal/semantic/commands/refs_test.go",
+              "symbol": "TestFormatCallers_JSON",
+              "line": 89
+            },
+            {
+              "file": "docs/languages.md",
+              "symbol": "languages \u003e Languages and call edges",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/commands/docs_reference_test.go",
+              "symbol": "TestLanguagesDocKeepsCallEdgeLimits",
+              "line": 61
+            },
+            {
+              "file": "internal/semantic/commands/refs_behaviour_test.go",
+              "symbol": "TestCallersAndRefsAnswerForTypeScriptAndJavaScript",
+              "line": 177
+            },
+            {
+              "file": "internal/semantic/commands/search_help_test.go",
+              "symbol": "TestResultHelpClaimsEveryCallEdgeLanguage",
+              "line": 8
+            }
+          ]
+        },
+        {
+          "id": "doc-exit-codes",
+          "kind": "doc",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.3800937667159343,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForNilIsSuccess",
+              "line": 77
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestExitCodeForRuntimeErrors",
+              "line": 56
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e The CLI is the product",
+              "line": 17
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "PrintError",
+              "line": 339
+            },
+            {
+              "file": "pkg/output/axi.go",
+              "symbol": "EncodeAXI",
+              "line": 111
+            },
+            {
+              "file": "pkg/output/exit_test.go",
+              "symbol": "TestPrintErrorReturnsTheClassifiedCode",
+              "line": 83
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Nothing reports success when it did not succeed",
+              "line": 8
+            },
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestAXIErrorStillReturnsTheClassifiedExitCode",
+              "line": 134
+            },
+            {
+              "file": "cmd/llm-semantic/main_test.go",
+              "symbol": "runMain",
+              "line": 154
+            }
+          ]
+        },
+        {
+          "id": "doc-point-ids",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "contractPoint",
+              "line": 233
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_fake_test.go",
+              "symbol": "pointKey",
+              "line": 676
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_fake_test.go",
+              "symbol": "getPoints",
+              "line": 359
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "scoredPointToChunk",
+              "line": 1685
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "memoryToPoint",
+              "line": 991
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_fake_test.go",
+              "symbol": "Scroll",
+              "line": 499
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "QdrantStorage",
+              "line": 59
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "Delete",
+              "line": 415
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "List",
+              "line": 553
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "Read",
+              "line": 385
+            }
+          ]
+        },
+        {
+          "id": "doc-token-benchmark",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Re-counting",
+              "line": 70
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Measure",
+              "line": 128
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [Unreleased]",
+              "line": 7
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Tokenizer",
+              "line": 75
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/tokens.go",
+              "symbol": "Count",
+              "line": 125
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [Unreleased] \u003e Changed",
+              "line": 9
+            },
+            {
+              "file": "benchmarks/cmd/count-tokens/main.go",
+              "symbol": "main",
+              "line": 16
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "doc-release",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 1,
+          "mrr": 0.1111111111111111,
+          "ndcg_at_10": 0.3010299956639812,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/root.go",
+              "symbol": "deriveCollectionFromPath",
+              "line": 355
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Added",
+              "line": 76
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Added",
+              "line": 22
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Scope",
+              "line": 49
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "resultHelp",
+              "line": 306
+            },
+            {
+              "file": "benchmarks/readme_performance_test.go",
+              "symbol": "tableRows",
+              "line": 35
+            },
+            {
+              "file": "internal/semantic/git.go",
+              "symbol": "gitChangedFiles",
+              "line": 11
+            },
+            {
+              "file": "internal/semantic/index_manager_update_errors_test.go",
+              "symbol": "faultStorage",
+              "line": 219
+            },
+            {
+              "file": "internal/semantic/lexical_index_stats_test.go",
+              "symbol": "TestLexicalIndex_PruneRetrievalLog",
+              "line": 182
+            }
+          ]
+        },
+        {
+          "id": "doc-deterministic",
+          "kind": "doc",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 1,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/mcpserver/execute_test.go",
+              "symbol": "TestGetToolDefinitions_EveryToolIsPrefixedAndRoutable",
+              "line": 631
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Scope",
+              "line": 47
+            },
+            {
+              "file": "internal/semantic/commands/scope_test.go",
+              "symbol": "TestResolveScope_NoConfigKeepsFlagValues",
+              "line": 67
+            },
+            {
+              "file": "internal/semantic/embedder_test.go",
+              "symbol": "TestEmbedderConfig_Defaults",
+              "line": 132
+            },
+            {
+              "file": "internal/semantic/index_manager.go",
+              "symbol": "UpdateOptions",
+              "line": 105
+            },
+            {
+              "file": "AGENTS.md",
+              "symbol": "AGENTS \u003e Working on llm-semantic \u003e Scope",
+              "line": 49
+            },
+            {
+              "file": "cmd/llm-semantic-mcp/main_test.go",
+              "symbol": "TestServer_AdvertisesEveryToolDefinition",
+              "line": 145
+            },
+            {
+              "file": "benchmarks/results-performance.md",
+              "symbol": "results-performance \u003e Performance",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "doc-how-it-works",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "docs/staleness.md",
+              "symbol": "staleness \u003e How stale the index is",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveFTSDataDir",
+              "line": 484
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
+              "line": 138
+            },
+            {
+              "file": "docs/axi-conformance.md",
+              "symbol": "axi-conformance \u003e AXI conformance",
+              "line": 1
+            },
+            {
+              "file": "README.md",
+              "symbol": "README \u003e llm-semantic \u003e Usage",
+              "line": 128
+            },
+            {
+              "file": "CHANGELOG.md",
+              "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Added (part 3)",
+              "line": 98
+            },
+            {
+              "file": "internal/semantic/commands/index_status.go",
+              "symbol": "withStatusHelp",
+              "line": 58
+            },
+            {
+              "file": "internal/semantic/commands/index.go",
+              "symbol": "resolveIndexPath",
+              "line": 468
+            },
+            {
+              "file": "VISION.md",
+              "symbol": "VISION \u003e Vision \u003e Local by default",
+              "line": 31
+            },
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "indexIsEmpty",
+              "line": 567
+            }
+          ]
+        }
+      ],
+      "unlabelled": 401
+    },
+    "lexical": {
+      "overall": {
+        "recall_at_5": 0.137037037037037,
+        "recall_at_10": 0.137037037037037,
+        "mrr": 0.19333333333333333,
+        "ndcg_at_10": 0.16150854066594195,
+        "queries": 45
+      },
+      "by_kind": {
+        "concept": {
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 26
+        },
+        "doc": {
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 8
+        },
+        "name": {
+          "recall_at_5": 0.5606060606060606,
+          "recall_at_10": 0.5606060606060606,
+          "mrr": 0.7909090909090909,
+          "ndcg_at_10": 0.6607167572697625,
+          "queries": 11
+        }
+      },
+      "rows": [
+        {
+          "id": "fusion",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q05.txt",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "embedding-retry",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q01.txt",
+              "symbol": "q01",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "reindex-decision",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q02.txt",
+              "symbol": "q02",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "go-call-edges",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q03.txt",
+              "symbol": "q03",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "rerank",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "index-lock",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q07.txt",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "sqlite-schema",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q06.txt",
+              "symbol": "q06",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "lexical-fts",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "chunk-overlap",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "relevance-labels",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "calibration",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "offline-fallback",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "staleness",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "diff-reindex",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "recency-boost",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "quantize",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "multisearch-blend",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "mcp-runs-cli",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "benchmarks/outputs/plain/q09.txt",
+              "symbol": "q09",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "chunker-registration",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q10.txt",
+              "symbol": "q10",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "embed-enrichment",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "index-path",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "empty-index-zero-results",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "zero-callers-diagnosis",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "memory-store-search",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/outputs/plain/q08.txt",
+              "symbol": "q08",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            }
+          ]
+        },
+        {
+          "id": "python-chunking",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "exit-codes-code",
+          "kind": "concept",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "name-fuserrf",
+          "kind": "name",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7763433706236034,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_NilInputs",
+              "line": 153
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_BothEmpty",
+              "line": 138
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_ConfigurableK",
+              "line": 208
+            },
+            {
+              "file": "benchmarks/outputs/plain/q05.txt",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_ExactMatchBoost",
+              "line": 64
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestFusion_ScoreNormalization",
+              "line": 434
+            },
+            {
+              "file": "internal/semantic/fusion_test.go",
+              "symbol": "TestRRFusion_EmptyLexical",
+              "line": 114
+            }
+          ]
+        },
+        {
+          "id": "name-escapefts5query",
+          "kind": "name",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 1,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/fts_sqlite.go",
+              "symbol": "LexicalSearchMemory",
+              "line": 344
+            }
+          ]
+        },
+        {
+          "id": "name-hybridsearch",
+          "kind": "name",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestHybridSearch_EnhancedOutput",
+              "line": 591
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestHybridSearch_NotCalledByDefault",
+              "line": 402
+            },
+            {
+              "file": "internal/semantic/search_prefilter_test.go",
+              "symbol": "TestHybridSearch_RequiresLexicalStorage",
+              "line": 611
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_WeightedFusionRespectsAlpha",
+              "line": 102
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_TopKLimit",
+              "line": 136
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_FallsBackOnLexicalError",
+              "line": 152
+            },
+            {
+              "file": "internal/semantic/search_test.go",
+              "symbol": "TestSearch_ExistingCallsStillWork",
+              "line": 958
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/hybrid_overlap_extra_test.go",
+              "symbol": "TestHybridSearch_FusesDenseAndLexical",
+              "line": 69
+            },
+            {
+              "file": "benchmarks/outputs/json/q05.json",
+              "symbol": "q05",
+              "line": 145
+            }
+          ]
+        },
+        {
+          "id": "name-checkstaleness",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 0.2,
+          "ndcg_at_10": 0.29408068133282034,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/commands/staleness_behaviour_test.go",
+              "symbol": "lastIndexOnly",
+              "line": 393
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_UnknownCases",
+              "line": 211
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_IgnoresTheIndexItself",
+              "line": 313
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_MeasuresFromTheRecordedRoot",
+              "line": 520
+            },
+            {
+              "file": "internal/semantic/commands/staleness.go",
+              "symbol": "indexStaleness",
+              "line": 28
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_AddsNoEmbeddingCall",
+              "line": 74
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_RejectsNonHashRecord",
+              "line": 398
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_GitUnavailable",
+              "line": 378
+            },
+            {
+              "file": "internal/semantic/staleness_test.go",
+              "symbol": "TestCheckStaleness_CancelledContext",
+              "line": 440
+            }
+          ]
+        },
+        {
+          "id": "name-gochunker",
+          "kind": "name",
+          "recall_at_5": 0.6666666666666666,
+          "recall_at_10": 0.6666666666666666,
+          "mrr": 1,
+          "ndcg_at_10": 0.7984848580994975,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/json/q03.json",
+              "symbol": "q03",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_IntegrationWithRealChunkers",
+              "line": 204
+            },
+            {
+              "file": "internal/semantic/chunker_go.go",
+              "symbol": "SupportedExtensions",
+              "line": 56
+            },
+            {
+              "file": "internal/semantic/chunker_go.go",
+              "symbol": "typeToString",
+              "line": 211
+            },
+            {
+              "file": "benchmarks/outputs/plain/q03.txt",
+              "symbol": "q03",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/chunker_test.go",
+              "symbol": "TestChunkerFactory_GetByExtension",
+              "line": 112
+            },
+            {
+              "file": "internal/semantic/chunker_generic_test.go",
+              "symbol": "TestGenericChunker_ExcludesSpecializedExtensions",
+              "line": 129
+            },
+            {
+              "file": "internal/semantic/commands/index_test.go",
+              "symbol": "TestRegisterAllChunkers_ChunkerTypesCorrect",
+              "line": 274
+            }
+          ]
+        },
+        {
+          "id": "name-deduplicateoverlapping",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestDeduplicateOverlapping_EmptyInput",
+              "line": 165
+            },
+            {
+              "file": "internal/semantic/overlap_test.go",
+              "symbol": "TestDeduplicateOverlapping",
+              "line": 132
+            }
+          ]
+        },
+        {
+          "id": "name-newindexlock",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock_Contention",
+              "line": 57
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_Lock_Timeout",
+              "line": 84
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestNewIndexLock_Qdrant",
+              "line": 21
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestNewIndexLock_SQLite",
+              "line": 10
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_TryLock",
+              "line": 42
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_LockUnlock",
+              "line": 29
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
+              "line": 162
+            },
+            {
+              "file": "internal/semantic/lockfile_test.go",
+              "symbol": "TestIndexLock_ReusableAfterUnlock",
+              "line": 112
+            }
+          ]
+        },
+        {
+          "id": "name-applytemporaldecay",
+          "kind": "name",
+          "recall_at_5": 0.3333333333333333,
+          "recall_at_10": 0.3333333333333333,
+          "mrr": 1,
+          "ndcg_at_10": 0.638787886479598,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/temporal_decay_test.go",
+              "symbol": "TestApplyTemporalDecay",
+              "line": 77
+            },
+            {
+              "file": "internal/semantic/memory_search.go",
+              "symbol": "HybridSearchMemory",
+              "line": 19
+            },
+            {
+              "file": "internal/semantic/commands/memory.go",
+              "symbol": "runMemorySearch",
+              "line": 278
+            }
+          ]
+        },
+        {
+          "id": "name-offlineembedder",
+          "kind": "name",
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 1,
+          "ndcg_at_10": 1,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "OfflineSearcher",
+              "line": 241
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "NewOfflineSearcher",
+              "line": 247
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Dimensions",
+              "line": 120
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "IsOffline",
+              "line": 45
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "Embed",
+              "line": 52
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "EmbedBatch",
+              "line": 84
+            },
+            {
+              "file": "internal/semantic/offline.go",
+              "symbol": "keywordEmbedding",
+              "line": 128
+            }
+          ]
+        },
+        {
+          "id": "name-encodeaxi",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 1,
+          "ndcg_at_10": 0.7601875334318686,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "pkg/output/axi_test.go",
+              "symbol": "TestEncodeAXIReportsAnUnmarshalableValue",
+              "line": 166
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
+              "file": "internal/semantic/commands/axi.go",
+              "symbol": "emitJSON",
+              "line": 104
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "Print",
+              "line": 73
+            },
+            {
+              "file": "benchmarks/outputs/plain/q04.txt",
+              "symbol": "q04",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "pkg/output/formatter.go",
+              "symbol": "PrintError",
+              "line": 339
+            },
+            {
+              "file": "docs/axi-audit.md",
+              "symbol": "axi-audit \u003e AXI audit: `llm-semantic` against the ten principles on axi.md",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "id": "name-stringtouuid",
+          "kind": "name",
+          "recall_at_5": 0.5,
+          "recall_at_10": 0.5,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.4796249331362629,
+          "queries": 1,
+          "unlabelled": [
+            {
+              "file": "internal/semantic/storage_qdrant_grpc_test.go",
+              "symbol": "TestStringToUUID",
+              "line": 1779
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "calibrationMetadataID",
+              "line": 1707
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "contractID",
+              "line": 228
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "lastIndexID",
+              "line": 1788
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "fileHashID",
+              "line": 1401
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "memoryPointID",
+              "line": 986
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_stats.go",
+              "symbol": "retrievalLogID",
+              "line": 30
+            },
+            {
+              "file": "internal/semantic/storage_qdrant_grpc_test.go",
+              "symbol": "TestQdrantStorage_ReadEmbeddings",
+              "line": 868
+            },
+            {
+              "file": "internal/semantic/storage_qdrant.go",
+              "symbol": "Delete",
+              "line": 415
+            }
+          ]
+        },
+        {
+          "id": "doc-install",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-call-edge-languages",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-exit-codes",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-point-ids",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-token-benchmark",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-release",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-deterministic",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        },
+        {
+          "id": "doc-how-it-works",
+          "kind": "doc",
+          "recall_at_5": 0,
+          "recall_at_10": 0,
+          "mrr": 0,
+          "ndcg_at_10": 0,
+          "queries": 1,
+          "unlabelled": []
+        }
+      ],
+      "unlabelled": 101
+    }
+  }
+}
