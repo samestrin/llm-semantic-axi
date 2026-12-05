@@ -1,4 +1,4 @@
-.PHONY: build build-all test test-race test-cover lint vet fmt install clean hooks bench-tokens bench-tokens-write bench-generate bench-perf bench-perf-write
+.PHONY: build build-all test test-race test-cover lint vet fmt install clean hooks bench-tokens bench-tokens-write bench-generate bench-perf bench-perf-write bench-quality bench-quality-write bench-quality-generate
 
 CLI_BINARY := llm-semantic
 MCP_BINARY := llm-semantic-mcp
@@ -76,6 +76,21 @@ bench-perf-write: build
 # Regenerates the outputs from the pinned commit; needs git and go, no network.
 bench-generate:
 	go run ./benchmarks/cmd/generate
+
+# Search quality benchmark (benchmarks/quality). bench-quality scores each
+# search mode offline from the committed embedding cache and writes nothing.
+# bench-quality-write also rewrites benchmarks/results-quality.json; it is the
+# one way to rebaseline. bench-quality-generate rebuilds the cache from the real
+# model at LLM_SEMANTIC_API_URL and prints the model and dimensions it wrote.
+# The hybrid + reranker mode runs only when LLM_SEMANTIC_RERANKER_API_URL is set.
+bench-quality:
+	go run ./benchmarks/cmd/quality
+
+bench-quality-write:
+	go run ./benchmarks/cmd/quality -write
+
+bench-quality-generate:
+	go run ./benchmarks/cmd/quality -generate
 
 clean:
 	rm -rf $(BUILD_DIR) $(DIST_DIR) coverage.txt coverage.html

@@ -47,6 +47,9 @@ func SaveCache(path, model string, vectors map[string][]float32) error {
 	return cache.Save(path)
 }
 
+// Len is how many vectors the cache holds.
+func (c *Cache) Len() int { return len(c.vectors) }
+
 // Save writes a cache in deterministic key order.
 func (c *Cache) Save(path string) error {
 	if c.Model == "" || c.Dimensions < 1 || len(c.vectors) == 0 {
