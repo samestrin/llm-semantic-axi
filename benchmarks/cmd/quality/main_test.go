@@ -37,7 +37,7 @@ const sampleQueries = `queries:
 // fixture is a one-commit corpus repository and a benchmark directory holding
 // the query set, laid out the way the Make targets pass them.
 type fixture struct {
-	repo, commit, dir string
+	repo, commit, dir, corpus string
 }
 
 func newFixture(t *testing.T) fixture {
@@ -65,13 +65,16 @@ func newFixture(t *testing.T) fixture {
 	if err := os.WriteFile(filepath.Join(dir, "quality", quality.QueriesFile), []byte(sampleQueries), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return fixture{repo: repo, commit: gitRun("rev-parse", "HEAD"), dir: dir}
+	// One checkout path per test, shared by its generate and score runs, as
+	// benchmarks.CheckoutDir is shared by the real ones.
+	corpus := filepath.Join(t.TempDir(), "corpus")
+	return fixture{repo: repo, commit: gitRun("rev-parse", "HEAD"), dir: dir, corpus: corpus}
 }
 
 func (f fixture) run(t *testing.T, extra ...string) (string, string, int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	args := append([]string{"-repo", f.repo, "-commit", f.commit, "-dir", f.dir}, extra...)
+	args := append([]string{"-repo", f.repo, "-commit", f.commit, "-dir", f.dir, "-corpus-dir", f.corpus}, extra...)
 	code := run(args, &stdout, &stderr)
 	return stdout.String(), stderr.String(), code
 }
