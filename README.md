@@ -273,7 +273,7 @@ The table above measures the tool; this one measures whether `search` finds the 
 
 `llm-semantic-mcp` is an MCP server that runs the CLI with `--axi` for each tool call. A tool's path, query, symbol or id is passed after `--`, and a value starting with `-` is refused, so tool input cannot become a CLI option. It is a fallback for environments that cannot run a CLI; the CLI is the product. TOON encoding goes through [go-axi](https://github.com/samestrin/go-axi), which guards against the raw codec's failure mode: a type it cannot encode does not error, it emits empty output, and a command then silently prints nothing.
 
-The tool was extracted from [samestrin/llm-tools](https://github.com/samestrin/llm-tools), which carried three unrelated tools in one Go module. This binary links sqlite, Qdrant and tree-sitter and is about 39 MiB (a `-s -w` build for linux/amd64), a cost anyone wanting the small file tool used to pay as well, so it lives here on its own.
+The tool was extracted from [samestrin/llm-tools](https://github.com/samestrin/llm-tools), which carried three unrelated tools in one Go module. This binary links sqlite, Qdrant and tree-sitter and is about 48 MiB (a `-s -w` build for linux/amd64), a cost anyone wanting the small file tool used to pay as well, so it lives here on its own.
 
 ## Limits
 
