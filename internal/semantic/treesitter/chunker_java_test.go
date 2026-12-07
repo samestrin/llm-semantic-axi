@@ -554,22 +554,29 @@ func TestJavaRefs_EditDroppingLastCallClearsItsEdges(t *testing.T) {
 // Defends "a wrong edge is worse than none" for code that does not parse: a
 // call or import the grammar still found inside a fallback text window must
 // not become an edge, from the window or any other chunk, while the clean
-// method keeps its own.
+// method keeps its own. The nameless class keeps line 8 in a window on both
+// pinned parsers, and both still parse `bad(1)` there as a method_invocation
+// (v0.13.4 inside the nameless class_declaration, v0.58.0 inside an ERROR
+// block). The old fixture, `class Bad { void f() { bad(1) +; } }`, stopped
+// doing so on v0.58.0, which recovers `f` as a named method (Epic 49 ledger
+// row 7); it is kept in the test below.
 func TestJavaRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
-	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass Bad { void f() { bad(1) +; } }\n")
+	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass { void f() { bad(1); } }\n")
 	f := WithFallback(NewJavaChunker())
 	chunks, err := f.Chunk("B.java", src)
 	if err != nil {
 		t.Fatalf("Chunk: %v", err)
 	}
-	windows := 0
-	for _, c := range chunks {
-		if c.Type == semantic.ChunkFile {
-			windows++
+	for _, line := range []int{7, 8} {
+		owner := innermostChunk(chunks, line)
+		for _, c := range chunks {
+			if c.ID == owner && c.Type != semantic.ChunkFile {
+				t.Fatalf("precondition: line %d is in %s chunk %q, not a text window; the fixture no longer falls back there: %+v", line, c.Type, c.Name, chunks)
+			}
 		}
-	}
-	if windows == 0 {
-		t.Fatalf("precondition: no text window in %+v; the fixture no longer falls back", chunks)
+		if owner == "" {
+			t.Fatalf("precondition: line %d is in no chunk: %+v", line, chunks)
+		}
 	}
 	refs, err := f.ExtractRefs("B.java", src, chunks)
 	if err != nil {
@@ -577,5 +584,49 @@ func TestJavaRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
 	}
 	if len(refs) != 1 || refs[0].RefName != "good" {
 		t.Errorf("refs = %+v, want only ok's call to good", refs)
+	}
+}
+
+// Defends the edge rule for a broken file (Epic 49 ledger row 7, decided in
+// T3): a call belongs to the named method chunk around it even when the file
+// did not parse, as `f calls bad` already does on v0.13.4 for
+// "class A { void f() { bad(1); } }\nclass B { void g( {"; only a text window
+// owns nothing. v0.13.4 leaves `class Bad` below in a window, so `bad` gets no
+// edge; v0.58.0 recovers `f` around the broken `+;` operand, and `bad(1)` is a
+// call `f` really makes, so `f calls bad`. Either way the import in the window
+// writes no edge.
+func TestJavaRefs_CallInARecoveredMethodBelongsToIt(t *testing.T) {
+	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass Bad { void f() { bad(1) +; } }\n")
+	f := WithFallback(NewJavaChunker())
+	chunks, reason, err := f.ChunkWithFallback("B.java", src)
+	if err != nil || reason != semantic.FallbackParseFailed {
+		t.Fatalf("ChunkWithFallback: reason=%q err=%v, want parse_failed", reason, err)
+	}
+	var f8 *semantic.Chunk
+	for i, c := range chunks {
+		if c.Type == semantic.ChunkMethod && c.Name == "f" && c.StartLine <= 8 && c.EndLine >= 8 {
+			f8 = &chunks[i]
+		}
+	}
+	refs, err := f.ExtractRefs("B.java", src, chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	var got []string
+	for _, r := range refs {
+		owner := ""
+		for _, c := range chunks {
+			if c.ID == r.ChunkID {
+				owner = c.Name
+			}
+		}
+		got = append(got, owner+" "+string(r.RefType)+" "+r.RefName)
+	}
+	want := []string{"ok calls good"}
+	if f8 != nil {
+		want = append(want, "f calls bad")
+	}
+	if strings.Join(got, "; ") != strings.Join(want, "; ") {
+		t.Errorf("refs = %q, want %q (f recovered as a chunk: %t)", got, want, f8 != nil)
 	}
 }
