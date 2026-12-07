@@ -91,10 +91,12 @@ var contractPayloads = map[string]map[string]payloadKind{
 		"timestamp":  kindString,
 	},
 	"last_index": {
-		"type":       kindString,
-		"commit":     kindString,
-		"indexed_at": kindString,
-		"root":       kindString,
+		"type":             kindString,
+		"commit":           kindString,
+		"indexed_at":       kindString,
+		"root":             kindString,
+		"chunking_version": kindInt,
+		"parser_version":   kindString,
 	},
 }
 
@@ -250,9 +252,11 @@ func TestStorageContract_PayloadKeysAndTypesPerPointKind(t *testing.T) {
 		t.Fatalf("StoreMemory: %v", err)
 	}
 	if err := storage.SetLastIndex(ctx, LastIndex{
-		Commit:    "0123456789abcdef0123456789abcdef01234567",
-		IndexedAt: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC),
-		Root:      "/repo",
+		Commit:          "0123456789abcdef0123456789abcdef01234567",
+		IndexedAt:       time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC),
+		Root:            "/repo",
+		ChunkingVersion: CurrentChunkingVersion,
+		ParserVersion:   GotreesitterVersion,
 	}); err != nil {
 		t.Fatalf("SetLastIndex: %v", err)
 	}
@@ -290,6 +294,7 @@ func TestStorageContract_PayloadKeysAndTypesPerPointKind(t *testing.T) {
 		{"last_index", "type", "last_index", fq.payloadOf(collection, lastIndexID())},
 		{"last_index", "indexed_at", "2026-10-31T00:00:00Z", fq.payloadOf(collection, lastIndexID())},
 		{"last_index", "root", "/repo", fq.payloadOf(collection, lastIndexID())},
+		{"last_index", "parser_version", GotreesitterVersion, fq.payloadOf(collection, lastIndexID())},
 		{"file_hash", "fallback_reason", "parse_failed", fq.payloadOf(collection, fileHashID("/repo/pkg/b.py"))},
 		{"memory", "entry_type", "memory", fq.payloadOf(collection, memoryPointID(entry.ID))},
 		{"retrieval_log", "entry_type", "retrieval_log", logs[0]},

@@ -169,6 +169,9 @@ type IndexManager struct {
 	factory       *ChunkerFactory
 	overlapConfig OverlapConfig // set per-operation, not shared across goroutines
 	mu            sync.Mutex    // protects overlapConfig
+	// chunkingVersion is recorded with each completed index and compared before an
+	// incremental write. CurrentChunkingVersion except in tests.
+	chunkingVersion int
 }
 
 // setOverlapConfig safely sets the overlap configuration.
@@ -188,9 +191,10 @@ func (m *IndexManager) getOverlapConfig() OverlapConfig {
 // NewIndexManager creates a new IndexManager
 func NewIndexManager(storage Storage, embedder EmbedderInterface, factory *ChunkerFactory) *IndexManager {
 	return &IndexManager{
-		storage:  storage,
-		embedder: embedder,
-		factory:  factory,
+		storage:         storage,
+		embedder:        embedder,
+		factory:         factory,
+		chunkingVersion: CurrentChunkingVersion,
 	}
 }
 
@@ -227,11 +231,14 @@ func (m *IndexManager) Index(ctx context.Context, rootPath string, opts IndexOpt
 		IncludeParentContext: opts.IncludeParentContext,
 	})
 
-	// Clear existing index if Force is set
+	// Clear existing index if Force is set. Without it, unchanged files are skipped,
+	// so chunks from another chunking version would stay beside the new ones.
 	if opts.Force {
 		if err := m.storage.Clear(ctx); err != nil {
 			return nil, fmt.Errorf("failed to clear existing index: %w", err)
 		}
+	} else if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
+		return nil, err
 	}
 
 	// Walk directory and collect files
@@ -282,9 +289,12 @@ func currentLastIndex(rootPath string) LastIndex {
 	return LastIndex{Commit: commit, IndexedAt: time.Now().UTC(), Root: root}
 }
 
-// recordLastIndex stores last. A backend that cannot record it is not a failure: the
+// recordLastIndex stores last, stamped with the chunking and parser versions the
+// index was built with. A backend that cannot record it is not a failure: the
 // record stays unreadable, so the staleness check reports "unknown" rather than a value.
 func (m *IndexManager) recordLastIndex(ctx context.Context, last LastIndex) error {
+	last.ChunkingVersion = m.chunkingVersion
+	last.ParserVersion = GotreesitterVersion
 	err := m.storage.SetLastIndex(ctx, last)
 	if err == nil || errors.Is(err, ErrLastIndexUnsupported) {
 		return nil
@@ -841,6 +851,10 @@ func (m *IndexManager) Update(ctx context.Context, rootPath string, opts UpdateO
 	result := &UpdateResult{Errors: []string{}}
 	last := currentLastIndex(rootPath)
 
+	if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
+		return nil, err
+	}
+
 	// Set overlap configuration (thread-safe)
 	m.setOverlapConfig(OverlapConfig{
 		OverlapLines:         opts.OverlapLines,
@@ -929,6 +943,10 @@ func (m *IndexManager) UpdateGit(ctx context.Context, rootPath string, gitRef st
 	result := &UpdateResult{Errors: []string{}}
 	last := currentLastIndex(rootPath)
 	since, sinceErr := gitResolveCommit(rootPath, gitRef)
+
+	if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
+		return nil, err
+	}
 
 	// Get changed files from git
 	changed, deleted, err := gitChangedFiles(rootPath, gitRef)

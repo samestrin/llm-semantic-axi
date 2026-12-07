@@ -1992,7 +1992,22 @@ func (s *QdrantStorage) getLastIndexLocked(ctx context.Context) (*LastIndex, err
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse last index time: %w", err)
 	}
-	return &LastIndex{Commit: payload["commit"].GetStringValue(), IndexedAt: indexedAt, Root: payload["root"].GetStringValue()}, nil
+	li := &LastIndex{
+		Commit:        payload["commit"].GetStringValue(),
+		IndexedAt:     indexedAt,
+		Root:          payload["root"].GetStringValue(),
+		ParserVersion: payload["parser_version"].GetStringValue(),
+	}
+	// Absent in a record written before it was recorded; anything but an integer is
+	// corrupt, and must not read as 0, the legacy version.
+	if v, ok := payload["chunking_version"]; ok {
+		n, isInt := v.GetKind().(*qdrant.Value_IntegerValue)
+		if !isInt {
+			return nil, fmt.Errorf("failed to parse last index chunking version: %v", v)
+		}
+		li.ChunkingVersion = int(n.IntegerValue)
+	}
+	return li, nil
 }
 
 // SetLastIndex stores the record of the last index, replacing any previous one.
@@ -2020,6 +2035,12 @@ func (s *QdrantStorage) setLastIndexLocked(ctx context.Context, li LastIndex) er
 			"indexed_at": qdrant.NewValueString(li.IndexedAt.UTC().Format(time.RFC3339Nano)),
 			"root":       qdrant.NewValueString(li.Root),
 		},
+	}
+	if li.ChunkingVersion != 0 {
+		point.Payload["chunking_version"] = qdrant.NewValueInt(int64(li.ChunkingVersion))
+	}
+	if li.ParserVersion != "" {
+		point.Payload["parser_version"] = qdrant.NewValueString(li.ParserVersion)
 	}
 
 	if _, err := s.client.Upsert(ctx, &qdrant.UpsertPoints{

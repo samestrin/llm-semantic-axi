@@ -135,6 +135,12 @@ The commit and time of the last index that brought the whole collection up to th
 | `commit` | string — the full commit hash of `HEAD` when the index started; empty when the indexed directory is not in a git repository |
 | `indexed_at` | string — RFC 3339 timestamp in UTC, with fractional seconds, of when the index started |
 | `root` | string — absolute path of the indexed directory, which the staleness check measures from; empty or absent in a point written before it was recorded, in which case the check measures from the working directory. Added after version 1; additive, so the version is unchanged |
+| `chunking_version` | int — the chunking version (`CurrentChunkingVersion`) of the binary that completed the index; absent in a point written before it was recorded, which means version 1 (`LegacyChunkingVersion`). Any other kind is an error, not version 1. Added after version 1; additive, so the version is unchanged |
+| `parser_version` | string — the `github.com/odvcencio/gotreesitter` version (`GotreesitterVersion`) of the binary that completed the index, such as `v0.13.4`; absent in a point written before it was recorded. Informational: only `chunking_version` is compared. Added after version 1; additive, so the version is unchanged |
+
+The sqlite backend stores the same record, with the same keys, as JSON under the `last_index` key of its `index_metadata` table.
+
+**The chunking version guards in-place updates.** A change to how files are split into chunks (a parser upgrade, for one) changes chunk IDs, ranges and types for unchanged source, and an incremental update skips unchanged files, so it would leave old chunks beside new ones. Before writing anything, `index` (without `--force`) and every `index-update` path compare the recorded `chunking_version` with the binary's (`CheckChunkingVersion`). They fail, with nothing written, when the versions differ, or when the collection holds chunks or file hashes but no `last_index` point or no `chunking_version` (version 1, legacy); the error names both versions and `llm-semantic index --force`. A record that cannot be read is an error, never a pass. An empty collection with no record takes the current version. Only `index --force`, which clears the collection first, replaces them, and the new versions are recorded only when the index completes.
 
 ### 7. The `storage_contract` point (singleton)
 
