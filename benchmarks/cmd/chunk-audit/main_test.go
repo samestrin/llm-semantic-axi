@@ -1,0 +1,217 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
+	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic/treesitter"
+)
+
+const ledgerDir = "testdata/ledger"
+
+// ledgerFixtures maps each Epic 49 ledger fixture, by the path its test chunks
+// it under, to the test file whose source it copies.
+var ledgerFixtures = map[string]string{
+	"p.py":          "fallback_test.go",
+	"pkg/broken.py": "fallback_test.go",
+	"broken.py":     "fallback_test.go",
+	"D.cs":          "chunker_csharp_test.go",
+	"a.java":        "chunker_java_test.go",
+	"B.java":        "chunker_java_test.go",
+}
+
+func ledgerPaths() []string {
+	var paths []string
+	for p := range ledgerFixtures {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func errParsePaths(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(ledgerDir, "errparse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, e := range entries {
+		paths = append(paths, e.Name())
+	}
+	return paths
+}
+
+// Defends the ledger evidence against drift: each fixture must be the exact
+// source its test chunks, or the audit describes a file no test runs. A test
+// source edited without its fixture fails here.
+func TestLedgerFixturesMatchTheTestSources(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "internal", "semantic", "treesitter", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for path, testFile := range ledgerFixtures {
+		b, err := os.ReadFile(filepath.Join(ledgerDir, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(read(testFile), strconv.Quote(string(b))) {
+			t.Errorf("%s is not a source literal in %s", path, testFile)
+		}
+	}
+
+	src := read("fallback_test.go")
+	for _, name := range errParsePaths(t) {
+		b, err := os.ReadFile(filepath.Join(ledgerDir, "errparse", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ext := strings.TrimPrefix(filepath.Ext(name), ".")
+		want := regexp.MustCompile(regexp.QuoteMeta(strconv.Quote(ext)+":") + `\s+` + regexp.QuoteMeta(strconv.Quote(string(b))))
+		if !want.MatchString(src) {
+			t.Errorf("errparse/%s is not brokenSamples[%q]", name, ext)
+		}
+	}
+}
+
+// Defends the errparse fixtures covering what TestChunkers_ReturnTheirChunksWithErrParseTree
+// covers: one per registered extension, so the audit shows every chunker.
+func TestErrParseFixturesCoverEveryExtension(t *testing.T) {
+	factory := semantic.NewChunkerFactory()
+	treesitter.RegisterAll(factory)
+	have := map[string]bool{}
+	for _, name := range errParsePaths(t) {
+		have[strings.TrimPrefix(filepath.Ext(name), ".")] = true
+	}
+	for _, ext := range factory.SupportedExtensions() {
+		if !have[ext] {
+			t.Errorf("no errparse fixture for %q", ext)
+		}
+	}
+}
+
+// Defends the tree printout: an extension the registry routes but the audit
+// cannot parse would stop the audit for that language.
+func TestGrammarForCoversEveryChunker(t *testing.T) {
+	factory := semantic.NewChunkerFactory()
+	treesitter.RegisterAll(factory)
+	exts := factory.SupportedExtensions()
+	for _, ext := range exts {
+		if _, ok := grammarFor[ext]; !ok {
+			t.Errorf("no grammar for registered extension %q", ext)
+		}
+	}
+	if len(grammarFor) != len(exts) {
+		t.Errorf("grammarFor has %d extensions, the registry %d", len(grammarFor), len(exts))
+	}
+}
+
+// Defends the audit's whole report on every ledger fixture, on whichever
+// gotreesitter the binary is built with: each section is printed, and the
+// fallback leaves no non-blank line of any fixture outside a chunk.
+func TestRunAuditsEveryLedgerFixture(t *testing.T) {
+	for _, tc := range []struct {
+		dir   string
+		paths []string
+	}{
+		{ledgerDir, ledgerPaths()},
+		{filepath.Join(ledgerDir, "errparse"), errParsePaths(t)},
+	} {
+		var out, errOut bytes.Buffer
+		code := run(append([]string{"-dir", tc.dir}, tc.paths...), &out, &errOut)
+		if code != 0 {
+			t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+		}
+		got := out.String()
+		if !strings.HasPrefix(got, "gotreesitter v") {
+			t.Errorf("report does not start with the gotreesitter version: %.40q", got)
+		}
+		for _, p := range tc.paths {
+			if !strings.Contains(got, "\n==== "+p+"\n") {
+				t.Errorf("no report for %s", p)
+			}
+		}
+		for _, section := range []string{"-- source", "-- tree", "-- chunker", "-- fallback", "-- coverage", "-- refs"} {
+			if n := strings.Count(got, section); n != len(tc.paths) {
+				t.Errorf("%q printed %d times, want %d", section, n, len(tc.paths))
+			}
+		}
+		if n := strings.Count(got, "uncovered_nonblank_lines=[]\n"); n != len(tc.paths) {
+			t.Errorf("%d of %d files have every non-blank line in a chunk:\n%s", n, len(tc.paths), got)
+		}
+	}
+}
+
+// Defends the rule above everything else: a file the audit cannot read or
+// route is an error exit, never an empty report.
+func TestRunFailsLoudly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		code int
+		want string
+	}{
+		"no files":      {nil, 2, "no files given"},
+		"bad flag":      {[]string{"-nope"}, 2, "flag provided but not defined"},
+		"missing file":  {[]string{"-dir", ledgerDir, "absent.py"}, 1, "absent.py"},
+		"unrouted file": {[]string{"-dir", ".", "main.go"}, 1, `no tree-sitter chunker for extension "go"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			if code := run(tc.args, &out, &errOut); code != tc.code {
+				t.Errorf("exit %d, want %d", code, tc.code)
+			}
+			if !strings.Contains(errOut.String(), tc.want) {
+				t.Errorf("stderr = %q, want it to contain %q", errOut.String(), tc.want)
+			}
+		})
+	}
+}
+
+// Defends the two refusals that only a chunker the real registry never builds
+// can reach: an unwrapped chunker, and an extension with no grammar to print.
+func TestAuditRejectsChunkersItCannotReport(t *testing.T) {
+	plain := semantic.NewGenericChunker(100)
+	factory := semantic.NewChunkerFactory()
+	factory.Register("zz", plain)
+	if err := audit(&bytes.Buffer{}, factory, "a.zz", []byte("x\n")); err == nil || !strings.Contains(err.Error(), "not wrapped") {
+		t.Errorf("unwrapped chunker: err = %v", err)
+	}
+
+	factory = semantic.NewChunkerFactory()
+	factory.Register("zz", treesitter.WithFallback(plain))
+	if err := audit(&bytes.Buffer{}, factory, "a.zz", []byte("x\n")); err == nil || !strings.Contains(err.Error(), "no grammar") {
+		t.Errorf("no grammar: err = %v", err)
+	}
+}
+
+// Defends the coverage column: a non-blank line no chunk holds must be marked
+// UNCOVERED and listed, a blank one must not, and a line two chunks hold names
+// both.
+func TestWriteCoverageMarksUncoveredLines(t *testing.T) {
+	lines := []string{"def a():", "lost", "   ", "    pass"}
+	chunks := []semantic.Chunk{{StartLine: 1, EndLine: 1}, {StartLine: 1, EndLine: 1}, {StartLine: 4, EndLine: 4}}
+	var out bytes.Buffer
+	writeCoverage(&out, lines, chunks)
+	got := out.String()
+	for _, want := range []string{
+		"   1 0,1      | def a():\n",
+		"   2 UNCOVERED| lost\n",
+		"   3 blank    |    \n",
+		"   4 2        |     pass\n",
+		"uncovered_nonblank_lines=[2]\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("coverage missing %q:\n%s", want, got)
+		}
+	}
+}
