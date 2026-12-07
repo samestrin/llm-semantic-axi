@@ -13,8 +13,9 @@ import (
 // The Kotlin grammar has no `name` or `body` fields, so names and bodies are
 // found by child node type. It also misparses two common shapes at file
 // scope, both handled in walk: a bare `object Name { ... }` comes back as an
-// infix expression, and an annotation with arguments comes back detached from
-// the declaration below it.
+// infix expression, and an annotation can come back detached from the
+// declaration below it (before such an object, and on older grammars before
+// any declaration when the annotation has arguments).
 type KotlinChunker struct {
 	lang *gotreesitter.Language
 }
