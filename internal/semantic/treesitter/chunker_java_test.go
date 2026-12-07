@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -237,40 +238,76 @@ func TestJavaChunker_AnnotationTypeElementsAreChunked(t *testing.T) {
 	}
 }
 
+// namelessJava holds source the Java grammar parses to a declaration with no
+// name. The two pinned parser versions disagree on which: v0.13.4 makes
+// "class { }" a class_declaration with a missing name and turns a nameless
+// method into ERROR nodes, while v0.58.0 turns the nameless class into ERROR
+// nodes and makes "void () {}" a method_declaration with no name. Keeping
+// both means the guards are reached on either version (Epic 49 ledger row 6).
+var namelessJava = []string{
+	"class { }\n",
+	"class A { void () {} }\n",
+}
+
+// javaDeclarations is every node type the walk hands to extractType or
+// extractMethod.
+var javaDeclarations = map[string]bool{
+	"class_declaration": true, "enum_declaration": true, "record_declaration": true,
+	"interface_declaration": true, "annotation_type_declaration": true,
+	"method_declaration": true, "constructor_declaration": true, "compact_constructor_declaration": true,
+	"annotation_type_element_declaration": true,
+}
+
+// namelessDeclarations returns each declaration node below n whose name
+// field is empty.
+func namelessDeclarations(n *gotreesitter.Node, lang *gotreesitter.Language, src []byte) []*gotreesitter.Node {
+	var out []*gotreesitter.Node
+	for i := 0; i < n.NamedChildCount(); i++ {
+		child := n.NamedChild(i)
+		if javaDeclarations[child.Type(lang)] && GetNodeText(GetChildByFieldName(child, "name", lang), src) == "" {
+			out = append(out, child)
+		}
+		out = append(out, namelessDeclarations(child, lang, src)...)
+	}
+	return out
+}
+
 func TestJavaChunker_NamelessDeclarationIsDropped(t *testing.T) {
 	// The name guards in extractType and extractMethod: a declaration whose name
 	// is missing must not become a chunk named "", which would be stored and
-	// returned as a hit nobody can identify. "class { }" parses to a real
-	// class_declaration whose name identifier is missing, the one way the
-	// grammar yields a nameless declaration.
-	src := []byte("class { }\n")
+	// returned as a hit nobody can identify. Each fixture goes through the
+	// whole walk, and every nameless declaration node the grammar produces is
+	// also handed to both extract functions directly, since each reads the same
+	// name field: v0.58.0 makes no nameless type declaration at all, so its
+	// only route to extractType's guard is this direct call.
 	c := NewJavaChunker()
+	var nameless []*gotreesitter.Node
+	for _, s := range namelessJava {
+		src := []byte(s)
+		chunks, _ := c.Chunk("a.java", src)
+		for _, ch := range chunks {
+			if ch.Name == "" {
+				t.Errorf("Chunk(%q) emitted a nameless chunk: %+v", s, ch)
+			}
+		}
 
-	// Through the whole walk: the nameless class produces no chunk.
-	chunks, _ := c.Chunk("a.java", src)
-	if len(chunks) != 0 {
-		t.Errorf("Chunk emitted chunks for a nameless class: %+v", chunks)
+		tree, err := ParseSource(src, c.lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tree.Release()
+		for _, decl := range namelessDeclarations(tree.RootNode(), c.lang, src) {
+			nameless = append(nameless, decl)
+			var out []semantic.Chunk
+			c.extractType(decl, src, "a.java", &out, semantic.ChunkStruct)
+			c.extractMethod(decl, src, "a.java", &out)
+			if len(out) != 0 {
+				t.Errorf("%s in %q: extractType/extractMethod emitted chunks for a nameless declaration: %+v", decl.Type(c.lang), s, out)
+			}
+		}
 	}
-
-	tree, err := ParseSource(src, c.lang)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tree.Release()
-	decl := tree.RootNode().NamedChild(0)
-	if decl == nil || decl.Type(c.lang) != "class_declaration" {
-		t.Fatalf("fixture no longer parses to a class_declaration: %v", decl)
-	}
-	if name := GetChildByFieldName(decl, "name", c.lang); GetNodeText(name, src) != "" {
-		t.Fatalf("fixture class_declaration has a name: %q", GetNodeText(name, src))
-	}
-
-	// extractMethod reads the same name field; no parse yields a nameless
-	// method_declaration (they become ERROR nodes), so it gets the same node.
-	var out []semantic.Chunk
-	c.extractMethod(decl, src, "a.java", &out)
-	if len(out) != 0 {
-		t.Errorf("extractMethod emitted chunks for a nameless declaration: %+v", out)
+	if len(nameless) == 0 {
+		t.Fatal("no fixture parses to a nameless declaration, so the name guards are untested: add source this grammar makes nameless")
 	}
 }
 
