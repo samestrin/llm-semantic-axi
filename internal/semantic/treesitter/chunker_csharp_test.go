@@ -235,6 +235,42 @@ func TestCSharpChunker_HiddenNodeInAnErrorFreeTreeIsAParseError(t *testing.T) {
 	}
 }
 
+// Defends "a file never drops silently" against a C# tree that claims to be
+// clean (Epic 49 T3, found while fixing the ledger; not one of its rows).
+// For a dangling operator inside a method, gotreesitter v0.58.0 returns a tree
+// with no ERROR node whose recovered declarations carry no field names, and
+// v0.13.4 does the same for an empty initialiser. The name guard then drops
+// every declaration, TreeError sees nothing wrong, and the file indexed as zero
+// chunks with no fallback reported. Each source here does that on one of the
+// two parsers; each must come back as a parse failure with every nonblank
+// line in a chunk.
+func TestCSharpChunker_DeclarationWithNoNameIsAParseError(t *testing.T) {
+	for _, src := range []string{
+		"class A { void F() { Bad(1) +; } }\n",
+		"class A { void F() { Bad(1); } void G() { X() +; } }\n",
+		"class A {\n  void F() {\n    Bad(1);\n    int x = ;\n  }\n}\n",
+	} {
+		if _, err := NewCSharpChunker().Chunk("D.cs", []byte(src)); !errors.Is(err, ErrParseTree) {
+			t.Errorf("%q: err = %v, want ErrParseTree", src, err)
+		}
+		chunks, reason, err := WithFallback(NewCSharpChunker()).ChunkWithFallback("D.cs", []byte(src))
+		if err != nil || reason != semantic.FallbackParseFailed {
+			t.Errorf("%q: reason=%q err=%v, want parse_failed", src, reason, err)
+		}
+		covered := map[int]bool{}
+		for _, c := range chunks {
+			for l := c.StartLine; l <= c.EndLine; l++ {
+				covered[l] = true
+			}
+		}
+		for i, line := range strings.Split(src, "\n") {
+			if strings.TrimSpace(line) != "" && !covered[i+1] {
+				t.Errorf("%q: line %d %q is in no chunk: %+v", src, i+1, line, chunks)
+			}
+		}
+	}
+}
+
 func TestCSharpChunker_NamelessDeclarationIsDropped(t *testing.T) {
 	// The name guard: a node without a name field must not become a chunk.
 	c := NewCSharpChunker()
