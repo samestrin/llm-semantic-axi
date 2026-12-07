@@ -11,6 +11,7 @@ import (
 
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 	treesitter "github.com/samestrin/llm-semantic-axi/v2/internal/semantic/treesitter"
 )
 
@@ -116,68 +117,222 @@ func TestCountParseErrorsCountsOnlyErrorFiles(t *testing.T) {
 }
 
 // TestLanguageSpecsMirrorChunkers locks the extension sets and grammar mapping
-// to the repo's tree-sitter chunkers. The extension expectations are derived
-// from each chunker's SupportedExtensions(), so a chunker that gains or drops
-// an extension without this tool following it fails here loudly instead of
-// silently skewing the measurement against a corpus the index would never
-// parse. The grammars stay pinned: which grammar parses which extension is the
-// tool's own mapping, and a wrong pick there changes the ERROR rate it
-// measures.
+// to the repo's tree-sitter chunkers, for every one of them. The extension
+// expectations are derived from each chunker's SupportedExtensions(), so a
+// chunker that gains or drops an extension without this tool following it
+// fails here loudly instead of silently skewing the measurement against a
+// corpus the index would never parse. The grammars stay pinned: which grammar
+// parses which extension is the tool's own mapping, and a wrong pick there
+// changes the ERROR rate it measures.
+//
+// The registry check at the end is what makes an omitted language fail: every
+// extension the tree-sitter registry hands out must belong to exactly one tool
+// language whose chunker is the one the registry routes that extension to. A
+// chunker registered tomorrow without a row here, or a header (.h) measured by
+// the C spec while the index parses it with the C++ chunker, turns this red.
 func TestLanguageSpecsMirrorChunkers(t *testing.T) {
 	byName := make(map[string]languageSpec, len(languages))
 	for _, l := range languages {
+		if _, dup := byName[l.name]; dup {
+			t.Fatalf("language %q appears twice in languages", l.name)
+		}
 		byName[l.name] = l
 	}
 
+	py, ts, tsx, js, rs := grammars.PythonLanguage(), grammars.TypescriptLanguage(), grammars.TsxLanguage(), grammars.JavascriptLanguage(), grammars.RustLanguage()
+	java, cs, kt, php, rb := grammars.JavaLanguage(), grammars.CSharpLanguage(), grammars.KotlinLanguage(), grammars.PhpLanguage(), grammars.RubyLanguage()
+	c, cpp := grammars.CLanguage(), grammars.CppLanguage()
+
 	// The expectation for each language is the chunker's own answer, not a
 	// copy of it typed into this file: adding an extension to a chunker without
-	// updating the tool must turn this test red.
+	// updating the tool must turn this test red. grammar must name every
+	// extension the chunker registers, so a new extension also needs a pinned
+	// grammar here.
 	cases := []struct {
-		name        string
-		chunkerExts func() []string
+		name    string
+		chunker semantic.Chunker
+		grammar map[string]*gotreesitter.Language
 	}{
-		{"python", treesitter.NewPythonChunker().SupportedExtensions},
-		{"typescript", treesitter.NewTypeScriptChunker().SupportedExtensions},
-		{"javascript", treesitter.NewJSChunker().SupportedExtensions},
-		{"rust", treesitter.NewRustChunker().SupportedExtensions},
+		{"python", treesitter.NewPythonChunker(), map[string]*gotreesitter.Language{"py": py, "pyw": py, "pyi": py}},
+		{"typescript", treesitter.NewTypeScriptChunker(), map[string]*gotreesitter.Language{"ts": ts, "tsx": tsx, "mts": ts, "cts": ts}},
+		{"javascript", treesitter.NewJSChunker(), map[string]*gotreesitter.Language{"js": js, "jsx": js, "mjs": js, "cjs": js}},
+		{"rust", treesitter.NewRustChunker(), map[string]*gotreesitter.Language{"rs": rs}},
+		{"java", treesitter.NewJavaChunker(), map[string]*gotreesitter.Language{"java": java}},
+		{"csharp", treesitter.NewCSharpChunker(), map[string]*gotreesitter.Language{"cs": cs}},
+		{"kotlin", treesitter.NewKotlinChunker(), map[string]*gotreesitter.Language{"kt": kt, "kts": kt}},
+		{"php", treesitter.NewPHPChunker(), map[string]*gotreesitter.Language{"php": php, "phtml": php, "php5": php, "php7": php}},
+		{"ruby", treesitter.NewRubyChunker(), map[string]*gotreesitter.Language{"rb": rb}},
+		{"c", treesitter.NewCChunker(), map[string]*gotreesitter.Language{"c": c}},
+		{"cpp", treesitter.NewCppChunker(), map[string]*gotreesitter.Language{"cpp": cpp, "cxx": cpp, "cc": cpp, "hpp": cpp, "hxx": cpp, "hh": cpp, "h": cpp}},
 	}
-	for _, c := range cases {
-		spec, ok := byName[c.name]
+
+	// owner maps each extension to the chunker type the tool's case says
+	// parses it, for the registry check below.
+	owner := make(map[string]reflect.Type)
+	for _, tc := range cases {
+		spec, ok := byName[tc.name]
 		if !ok {
-			t.Fatalf("language %q missing from languages", c.name)
+			t.Errorf("language %q missing from languages", tc.name)
+			continue
 		}
 		// Compare as sorted sets: the extension lists are registry keys, not
 		// ordered data, so a reordering in either place is not a divergence.
-		got, want := sortedExts(spec.exts), sortedExts(c.chunkerExts())
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s extensions = %v, want the chunker's %v", c.name, spec.exts, c.chunkerExts())
+		chunkerExts := tc.chunker.SupportedExtensions()
+		if got, want := sortedExts(spec.exts), sortedExts(chunkerExts); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s extensions = %v, want the chunker's %v", tc.name, spec.exts, chunkerExts)
+		}
+		for _, ext := range chunkerExts {
+			want, ok := tc.grammar[ext]
+			if !ok {
+				t.Errorf("%s: chunker extension %q has no pinned grammar in this test", tc.name, ext)
+				continue
+			}
+			if got := spec.grammarFor(ext); got != want {
+				t.Errorf("%s: grammarFor(%q) is not the expected grammar", tc.name, ext)
+			}
+			owner[ext] = reflect.TypeOf(tc.chunker)
 		}
 	}
-
-	assertGrammar := func(spec languageSpec, ext string, want *gotreesitter.Language) {
-		t.Helper()
-		if got := spec.grammarFor(ext); got != want {
-			t.Errorf("%s: grammarFor(%q) is not the expected grammar", spec.name, ext)
-		}
+	if len(languages) != len(cases) {
+		t.Errorf("languages has %d entries, this test pins %d; a tool language without a chunker row here is unverified", len(languages), len(cases))
 	}
 
-	py := byName["python"]
-	assertGrammar(py, "py", grammars.PythonLanguage())
-	assertGrammar(py, "pyw", grammars.PythonLanguage())
-	assertGrammar(py, "pyi", grammars.PythonLanguage())
+	// The registry is the index's own routing. Each extension it serves must
+	// be measured by the tool, by the spec whose chunker the registry picks.
+	factory := semantic.NewChunkerFactory()
+	treesitter.RegisterAll(factory)
+	registered := factory.SupportedExtensions()
+	if len(registered) == 0 {
+		t.Fatalf("tree-sitter registry registered no extensions")
+	}
+	for _, ext := range registered {
+		ch, _ := factory.GetChunker(ext)
+		if fb, ok := ch.(*treesitter.Fallback); ok {
+			ch = fb.Unwrap()
+		}
+		want, ok := owner[ext]
+		if !ok {
+			t.Errorf("registry routes %q to %T, but no tool language measures it", ext, ch)
+			continue
+		}
+		if got := reflect.TypeOf(ch); got != want {
+			t.Errorf("registry routes %q to %v, but the tool measures it as %v", ext, got, want)
+		}
+	}
+	if len(owner) != len(registered) {
+		t.Errorf("tool measures %d extensions, registry serves %d", len(owner), len(registered))
+	}
+}
 
-	ts := byName["typescript"]
-	assertGrammar(ts, "tsx", grammars.TsxLanguage())
-	assertGrammar(ts, "ts", grammars.TypescriptLanguage())
-	assertGrammar(ts, "mts", grammars.TypescriptLanguage())
-	assertGrammar(ts, "cts", grammars.TypescriptLanguage())
+// TestSelectFilesHonoursHeaderOwnership defends C/C++ header ownership: the
+// index parses .h with the C++ chunker, so the C corpus must not pick headers
+// up (that would measure them with the wrong grammar) and the C++ corpus must.
+func TestSelectFilesHonoursHeaderOwnership(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"a.c", "a.h", "b.cc", "b.cpp", "b.cxx", "b.hh", "b.hpp", "b.hxx"} {
+		writePath(t, root, p)
+	}
 
-	js := byName["javascript"]
-	assertGrammar(js, "js", grammars.JavascriptLanguage())
-	assertGrammar(js, "mjs", grammars.JavascriptLanguage())
+	gotC, err := selectFiles(root, findLanguage(t, "c"), 300)
+	if err != nil {
+		t.Fatalf("selectFiles(c): %v", err)
+	}
+	if want := []string{"a.c"}; !reflect.DeepEqual(gotC, want) {
+		t.Fatalf("c selected %v, want %v", gotC, want)
+	}
 
-	rs := byName["rust"]
-	assertGrammar(rs, "rs", grammars.RustLanguage())
+	gotCpp, err := selectFiles(root, findLanguage(t, "cpp"), 300)
+	if err != nil {
+		t.Fatalf("selectFiles(cpp): %v", err)
+	}
+	if want := []string{"a.h", "b.cc", "b.cpp", "b.cxx", "b.hh", "b.hpp", "b.hxx"}; !reflect.DeepEqual(gotCpp, want) {
+		t.Fatalf("cpp selected %v, want %v", gotCpp, want)
+	}
+}
+
+// TestSelectFilesTakesEveryPHPExtension defends PHP's extension set: the index
+// chunks .phtml, .php5 and .php7 as PHP, so a corpus that measured only .php
+// would understate how many of the files the index parses fail.
+func TestSelectFilesTakesEveryPHPExtension(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"a.php", "b.phtml", "c.php5", "d.php7", "e.php4", "f.inc"} {
+		writePath(t, root, p)
+	}
+	got, err := selectFiles(root, findLanguage(t, "php"), 300)
+	if err != nil {
+		t.Fatalf("selectFiles: %v", err)
+	}
+	if want := []string{"a.php", "b.phtml", "c.php5", "d.php7"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("php selected %v, want %v", got, want)
+	}
+}
+
+// TestRunCountsErrorsForEveryLanguage drives run() once per language against a
+// local fixture corpus of one valid and one broken file, so every flag exists,
+// every language reaches its grammar, and the count is the broken file alone.
+// A language wired to the wrong grammar would flag the valid file too; one
+// whose broken sample parsed clean would print a 0 that reads like success.
+func TestRunCountsErrorsForEveryLanguage(t *testing.T) {
+	fixtures := map[string]struct{ ext, good, bad string }{
+		"python":     {"py", "def f(x):\n    return x\n", "def f(:\n"},
+		"typescript": {"ts", "function f(x: number): number { return x; }\n", "function f(x: number { return x; }\n"},
+		"javascript": {"js", "function f(x) { return x; }\n", "function f(x { return x; }\n"},
+		"rust":       {"rs", "fn f(x: i32) -> i32 { x }\n", "fn f(x: i32 -> i32 { x }\n"},
+		"java":       {"java", "class A { int f(int x) { return x; } }\n", "class A { int f(int x { return x; } }\n"},
+		"csharp":     {"cs", "class A { int F(int x) { return x; } }\n", "class A { int F(int x { return x; } }\n"},
+		"kotlin":     {"kt", "fun f(x: Int): Int { return x }\n", "fun f(x: Int: Int { return x }\n"},
+		"php":        {"php", "<?php\nfunction f($x) { return $x; }\n", "<?php\nfunction f($x { return $x; }\n"},
+		"ruby":       {"rb", "def f(x)\n  x\nend\n", "def f(x\n  x\nend end\n"},
+		"c":          {"c", "int f(int x) { return x; }\n", "int f(int x { return x; }\n"},
+		"cpp":        {"cpp", "int f(int x) { return x; }\n", "int f(int x { return x; }\n"},
+	}
+	if len(fixtures) != len(languages) {
+		t.Fatalf("fixtures cover %d languages, tool has %d", len(fixtures), len(languages))
+	}
+	for _, spec := range languages {
+		fx, ok := fixtures[spec.name]
+		if !ok {
+			t.Errorf("no fixture for language %q", spec.name)
+			continue
+		}
+		t.Run(spec.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, "good."+fx.ext, []byte(fx.good))
+			writeFile(t, root, "bad."+fx.ext, []byte(fx.bad))
+
+			var stdout, stderr bytes.Buffer
+			if code := run([]string{"-" + spec.name, root}, &stdout, &stderr); code != 0 {
+				t.Fatalf("run() = %d, want 0; stderr=%q", code, stderr.String())
+			}
+			lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("want header + 1 row, got %q", stdout.String())
+			}
+			fields := strings.Fields(lines[1])
+			if fields[0] != spec.name {
+				t.Fatalf("row language = %q, want %q", fields[0], spec.name)
+			}
+			if want := listHash([]string{"bad." + fx.ext, "good." + fx.ext}); fields[3] != want {
+				t.Fatalf("row hash = %q, want %q", fields[3], want)
+			}
+			if fields[len(fields)-1] != "1" {
+				t.Fatalf("row errors = %q, want 1 (only the broken file): %q", fields[len(fields)-1], lines[1])
+			}
+		})
+	}
+}
+
+// TestRunNoRootsNamesEveryFlag keeps the no-roots help in step with the
+// languages: a flag the message omits is one an operator re-running the
+// benchmark will not know to pass.
+func TestRunNoRootsNamesEveryFlag(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	run(nil, &stdout, &stderr)
+	for _, spec := range languages {
+		if !strings.Contains(stderr.String(), "-"+spec.name) {
+			t.Errorf("no-roots message does not name -%s: %q", spec.name, stderr.String())
+		}
+	}
 }
 
 func TestGotreesitterVersionIsRecorded(t *testing.T) {
