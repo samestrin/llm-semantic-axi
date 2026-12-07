@@ -190,7 +190,7 @@ func outputMultisearchJSON(queries []string, result *semantic.MultisearchResult,
 		withMessage["message"] = noMultisearchResults(queries)
 		markZeroResults(withMessage, indexEmpty)
 	}
-	withMessage["stale"] = axiStaleness(stale)
+	setAXIStaleness(withMessage, stale)
 	return emitStdout(withMessage)
 }
 

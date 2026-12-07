@@ -73,7 +73,42 @@ func axiStaleness(s semantic.Staleness) map[string]any {
 	if !s.IndexedAt.IsZero() {
 		out["indexed_at"] = s.IndexedAt.UTC().Format(time.RFC3339)
 	}
+	if s.Reason == semantic.StalenessReasonChunkerChanged {
+		out["indexed_chunking_version"] = s.IndexedChunkingVersion
+		out["current_chunking_version"] = s.CurrentChunkingVersion
+		if s.LegacyChunking {
+			out["legacy_chunking"] = true
+		}
+	}
 	return out
+}
+
+// setAXIStaleness puts the `stale` object in an --axi payload. An index of another
+// chunking version also leads help[] with the rebuild, the one step that fixes it.
+func setAXIStaleness(payload map[string]any, s semantic.Staleness) {
+	payload["stale"] = axiStaleness(s)
+	if s.Reason == semantic.StalenessReasonChunkerChanged {
+		help, _ := payload["help"].([]string)
+		payload["help"] = append([]string{rebuildHelp}, help...)
+	}
+}
+
+// rebuildCommand is the only way to replace an index's chunks after the chunking
+// version changes: index-update and index without --force refuse to touch them.
+const rebuildCommand = "llm-semantic index --force"
+
+// rebuildHelp is the next step for an index of another chunking version.
+var rebuildHelp = "Run `" + rebuildCommand + "` to rebuild the index; an in-place update is refused until then"
+
+// chunkerChangedText reads "it was built with chunking version 1 (legacy: ...)<when>,
+// but this llm-semantic chunks with version 2".
+func chunkerChangedText(s semantic.Staleness, when string) string {
+	indexed := fmt.Sprintf("chunking version %d", s.IndexedChunkingVersion)
+	if s.LegacyChunking {
+		indexed += " (legacy: no version recorded)"
+	}
+	return fmt.Sprintf("it was built with %s%s, but this llm-semantic chunks with version %d",
+		indexed, when, s.CurrentChunkingVersion)
 }
 
 // axiStalenessNotApplicable is memory-search's `stale` object.
@@ -91,6 +126,10 @@ func stalenessLine(s semantic.Staleness) string {
 	case semantic.StalenessFresh:
 		return ""
 	case semantic.StalenessStale:
+		if s.Reason == semantic.StalenessReasonChunkerChanged {
+			return fmt.Sprintf("Index is stale: %s, so these results come from chunks this version would not produce. Run `%s` to rebuild it.",
+				chunkerChangedText(s, indexedWhen(s)), rebuildCommand)
+		}
 		return fmt.Sprintf("Index is stale: %s behind HEAD, %s changed%s. Run `llm-semantic index <path>` to bring it up to date.",
 			plural(deref(s.CommitsBehind), "commit"), plural(deref(s.FilesChanged), "uncommitted file"), indexedWhen(s))
 	}

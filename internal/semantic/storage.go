@@ -130,7 +130,17 @@ func CheckChunkingVersion(ctx context.Context, storage Storage, current int) err
 	if err != nil {
 		return fmt.Errorf("failed to read the index's chunking version: %w", err)
 	}
+	return compareChunkingVersion(ctx, storage, last, current)
+}
+
+// compareChunkingVersion is CheckChunkingVersion for a record already read: nil
+// last means storage records none. Errors are CheckChunkingVersion's.
+func compareChunkingVersion(ctx context.Context, storage Storage, last *LastIndex, current int) error {
 	if last == nil {
+		if current == LegacyChunkingVersion {
+			// Empty or legacy, the index matches: no need to read its contents.
+			return nil
+		}
 		empty, err := indexIsEmpty(ctx, storage)
 		if err != nil {
 			return fmt.Errorf("failed to read the index's chunking version: %w", err)

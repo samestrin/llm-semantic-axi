@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -27,6 +28,39 @@ type indexStatusJSON struct {
 	FilesFallback              *int     `json:"files_fallback,omitempty"`
 	FallbackFiles              []string `json:"fallback_files,omitempty"`
 	FallbackChunkerFailedFiles []string `json:"fallback_chunker_failed_files,omitempty"`
+	// RebuildRequired is set when the index was built by another chunking version,
+	// which only a forced rebuild replaces. Absent when the versions match.
+	RebuildRequired *rebuildRequired `json:"rebuild_required,omitempty"`
+}
+
+// rebuildRequired says why the index must be rebuilt, and with what.
+type rebuildRequired struct {
+	Reason                 string `json:"reason"`
+	IndexedChunkingVersion int    `json:"indexed_chunking_version"`
+	CurrentChunkingVersion int    `json:"current_chunking_version"`
+	LegacyChunking         bool   `json:"legacy_chunking,omitempty"`
+	Command                string `json:"command"`
+}
+
+// statusRebuild runs the check index and index-update run before writing: a
+// mismatch is a rebuild requirement, nil is none, and a failure to read the
+// version is an error, since the status could not say whether one is needed.
+func statusRebuild(ctx context.Context, storage semantic.Storage) (*rebuildRequired, error) {
+	err := semantic.CheckChunkingVersion(ctx, storage, semantic.CurrentChunkingVersion)
+	var mismatch *semantic.ChunkingVersionError
+	switch {
+	case err == nil:
+		return nil, nil
+	case errors.As(err, &mismatch):
+		return &rebuildRequired{
+			Reason:                 semantic.StalenessReasonChunkerChanged,
+			IndexedChunkingVersion: mismatch.Recorded,
+			CurrentChunkingVersion: mismatch.Current,
+			LegacyChunking:         mismatch.Legacy,
+			Command:                rebuildCommand,
+		}, nil
+	}
+	return nil, err
 }
 
 // statusFallbacks reads the files the index recorded as chunked as text windows,
@@ -70,7 +104,10 @@ func withStatusHelp(s indexStatusJSON) any {
 		return s
 	}
 	out := indexStatusAXI{indexStatusJSON: s}
-	if s.FilesIndexed == 0 || s.ChunksTotal == 0 {
+	if s.RebuildRequired != nil {
+		// index-update would be refused, so it is not offered.
+		out.Help = []string{rebuildHelp}
+	} else if s.FilesIndexed == 0 || s.ChunksTotal == 0 {
 		out.Help = []string{"The index is empty. Run `llm-semantic index <path>` to populate it"}
 	} else {
 		out.Help = []string{
@@ -187,6 +224,11 @@ func runStatus(ctx context.Context, jsonOutput, home bool) error {
 		return err
 	}
 
+	rebuild, err := statusRebuild(ctx, storage)
+	if err != nil {
+		return err
+	}
+
 	if jsonOutput || GlobalAXIOutput {
 		result := indexStatusJSON{
 			Indexed:      true,
@@ -195,6 +237,8 @@ func runStatus(ctx context.Context, jsonOutput, home bool) error {
 			ChunksTotal:  stats.ChunksTotal,
 			LastUpdated:  stats.LastUpdated,
 			Calibration:  calibration,
+
+			RebuildRequired: rebuild,
 		}
 		if fallbackKept {
 			n := len(fallbackFiles)
@@ -235,6 +279,14 @@ func runStatus(ctx context.Context, jsonOutput, home bool) error {
 	fmt.Printf("Files indexed: %d\n", stats.FilesIndexed)
 	fmt.Printf("Total chunks:  %d\n", stats.ChunksTotal)
 	fmt.Printf("Last updated:  %s\n", stats.LastUpdated)
+	if rebuild != nil {
+		fmt.Printf("Rebuild required: %s. Run `%s` to rebuild it; index-update is refused until then.\n",
+			chunkerChangedText(semantic.Staleness{
+				IndexedChunkingVersion: rebuild.IndexedChunkingVersion,
+				CurrentChunkingVersion: rebuild.CurrentChunkingVersion,
+				LegacyChunking:         rebuild.LegacyChunking,
+			}, ""), rebuildCommand)
+	}
 	if fallbackKept {
 		fmt.Printf("Text windows:  %d files\n", len(fallbackFiles))
 		for _, path := range fallbackFiles {

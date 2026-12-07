@@ -249,7 +249,7 @@ func runSearch(ctx context.Context, query string, opts searchOpts) error {
 			if rerankErr != nil {
 				markRerankFailed(payload, rerankErr)
 			}
-			payload["stale"] = axiStaleness(stale)
+			setAXIStaleness(payload, stale)
 			return emitStdout(payload)
 		}
 		printRerankFailedLine(rerankErr, true)

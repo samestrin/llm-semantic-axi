@@ -476,7 +476,7 @@ func addStaleness(errW io.Writer, payload map[string]interface{}, stale *semanti
 		return
 	}
 	if GlobalAXIOutput {
-		payload["stale"] = axiStaleness(*stale)
+		setAXIStaleness(payload, *stale)
 		return
 	}
 	if line := stalenessLine(*stale); line != "" {
