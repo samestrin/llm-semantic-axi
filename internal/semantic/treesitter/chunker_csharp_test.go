@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -154,6 +155,83 @@ func TestCSharpChunker_TreeThatDroppedDeclarationsIsAParseError(t *testing.T) {
 	}
 	if !covered {
 		t.Errorf("lines 1-2 (A and N) are in no chunk: %+v", chunks)
+	}
+}
+
+// Defends Epic 49 ledger row 5: the hidden-node guard. gotreesitter v0.13.4
+// recovers some unclosed declarations into a tree with no ERROR node that has
+// lost earlier declarations and holds a hidden (underscore) grammar node in
+// their place; the test above parses one. v0.58.0 leaks no hidden node for
+// any input found (every prefix of three C# sources, about 3,700 parses), so
+// on it that test no longer reaches the guard. This builds the leaked tree by
+// hand, error-free as v0.13.4 produced it, so the guard runs on any parser:
+// at the top level and inside a class body, the declaration the walk did find
+// is kept and the tree is still a parse error.
+func TestCSharpChunker_HiddenNodeInAnErrorFreeTreeIsAParseError(t *testing.T) {
+	c := NewCSharpChunker()
+	sym := func(name string) gotreesitter.Symbol {
+		s, ok := c.lang.SymbolByName(name)
+		if !ok {
+			t.Fatalf("grammar has no %s symbol", name)
+		}
+		return s
+	}
+	field := func(name string) gotreesitter.FieldID {
+		f, ok := c.lang.FieldByName(name)
+		if !ok {
+			t.Fatalf("grammar has no %s field", name)
+		}
+		return f
+	}
+	token := func(name string, named bool, from, to uint32) *gotreesitter.Node {
+		return gotreesitter.NewLeafNode(sym(name), named, from, to,
+			gotreesitter.Point{Column: from}, gotreesitter.Point{Column: to})
+	}
+	leaf := func(name string, from, to uint32) *gotreesitter.Node { return token(name, true, from, to) }
+	hidden := func(from, to uint32) *gotreesitter.Node {
+		return gotreesitter.NewParentNode(sym("_class_declaration_initializer"), true,
+			[]*gotreesitter.Node{leaf("identifier", from, to)}, []gotreesitter.FieldID{0}, 0)
+	}
+	// class is "class A { <body> }", its closing brace ending at byte end.
+	class := func(end uint32, body ...*gotreesitter.Node) *gotreesitter.Node {
+		braces := append(append([]*gotreesitter.Node{token("{", false, 8, 9)}, body...), token("}", false, end-1, end))
+		list := gotreesitter.NewParentNode(sym("declaration_list"), true, braces, make([]gotreesitter.FieldID, len(braces)), 0)
+		return gotreesitter.NewParentNode(sym("class_declaration"), true,
+			[]*gotreesitter.Node{token("class", false, 0, 5), leaf("identifier", 6, 7), list},
+			[]gotreesitter.FieldID{0, field("name"), 0}, 0)
+	}
+
+	cases := map[string]struct {
+		src  string
+		root func() []*gotreesitter.Node
+	}{
+		// "class A { }" kept, the unclosed "class E {" leaked in place.
+		"top level": {"class A { }class E {", func() []*gotreesitter.Node {
+			return []*gotreesitter.Node{class(11), hidden(17, 18)}
+		}},
+		// The leak is one level down, in A's body.
+		"class body": {"class A { class E { }", func() []*gotreesitter.Node {
+			return []*gotreesitter.Node{class(21, hidden(16, 17))}
+		}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			kids := tc.root()
+			root := gotreesitter.NewParentNode(sym("compilation_unit"), true, kids, make([]gotreesitter.FieldID, len(kids)), 0)
+			tree := gotreesitter.NewTree(root, []byte(tc.src), c.lang)
+			defer tree.Release()
+			if err := TreeError(tree); err != nil {
+				t.Fatalf("precondition: the built tree must look clean to TreeError, got %v", err)
+			}
+
+			chunks, err := c.chunkTree(tree, []byte(tc.src), "D.cs")
+			if !errors.Is(err, ErrParseTree) || !strings.Contains(err.Error(), "_class_declaration_initializer") {
+				t.Errorf("err = %v, want ErrParseTree naming the hidden node", err)
+			}
+			if len(chunks) != 1 || chunks[0].Name != "A" {
+				t.Errorf("chunks = %+v, want the declaration the walk found, `A`", chunks)
+			}
+		})
 	}
 }
 
