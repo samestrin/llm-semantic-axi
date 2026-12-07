@@ -73,7 +73,7 @@ type LastIndex struct {
 // changes whenever chunk IDs, ranges or types change for unchanged source (a parser
 // upgrade, for one), because an incremental update skips unchanged files and would
 // otherwise leave old chunks beside new ones.
-const CurrentChunkingVersion = 1
+const CurrentChunkingVersion = 2
 
 // LegacyChunkingVersion is the version of an index that holds chunks but records no
 // chunking version: every index written before the version was recorded.
@@ -81,7 +81,7 @@ const LegacyChunkingVersion = 1
 
 // GotreesitterVersion is the github.com/odvcencio/gotreesitter version in go.mod,
 // recorded with each completed index.
-const GotreesitterVersion = "v0.13.4"
+const GotreesitterVersion = "v0.58.0"
 
 // ErrChunkingVersionMismatch indicates that the index was built with another
 // chunking version, so it must be rebuilt before it can be updated in place.
