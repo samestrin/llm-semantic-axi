@@ -116,6 +116,59 @@ func TestChunkers_ReturnTheirChunksWithErrParseTree(t *testing.T) {
 	}
 }
 
+// Defends Epic 49 ledger row 4: gotreesitter v0.58.0 puts the parsed `ok` of
+// a broken PHP or Java file inside an ERROR child of the root, where v0.13.4
+// put it directly under an ERROR root. The walks skipped ERROR children, so
+// the named `ok` became part of an anonymous text window. Through the
+// fallback, the file must keep `ok` exactly as v0.13.4 chunked it and window
+// every other nonblank line.
+func TestFallback_PHPAndJavaKeepTheNamedChunkBelowAnErrorNode(t *testing.T) {
+	cases := []struct {
+		ext, content string
+		kind         semantic.ChunkType
+		line         int
+	}{
+		{"php", "function ok() { return 1; }", semantic.ChunkFunction, 2},
+		{"phtml", "function ok() { return 1; }", semantic.ChunkFunction, 2},
+		{"php5", "function ok() { return 1; }", semantic.ChunkFunction, 2},
+		{"php7", "function ok() { return 1; }", semantic.ChunkFunction, 2},
+		{"java", "class ok {}", semantic.ChunkStruct, 1},
+	}
+	factory := semantic.NewChunkerFactory()
+	RegisterAll(factory)
+	for _, tc := range cases {
+		t.Run(tc.ext, func(t *testing.T) {
+			c, _ := factory.GetChunker(tc.ext)
+			src := brokenSamples[tc.ext]
+			chunks, reason, err := c.(*Fallback).ChunkWithFallback("a."+tc.ext, []byte(src))
+			if err != nil || reason != semantic.FallbackParseFailed {
+				t.Fatalf("ChunkWithFallback: reason=%q err=%v, want parse_failed", reason, err)
+			}
+			var ok []semantic.Chunk
+			for _, ch := range chunks {
+				if ch.Type != semantic.ChunkFile {
+					ok = append(ok, ch)
+				}
+			}
+			if len(ok) != 1 || ok[0].Name != "ok" || ok[0].Type != tc.kind ||
+				ok[0].StartLine != tc.line || ok[0].EndLine != tc.line || ok[0].Content != tc.content {
+				t.Fatalf("named chunks = %+v, want `ok` (%s) at line %d holding %q", ok, tc.kind, tc.line, tc.content)
+			}
+			covered := map[int]bool{}
+			for _, ch := range chunks {
+				for l := ch.StartLine; l <= ch.EndLine; l++ {
+					covered[l] = true
+				}
+			}
+			for i, line := range strings.Split(src, "\n") {
+				if strings.TrimSpace(line) != "" && !covered[i+1] {
+					t.Errorf("line %d %q is in no chunk", i+1, line)
+				}
+			}
+		})
+	}
+}
+
 // Defends the blank-gap skip: the blank lines between two parsed functions
 // are not dropped code, and a whitespace-only window would be an empty search
 // hit embedded for nothing.
