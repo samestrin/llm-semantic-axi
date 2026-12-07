@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The README's Performance section links the search-quality report with one line per mode, and `docs/benchmarks-quality.md` says how to add a query to the labelled set and how to rebaseline on purpose: `make bench-quality-write` rewrites `benchmarks/results-quality.json` and regenerates `benchmarks/results-quality.md`, and the per-mode table the README copies from the report is guarded by a test that fails when the copy drifts.
 
+### Fixed
+
+- `search --hybrid` no longer drops to dense-only results when the query contains a hyphen, comma or other punctuation (`tree-sitter`, `high, medium or low`). The query used to go to FTS5 unescaped, so that punctuation was a syntax error and the lexical half of the search was skipped, with only a log warning, while the results were still presented as hybrid. Each term is now quoted for FTS5, so `tree-sitter` matches the words tree and sitter side by side, and `AND`, `OR`, `NOT` and `*` are matched as plain text rather than read as operators. If the lexical half still fails, `search --hybrid` now fails with `hybrid search: lexical leg failed: ...` instead of returning dense results. The search-quality benchmark stops on such a failure, so its hybrid baseline cannot include a silent fallback. The rebaselined hybrid row is recall@5 30.2, recall@10 41.1, MRR 43.3, nDCG@10 34.8 (was MRR 44.1, nDCG@10 35.0, partly measured on dense-only results for 8 of 45 queries).
+
 ## [2.1.0] - 2026-12-03
 
 ### Added

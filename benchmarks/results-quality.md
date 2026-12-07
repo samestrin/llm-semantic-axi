@@ -11,7 +11,7 @@
 |---|---:|---:|---:|---:|---:|
 | dense | 30.7 | 40.2 | 43.0 | 33.7 | 402 |
 | lexical | 13.7 | 13.7 | 19.3 | 16.2 | 101 |
-| hybrid | 30.2 | 41.1 | 44.1 | 35.0 | 401 |
+| hybrid | 30.2 | 41.1 | 43.3 | 34.8 | 401 |
 | hybrid_rerank | not recorded: set LLM_SEMANTIC_RERANKER_API_URL |  |  |  |  |
 
 ## By query kind
@@ -24,7 +24,7 @@
 | lexical | concept | 26 | 0.0 | 0.0 | 0.0 | 0.0 |
 | lexical | doc | 8 | 0.0 | 0.0 | 0.0 | 0.0 |
 | lexical | name | 11 | 56.1 | 56.1 | 79.1 | 66.1 |
-| hybrid | concept | 26 | 25.3 | 33.0 | 37.4 | 27.0 |
+| hybrid | concept | 26 | 25.3 | 33.0 | 36.0 | 26.6 |
 | hybrid | doc | 8 | 22.9 | 42.7 | 31.1 | 26.0 |
 | hybrid | name | 11 | 47.0 | 59.1 | 69.5 | 60.4 |
 

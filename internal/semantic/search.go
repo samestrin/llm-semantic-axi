@@ -199,7 +199,8 @@ type HybridSearchOptions struct {
 
 // HybridSearch performs combined dense (vector) and lexical (FTS5) search.
 // Results are fused using Reciprocal Rank Fusion (RRF) for improved recall.
-// Returns an error if the storage doesn't support lexical search.
+// Returns an error if the storage doesn't support lexical search, or if
+// either leg fails; it never degrades to dense-only results.
 func (s *Searcher) HybridSearch(ctx context.Context, query string, opts HybridSearchOptions) ([]SearchResult, error) {
 	if query == "" {
 		return nil, errors.New("query cannot be empty")
@@ -244,11 +245,12 @@ func (s *Searcher) HybridSearch(ctx context.Context, query string, opts HybridSe
 		Type:       opts.Type,
 		PathFilter: opts.PathFilter,
 	}
-	lexicalResults, err := lexicalSearcher.LexicalSearch(ctx, query, lexicalOpts)
+	// The raw query is not FTS5 syntax: a hyphen or comma in it used to fail
+	// this leg. A failure that remains is returned, because dense results
+	// passed off as hybrid would report a search that did not happen.
+	lexicalResults, err := lexicalSearcher.LexicalSearch(ctx, FTS5TermsQuery(query), lexicalOpts)
 	if err != nil {
-		// Log and fall back to dense-only search
-		slog.Warn("lexical search failed, falling back to dense-only", "error", err)
-		return denseResults, nil
+		return nil, fmt.Errorf("hybrid search: lexical leg failed: %w", err)
 	}
 
 	// Fuse results

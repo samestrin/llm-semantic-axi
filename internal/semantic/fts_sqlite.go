@@ -334,6 +334,19 @@ func EscapeFTS5Query(query string) string {
 	return string(result)
 }
 
+// FTS5TermsQuery turns free text into an FTS5 query that cannot be a syntax
+// error: each whitespace-separated term becomes one quoted string, and the
+// terms are ANDed implicitly as bareword queries already were. Inside a quoted
+// string the tokenizer drops punctuation, so "tree-sitter," matches the
+// adjacent tokens tree sitter, and AND, OR, NOT and * are literal text.
+func FTS5TermsQuery(query string) string {
+	terms := strings.Fields(query)
+	for i, term := range terms {
+		terms[i] = `"` + strings.ReplaceAll(term, `"`, `""`) + `"`
+	}
+	return strings.Join(terms, " ")
+}
+
 // SafeLexicalSearch performs a lexical search with automatic query escaping.
 // Use this when the query comes from untrusted user input.
 // For advanced users who want FTS5 operators, use LexicalSearch directly.

@@ -220,3 +220,35 @@ func TestCommittedCacheRunsEveryModeOffline(t *testing.T) {
 }
 
 var _ semantic.EmbedderInterface = (*recordingEmbedder)(nil)
+
+// failingLexicalStorage is real sqlite storage whose FTS5 leg always errors.
+type failingLexicalStorage struct{ *semantic.SQLiteStorage }
+
+func (failingLexicalStorage) LexicalSearch(context.Context, string, semantic.LexicalSearchOptions) ([]semantic.SearchResult, error) {
+	return nil, fmt.Errorf("fts5: syntax error near \",\"")
+}
+
+// TestHybridRowFailsWhenLexicalLegFails defends Epic 29 F1: a hybrid row whose
+// lexical leg errored was scored on dense-only results, so the committed hybrid
+// baseline was partly dense. A lexical failure must stop the run instead.
+func TestHybridRowFailsWhenLexicalLegFails(t *testing.T) {
+	root := t.TempDir()
+	storage, err := semantic.NewSQLiteStorage(filepath.Join(t.TempDir(), "q.db"), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { storage.Close() })
+	emb := embedder{benchmarks.HashEmbedder{Dims: 8}}
+	vec, _ := emb.Embed(context.Background(), "tree-sitter")
+	if err := storage.Create(context.Background(), semantic.Chunk{ID: "a", FilePath: filepath.Join(root, "a.go"), Name: "A", Type: semantic.ChunkFunction, Content: "tree-sitter"}, vec); err != nil {
+		t.Fatal(err)
+	}
+	broken := failingLexicalStorage{storage}
+	searcher := semantic.NewSearcher(broken, emb)
+
+	row := Row{ID: "q1", Queries: []string{"tree-sitter, high"}}
+	hits, err := runRow(context.Background(), root, row, ModeHybrid, searcher, broken, nil)
+	if err == nil || !strings.Contains(err.Error(), "fts5: syntax error") {
+		t.Fatalf("runRow(hybrid) = %v, %v; want the lexical leg's error", hits, err)
+	}
+}

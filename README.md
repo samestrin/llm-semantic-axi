@@ -262,7 +262,7 @@ The table above measures the tool; this one measures whether `search` finds the 
 |---|---:|---:|---:|---:|---:|
 | dense | 30.7 | 40.2 | 43.0 | 33.7 | 402 |
 | lexical | 13.7 | 13.7 | 19.3 | 16.2 | 101 |
-| hybrid | 30.2 | 41.1 | 44.1 | 35.0 | 401 |
+| hybrid | 30.2 | 41.1 | 43.3 | 34.8 | 401 |
 | hybrid_rerank | not recorded: set LLM_SEMANTIC_RERANKER_API_URL |  |  |  |  |
 
 [docs/benchmarks-quality.md](docs/benchmarks-quality.md) says how to add a query and how to rebaseline on purpose (`make bench-quality-write`). Every figure is in [benchmarks/results-quality.json](benchmarks/results-quality.json). Measured by [`benchmarks/cmd/quality`](benchmarks/cmd/quality/main.go).

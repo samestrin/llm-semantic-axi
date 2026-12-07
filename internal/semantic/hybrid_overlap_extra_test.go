@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -149,20 +150,82 @@ func TestHybridSearch_TopKLimit(t *testing.T) {
 	}
 }
 
-// TestHybridSearch_FallsBackOnLexicalError pins that an FTS5 syntax error degrades to
-// dense-only results instead of failing the whole search.
-func TestHybridSearch_FallsBackOnLexicalError(t *testing.T) {
+// TestHybridSearch_PunctuatedQueryKeepsLexicalLeg defends Epic 29 F1: the raw query
+// went to FTS5 MATCH, so a hyphen or comma was a syntax error and hybrid silently
+// returned dense-only results. Chunk b only matches lexically, so it is the proof
+// the lexical leg ran. A stray quote must not break the leg either.
+func TestHybridSearch_PunctuatedQueryKeepsLexicalLeg(t *testing.T) {
 	storage := prefilterFixture(t)
+	ctx := context.Background()
+	if err := storage.Create(ctx, Chunk{ID: "d", FilePath: "parser.go", Name: "Parse", Type: ChunkFunction,
+		Content: "func Parse() { // tree-sitter grammar, high priority lever }"}, []float32{0, 0, 0, 1}); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
 	searcher := NewSearcher(storage, &tableEmbedder{fallback: []float32{1, 0, 0, 0}})
 
-	results, err := searcher.HybridSearch(context.Background(), `lever"`, HybridSearchOptions{
+	for _, query := range []string{"tree-sitter, high", `lever"`, "high, lever -"} {
+		results, err := searcher.HybridSearch(ctx, query, HybridSearchOptions{
+			SearchOptions: SearchOptions{TopK: 10, Threshold: 0.5},
+		})
+		if err != nil {
+			t.Fatalf("HybridSearch(%q) error = %v", query, err)
+		}
+		if !containsID(results, "d") {
+			t.Errorf("HybridSearch(%q) = %v, want the lexical-only hit d", query, ids(results))
+		}
+	}
+}
+
+func containsID(results []SearchResult, id string) bool {
+	for _, r := range results {
+		if r.Chunk.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// failingLexicalStorage is real sqlite storage whose FTS5 leg always errors.
+type failingLexicalStorage struct{ *SQLiteStorage }
+
+func (failingLexicalStorage) LexicalSearch(context.Context, string, LexicalSearchOptions) ([]SearchResult, error) {
+	return nil, errors.New("fts5: syntax error near \",\"")
+}
+
+// TestHybridSearch_LexicalFailureIsAnError defends Epic 29 F1: a failed lexical leg
+// used to log a WARN and return the dense results as if they were hybrid. The caller
+// must see the failure instead of a dense ranking reported as hybrid.
+func TestHybridSearch_LexicalFailureIsAnError(t *testing.T) {
+	searcher := NewSearcher(failingLexicalStorage{prefilterFixture(t)}, &tableEmbedder{fallback: []float32{1, 0, 0, 0}})
+
+	results, err := searcher.HybridSearch(context.Background(), "spinner", HybridSearchOptions{
 		SearchOptions: SearchOptions{TopK: 10, Threshold: 0.5},
 	})
-	if err != nil {
-		t.Fatalf("HybridSearch() should swallow the lexical error, got %v", err)
+	if err == nil {
+		t.Fatalf("HybridSearch() = %v, nil; want the lexical error", ids(results))
 	}
-	if len(results) != 1 || results[0].Chunk.ID != "a" {
-		t.Errorf("results = %v, want only the dense hit a", ids(results))
+	if !strings.Contains(err.Error(), "lexical") || !strings.Contains(err.Error(), "fts5: syntax error") {
+		t.Errorf("HybridSearch() error = %q, want it to name the lexical leg and keep the cause", err)
+	}
+	if results != nil {
+		t.Errorf("HybridSearch() results = %v, want none alongside the error", ids(results))
+	}
+}
+
+// TestFTS5TermsQuery pins the hybrid query builder: each whitespace-separated term is
+// one quoted FTS5 string, so punctuation and operator words are literal text.
+func TestFTS5TermsQuery(t *testing.T) {
+	cases := map[string]string{
+		"tree-sitter, high": `"tree-sitter," "high"`,
+		`say "hi"`:          `"say" """hi"""`,
+		"  a\tAND  NOT b* ": `"a" "AND" "NOT" "b*"`,
+		"":                  "",
+		"   ":               "",
+	}
+	for in, want := range cases {
+		if got := FTS5TermsQuery(in); got != want {
+			t.Errorf("FTS5TermsQuery(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
