@@ -76,6 +76,9 @@ var commitHash = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // outside the indexed directory still counts. Changes at or under any of ignore are not
 // counted: pass the index's own directory, which otherwise shows up as an untracked
 // change after every index.
+// Before git, the recorded chunking version is compared with this binary's, as
+// CheckChunkingVersion does: an index of another version, or a legacy one that holds
+// chunks, is StalenessStale with StalenessReasonChunkerChanged and no counts.
 // Anything that cannot be measured reports StalenessUnknown, never fresh.
 func CheckStaleness(ctx context.Context, storage Storage, dir string, ignore ...string) Staleness {
 	return checkStaleness(ctx, storage, dir, CurrentChunkingVersion, ignore)
@@ -86,6 +89,15 @@ func checkStaleness(ctx context.Context, storage Storage, dir string, current in
 	switch {
 	case errors.Is(err, ErrLastIndexUnsupported):
 		return unknownStaleness(StalenessReasonUnsupported, nil)
+	case err != nil:
+		return unknownStaleness(StalenessReasonReadFailed, err)
+	}
+	// Checked before git: an index of another chunking version is stale however
+	// little git says has changed.
+	var mismatch *ChunkingVersionError
+	switch err := compareChunkingVersion(ctx, storage, last, current); {
+	case errors.As(err, &mismatch):
+		return chunkerChanged(last, mismatch)
 	case err != nil:
 		return unknownStaleness(StalenessReasonReadFailed, err)
 	case last == nil:
@@ -154,6 +166,23 @@ func measureStaleness(ctx context.Context, recorded, dir string, ignore []string
 		state = StalenessFresh
 	}
 	return Staleness{State: state, CommitsBehind: &commits, FilesChanged: &files}
+}
+
+// chunkerChanged reports an index built by another chunking version. It is not
+// measured against git: no commit count would make its chunks current.
+func chunkerChanged(last *LastIndex, mismatch *ChunkingVersionError) Staleness {
+	s := Staleness{
+		State:                  StalenessStale,
+		Reason:                 StalenessReasonChunkerChanged,
+		IndexedChunkingVersion: mismatch.Recorded,
+		CurrentChunkingVersion: mismatch.Current,
+		LegacyChunking:         mismatch.Legacy,
+	}
+	if last != nil {
+		s.IndexedCommit = last.Commit
+		s.IndexedAt = last.IndexedAt
+	}
+	return s
 }
 
 func unknownStaleness(reason string, err error) Staleness {

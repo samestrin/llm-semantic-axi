@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 // the version check every search over it read "fresh". The search family still
 // returns the old results, but reports stale with reason chunker_changed and names
 // `llm-semantic index --force`; index-status shows the rebuild requirement.
+
+// leadingHelp matches a TOON help[] whose first entry, quoted or not, is the rebuild.
+var leadingHelp = regexp.MustCompile("(?m)^help\\[\\d+\\]: \"?Run `llm-semantic index --force`")
 
 // mismatchedChunkingVersion is a chunking version this binary does not use.
 const mismatchedChunkingVersion = semantic.CurrentChunkingVersion + 1
@@ -70,6 +74,10 @@ func TestSearchCommandsReportAChunkerMismatch(t *testing.T) {
 						if !strings.Contains(stdout, w) {
 							t.Errorf("--axi lacks %q:\n%s", w, stdout)
 						}
+					}
+					// The rebuild leads help[], where an agent looks for its next step.
+					if !leadingHelp.MatchString(stdout) {
+						t.Errorf("--axi help[] does not lead with the rebuild:\n%s", stdout)
 					}
 					if strings.Contains(stdout, "state: fresh") {
 						t.Errorf("--axi reports a mismatched index fresh:\n%s", stdout)
