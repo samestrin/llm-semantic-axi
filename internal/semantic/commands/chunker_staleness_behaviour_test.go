@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -70,7 +71,11 @@ func TestSearchCommandsReportAChunkerMismatch(t *testing.T) {
 
 				switch {
 				case m.axi:
-					for _, w := range []string{"state: stale", "reason: chunker_changed", "llm-semantic index --force"} {
+					for _, w := range []string{
+						"state: stale", "reason: chunker_changed", "llm-semantic index --force",
+						fmt.Sprintf("indexed_chunking_version: %d", mismatchedChunkingVersion),
+						fmt.Sprintf("current_chunking_version: %d", semantic.CurrentChunkingVersion),
+					} {
 						if !strings.Contains(stdout, w) {
 							t.Errorf("--axi lacks %q:\n%s", w, stdout)
 						}
@@ -248,4 +253,39 @@ func TestIndexStatusFailsWhenTheChunkingVersionCannotBeRead(t *testing.T) {
 			t.Error("runIndexStatus over an unreadable record succeeded, want an error")
 		}
 	})
+}
+
+// TestChunkerChangedFormatsALegacyIndex defends the message every pre-T4 index gets
+// once the chunking version moves past 1: TOON says legacy_chunking: true and the
+// line says no version was recorded. Today's commands cannot reach it, since the
+// current version is still the legacy one, so the formatters are tested directly.
+func TestChunkerChangedFormatsALegacyIndex(t *testing.T) {
+	s := semantic.Staleness{
+		State:                  semantic.StalenessStale,
+		Reason:                 semantic.StalenessReasonChunkerChanged,
+		IndexedChunkingVersion: semantic.LegacyChunkingVersion,
+		CurrentChunkingVersion: 2,
+		LegacyChunking:         true,
+	}
+
+	axi := axiStaleness(s)
+	if axi["legacy_chunking"] != true || axi["indexed_chunking_version"] != 1 || axi["current_chunking_version"] != 2 {
+		t.Errorf("axiStaleness = %v, want legacy_chunking true and versions 1 and 2", axi)
+	}
+
+	line := stalenessLine(s)
+	for _, w := range []string{"chunking version 1 (legacy: no version recorded)", "chunks with version 2", "llm-semantic index --force"} {
+		if !strings.Contains(line, w) {
+			t.Errorf("line lacks %q: %s", w, line)
+		}
+	}
+
+	// A versioned mismatch is not called legacy.
+	s.LegacyChunking = false
+	if _, ok := axiStaleness(s)["legacy_chunking"]; ok {
+		t.Error("a versioned mismatch carries legacy_chunking")
+	}
+	if strings.Contains(stalenessLine(s), "legacy") {
+		t.Errorf("a versioned mismatch line says legacy: %s", stalenessLine(s))
+	}
 }
