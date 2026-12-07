@@ -53,8 +53,10 @@ func (c *PHPChunker) walkNode(node *gotreesitter.Node, content []byte, path stri
 			c.extractTrait(child, content, path, chunks)
 		case "method_declaration":
 			c.extractFunction(child, content, path, chunks, enclosingClass)
-		case "program":
-			// PHP wraps in program node, recurse
+		case "program", "ERROR":
+			// PHP wraps in program node, recurse. A declaration the parser
+			// recovered can sit inside an ERROR child (gotreesitter v0.58.0),
+			// and is kept as it was when the ERROR was the root.
 			c.walkNode(child, content, path, chunks, enclosingClass)
 		}
 	})

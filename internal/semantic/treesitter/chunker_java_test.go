@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -237,40 +238,76 @@ func TestJavaChunker_AnnotationTypeElementsAreChunked(t *testing.T) {
 	}
 }
 
+// namelessJava holds source the Java grammar parses to a declaration with no
+// name. The two pinned parser versions disagree on which: v0.13.4 makes
+// "class { }" a class_declaration with a missing name and turns a nameless
+// method into ERROR nodes, while v0.58.0 turns the nameless class into ERROR
+// nodes and makes "void () {}" a method_declaration with no name. Keeping
+// both means the guards are reached on either version (Epic 49 ledger row 6).
+var namelessJava = []string{
+	"class { }\n",
+	"class A { void () {} }\n",
+}
+
+// javaDeclarations is every node type the walk hands to extractType or
+// extractMethod.
+var javaDeclarations = map[string]bool{
+	"class_declaration": true, "enum_declaration": true, "record_declaration": true,
+	"interface_declaration": true, "annotation_type_declaration": true,
+	"method_declaration": true, "constructor_declaration": true, "compact_constructor_declaration": true,
+	"annotation_type_element_declaration": true,
+}
+
+// namelessDeclarations returns each declaration node below n whose name
+// field is empty.
+func namelessDeclarations(n *gotreesitter.Node, lang *gotreesitter.Language, src []byte) []*gotreesitter.Node {
+	var out []*gotreesitter.Node
+	for i := 0; i < n.NamedChildCount(); i++ {
+		child := n.NamedChild(i)
+		if javaDeclarations[child.Type(lang)] && GetNodeText(GetChildByFieldName(child, "name", lang), src) == "" {
+			out = append(out, child)
+		}
+		out = append(out, namelessDeclarations(child, lang, src)...)
+	}
+	return out
+}
+
 func TestJavaChunker_NamelessDeclarationIsDropped(t *testing.T) {
 	// The name guards in extractType and extractMethod: a declaration whose name
 	// is missing must not become a chunk named "", which would be stored and
-	// returned as a hit nobody can identify. "class { }" parses to a real
-	// class_declaration whose name identifier is missing, the one way the
-	// grammar yields a nameless declaration.
-	src := []byte("class { }\n")
+	// returned as a hit nobody can identify. Each fixture goes through the
+	// whole walk, and every nameless declaration node the grammar produces is
+	// also handed to both extract functions directly, since each reads the same
+	// name field: v0.58.0 makes no nameless type declaration at all, so its
+	// only route to extractType's guard is this direct call.
 	c := NewJavaChunker()
+	var nameless []*gotreesitter.Node
+	for _, s := range namelessJava {
+		src := []byte(s)
+		chunks, _ := c.Chunk("a.java", src)
+		for _, ch := range chunks {
+			if ch.Name == "" {
+				t.Errorf("Chunk(%q) emitted a nameless chunk: %+v", s, ch)
+			}
+		}
 
-	// Through the whole walk: the nameless class produces no chunk.
-	chunks, _ := c.Chunk("a.java", src)
-	if len(chunks) != 0 {
-		t.Errorf("Chunk emitted chunks for a nameless class: %+v", chunks)
+		tree, err := ParseSource(src, c.lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tree.Release()
+		for _, decl := range namelessDeclarations(tree.RootNode(), c.lang, src) {
+			nameless = append(nameless, decl)
+			var out []semantic.Chunk
+			c.extractType(decl, src, "a.java", &out, semantic.ChunkStruct)
+			c.extractMethod(decl, src, "a.java", &out)
+			if len(out) != 0 {
+				t.Errorf("%s in %q: extractType/extractMethod emitted chunks for a nameless declaration: %+v", decl.Type(c.lang), s, out)
+			}
+		}
 	}
-
-	tree, err := ParseSource(src, c.lang)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tree.Release()
-	decl := tree.RootNode().NamedChild(0)
-	if decl == nil || decl.Type(c.lang) != "class_declaration" {
-		t.Fatalf("fixture no longer parses to a class_declaration: %v", decl)
-	}
-	if name := GetChildByFieldName(decl, "name", c.lang); GetNodeText(name, src) != "" {
-		t.Fatalf("fixture class_declaration has a name: %q", GetNodeText(name, src))
-	}
-
-	// extractMethod reads the same name field; no parse yields a nameless
-	// method_declaration (they become ERROR nodes), so it gets the same node.
-	var out []semantic.Chunk
-	c.extractMethod(decl, src, "a.java", &out)
-	if len(out) != 0 {
-		t.Errorf("extractMethod emitted chunks for a nameless declaration: %+v", out)
+	if len(nameless) == 0 {
+		t.Fatal("no fixture parses to a nameless declaration, so the name guards are untested: add source this grammar makes nameless")
 	}
 }
 
@@ -517,22 +554,29 @@ func TestJavaRefs_EditDroppingLastCallClearsItsEdges(t *testing.T) {
 // Defends "a wrong edge is worse than none" for code that does not parse: a
 // call or import the grammar still found inside a fallback text window must
 // not become an edge, from the window or any other chunk, while the clean
-// method keeps its own.
+// method keeps its own. The nameless class keeps line 8 in a window on both
+// pinned parsers, and both still parse `bad(1)` there as a method_invocation
+// (v0.13.4 inside the nameless class_declaration, v0.58.0 inside an ERROR
+// block). The old fixture, `class Bad { void f() { bad(1) +; } }`, stopped
+// doing so on v0.58.0, which recovers `f` as a named method (Epic 49 ledger
+// row 7); it is kept in the test below.
 func TestJavaRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
-	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass Bad { void f() { bad(1) +; } }\n")
+	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass { void f() { bad(1); } }\n")
 	f := WithFallback(NewJavaChunker())
 	chunks, err := f.Chunk("B.java", src)
 	if err != nil {
 		t.Fatalf("Chunk: %v", err)
 	}
-	windows := 0
-	for _, c := range chunks {
-		if c.Type == semantic.ChunkFile {
-			windows++
+	for _, line := range []int{7, 8} {
+		owner := innermostChunk(chunks, line)
+		for _, c := range chunks {
+			if c.ID == owner && c.Type != semantic.ChunkFile {
+				t.Fatalf("precondition: line %d is in %s chunk %q, not a text window; the fixture no longer falls back there: %+v", line, c.Type, c.Name, chunks)
+			}
 		}
-	}
-	if windows == 0 {
-		t.Fatalf("precondition: no text window in %+v; the fixture no longer falls back", chunks)
+		if owner == "" {
+			t.Fatalf("precondition: line %d is in no chunk: %+v", line, chunks)
+		}
 	}
 	refs, err := f.ExtractRefs("B.java", src, chunks)
 	if err != nil {
@@ -540,5 +584,49 @@ func TestJavaRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
 	}
 	if len(refs) != 1 || refs[0].RefName != "good" {
 		t.Errorf("refs = %+v, want only ok's call to good", refs)
+	}
+}
+
+// Defends the edge rule for a broken file (Epic 49 ledger row 7, decided in
+// T3): a call belongs to the named method chunk around it even when the file
+// did not parse, as `f calls bad` already does on v0.13.4 for
+// "class A { void f() { bad(1); } }\nclass B { void g( {"; only a text window
+// owns nothing. v0.13.4 leaves `class Bad` below in a window, so `bad` gets no
+// edge; v0.58.0 recovers `f` around the broken `+;` operand, and `bad(1)` is a
+// call `f` really makes, so `f calls bad`. Either way the import in the window
+// writes no edge.
+func TestJavaRefs_CallInARecoveredMethodBelongsToIt(t *testing.T) {
+	src := []byte("class Ok {\n    void ok() {\n        good();\n    }\n}\n\nimport a.B;\nclass Bad { void f() { bad(1) +; } }\n")
+	f := WithFallback(NewJavaChunker())
+	chunks, reason, err := f.ChunkWithFallback("B.java", src)
+	if err != nil || reason != semantic.FallbackParseFailed {
+		t.Fatalf("ChunkWithFallback: reason=%q err=%v, want parse_failed", reason, err)
+	}
+	var f8 *semantic.Chunk
+	for i, c := range chunks {
+		if c.Type == semantic.ChunkMethod && c.Name == "f" && c.StartLine <= 8 && c.EndLine >= 8 {
+			f8 = &chunks[i]
+		}
+	}
+	refs, err := f.ExtractRefs("B.java", src, chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	var got []string
+	for _, r := range refs {
+		owner := ""
+		for _, c := range chunks {
+			if c.ID == r.ChunkID {
+				owner = c.Name
+			}
+		}
+		got = append(got, owner+" "+string(r.RefType)+" "+r.RefName)
+	}
+	want := []string{"ok calls good"}
+	if f8 != nil {
+		want = append(want, "f calls bad")
+	}
+	if strings.Join(got, "; ") != strings.Join(want, "; ") {
+		t.Errorf("refs = %q, want %q (f recovered as a chunk: %t)", got, want, f8 != nil)
 	}
 }

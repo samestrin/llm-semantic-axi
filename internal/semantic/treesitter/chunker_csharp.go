@@ -35,7 +35,12 @@ func (c *CSharpChunker) Chunk(path string, content []byte) ([]semantic.Chunk, er
 		return nil, err
 	}
 	defer tree.Release()
+	return c.chunkTree(tree, content, path)
+}
 
+// chunkTree chunks an already parsed tree. It is apart from Chunk so a test
+// can hand it a tree no current parser produces.
+func (c *CSharpChunker) chunkTree(tree *gotreesitter.Tree, content []byte, path string) ([]semantic.Chunk, error) {
 	var chunks []semantic.Chunk
 	root := tree.RootNode()
 	leaked := c.walkNode(root, root, content, path, &chunks)
@@ -43,18 +48,21 @@ func (c *CSharpChunker) Chunk(path string, content []byte) ([]semantic.Chunk, er
 		return chunks, err
 	}
 	if leaked != "" {
-		// gotreesitter can recover an unclosed declaration into a tree with no
-		// ERROR node that has dropped earlier declarations, leaving one of the
-		// grammar's hidden (underscore) rules in their place. That tree is not
-		// a clean parse, whatever HasError says.
-		return chunks, fmt.Errorf("%w (hidden node %s in tree)", ErrParseTree, leaked)
+		// gotreesitter can recover broken source into a tree with no ERROR
+		// node that is still wrong: v0.13.4 drops earlier declarations and
+		// leaves one of the grammar's hidden (underscore) rules in their
+		// place, and both versions can build declarations that carry no field
+		// names, so the name guard drops them all. That tree is not a clean
+		// parse, whatever HasError says.
+		return chunks, fmt.Errorf("%w (%s in tree)", ErrParseTree, leaked)
 	}
 	return chunks, nil
 }
 
 // walkNode emits a chunk for each namespace, type and method declaration it
-// reaches. It returns the type of any hidden grammar node it met, which marks
-// a tree the parser silently got wrong.
+// reaches. It describes the first hidden grammar node or nameless
+// declaration it met, either of which marks a tree the parser silently got
+// wrong.
 func (c *CSharpChunker) walkNode(node, root *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk) string {
 	var leaked string
 	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
@@ -69,10 +77,10 @@ func (c *CSharpChunker) walkNode(node, root *gotreesitter.Node, content []byte, 
 		case "interface_declaration":
 			inner = c.extract(child, content, path, chunks, semantic.ChunkInterface)
 		case "method_declaration", "constructor_declaration", "destructor_declaration":
-			c.extract(child, content, path, chunks, semantic.ChunkMethod)
+			inner = c.extract(child, content, path, chunks, semantic.ChunkMethod)
 		default:
 			if strings.HasPrefix(nodeType, "_") {
-				inner = nodeType
+				inner = "hidden node " + nodeType
 			}
 		}
 		if leaked == "" {
@@ -84,11 +92,12 @@ func (c *CSharpChunker) walkNode(node, root *gotreesitter.Node, content []byte, 
 
 // extract emits a named declaration and walks its body, if it has one. Below
 // a method only its local functions are chunked, so a call inside one belongs
-// to it.
+// to it. It returns what walkNode does, and says so for a nameless node.
 func (c *CSharpChunker) extract(node *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk, chunkType semantic.ChunkType) string {
 	name := GetNodeText(GetChildByFieldName(node, "name", c.lang), content)
 	if name == "" {
-		return ""
+		// Every declaration this is called for has a name in valid C#.
+		return "nameless " + node.Type(c.lang)
 	}
 	*chunks = append(*chunks, NodeToChunk(node, content, path, "cs", chunkType, name, c.signature(node, content)))
 
