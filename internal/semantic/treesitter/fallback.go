@@ -56,6 +56,7 @@ func (f *Fallback) Chunk(path string, content []byte) ([]semantic.Chunk, error) 
 // if they do.
 func (f *Fallback) ChunkWithFallback(path string, content []byte) ([]semantic.Chunk, semantic.FallbackReason, error) {
 	chunks, err := f.chunkInner(path, content)
+	chunks = dropCopies(chunks)
 	if err == nil {
 		return chunks, semantic.FallbackNone, nil
 	}
@@ -68,6 +69,23 @@ func (f *Fallback) ChunkWithFallback(path string, content []byte) ([]semantic.Ch
 	chunks = append(chunks, f.windowUncovered(path, content, chunks)...)
 	sort.SliceStable(chunks, func(i, j int) bool { return chunks[i].StartLine < chunks[j].StartLine })
 	return chunks, reason, nil
+}
+
+// dropCopies removes each chunk that repeats an earlier one exactly. A
+// recovered tree can hold the same declaration twice (gotreesitter v0.58.0
+// nests a copy of a C# namespace inside itself), and two chunks with one ID
+// fail the whole index run on the chunks table's primary key. Chunks that
+// share an ID but differ are kept: dropping one would lose its text.
+func dropCopies(chunks []semantic.Chunk) []semantic.Chunk {
+	out := chunks[:0:0]
+	seen := map[semantic.Chunk]bool{}
+	for _, c := range chunks {
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // windowUncovered chunks each run of lines that no chunk covers into text
