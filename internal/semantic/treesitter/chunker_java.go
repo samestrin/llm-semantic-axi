@@ -56,6 +56,11 @@ func (c *JavaChunker) walkNode(node *gotreesitter.Node, content []byte, path str
 		case "enum_body_declarations":
 			// Methods of an enum sit one level below enum_body.
 			c.walkNode(child, content, path, chunks)
+		case "ERROR":
+			// A declaration the parser recovered can sit inside an ERROR child
+			// (gotreesitter v0.58.0), and is kept as it was when the ERROR
+			// was the root.
+			c.walkNode(child, content, path, chunks)
 		}
 	})
 }
