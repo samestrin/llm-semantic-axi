@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -163,10 +164,12 @@ func TestReportUpdateResultOmitsTheFallbackLineWhenNoneFellBack(t *testing.T) {
 }
 
 // TestRunIndexKeepsNamedChunksForAPartlyParsedFile pins the board's choice on
-// EST-3580 (hybrid) in the database: the function the grammar did parse keeps
-// its named row, the code it swallowed is stored as a text window, and the
-// file is still counted. Whole-file fallback dropped the named row; keeping
-// only the named rows dropped `after`.
+// EST-3580 (hybrid) in the database: the functions the grammar did parse keep
+// their named rows, the code no chunk holds is stored as text windows, and the
+// file is still counted. Whole-file fallback dropped the named rows; keeping
+// only the named rows dropped `import os` and the broken line. Epic 49 ledger
+// row 1 (better), same source: gotreesitter v0.13.4's error swallowed the
+// valid `def after` into a window; v0.58.0 parses it, so it is a named row.
 func TestRunIndexKeepsNamedChunksForAPartlyParsedFile(t *testing.T) {
 	dir := newWorkspace(t)
 	useEmbedder(t, newFakeEmbedder(t))
@@ -186,11 +189,14 @@ func TestRunIndexKeepsNamedChunksForAPartlyParsedFile(t *testing.T) {
 			named = append(named, c.Name)
 		}
 	}
-	if len(named) != 1 || named[0] != "ok" {
-		t.Errorf("named rows = %v, want [ok]", named)
+	sort.Strings(named)
+	if len(named) != 2 || named[0] != "after" || named[1] != "ok" {
+		t.Errorf("named rows = %v, want [after ok]", named)
 	}
-	if !strings.Contains(strings.Join(windowText, "\n"), "def after(y):") {
-		t.Errorf("no text window row holds `def after`; windows = %q", windowText)
+	for _, want := range []string{"import os", "while True print("} {
+		if !strings.Contains(strings.Join(windowText, "\n"), want) {
+			t.Errorf("no text window row holds %q; windows = %q", want, windowText)
+		}
 	}
 }
 
