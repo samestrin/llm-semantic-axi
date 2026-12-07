@@ -316,19 +316,36 @@ func ktUncovered(src string, chunks []semantic.Chunk) []int {
 
 func TestKotlinChunker_AnnotatedDeclarationTheWalkCannotReadFallsBack(t *testing.T) {
 	// Epic 49 F3. On v0.58.0 each source below parses with no ERROR node as an
-	// annotation (or a label) prefixing an expression that is really a
+	// annotation (or a label) before an expression that is really a
 	// declaration: a modifier and `class` read as identifiers, or a bare
 	// `object` keyword behind a label. The walk has no chunk to make of it, so
 	// the class and its method vanished while the parse reported clean and
 	// nothing windowed the lines. Chunk must report ErrParseTree, so the
 	// fallback keeps what it can and windows every other line. v0.13.4 gives
-	// these an ERROR tree, which the same assertions hold for.
+	// these an ERROR tree, which the same assertions hold for, except the
+	// label: v0.13.4 keeps it apart from the object, which then chunks.
+	c := NewKotlinChunker()
 	for _, src := range []string{
 		"l@ object O { fun a() {} }\n",
 		"@Foo\n@Bar\nprivate class C { fun a() {} }\n",
 		"@Foo\n@Bar\nsealed class S { fun a() {} }\n",
+		"@Foo\nprivate class C { fun a() {} }\n",
+		// The same, inside the body of a bare object or class: the outer
+		// chunk is kept, and the error still reaches Chunk.
+		"object O {\n    @A\n    private class P { fun b() {} }\n}\n",
+		"@Foo\n@Bar\nclass C {\n    @A\n    private class P { fun b() {} }\n}\n",
 	} {
-		if _, err := NewKotlinChunker().Chunk("a.kt", []byte(src)); !errors.Is(err, ErrParseTree) {
+		tree, err := ParseSource([]byte(src), c.lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, sexpr := tree.RootNode().NamedChild(0).Type(c.lang), tree.RootNode().SExpr(c.lang)
+		tree.Release()
+		if first == "label" {
+			t.Logf("skipping %q: the label is apart from the object on this grammar, as on v0.13.4: %s", src, sexpr)
+			continue
+		}
+		if _, err := c.Chunk("a.kt", []byte(src)); !errors.Is(err, ErrParseTree) {
 			t.Errorf("Chunk(%q) err = %v, want ErrParseTree", src, err)
 		}
 		chunks, reason, err := WithFallback(NewKotlinChunker()).ChunkWithFallback("a.kt", []byte(src))
@@ -400,11 +417,21 @@ func TestKotlinChunker_AnnotatedExpressionsAreNotParseErrors(t *testing.T) {
 	// Epic 49 F3. The guard for a declaration the walk cannot read must not
 	// fire on ordinary annotated expressions, or a valid script is reported as
 	// a parse failure and indexed as text windows. None of these hold a
-	// keyword read as an identifier; an anonymous object owns its body, and a
-	// backquoted `class` is a real identifier.
+	// keyword read as an identifier or a lone `object`: an anonymous object
+	// has a body or a supertype, and a backquoted `class` is a real identifier.
 	src := "fun f() {}\n\n@Foo\n@Bar\nx to y\n@Foo\n@Bar\nfoo()\n@Foo\nfoo()\n" +
 		"@A\n@B\nrun { fun local() {} }\n@A @B object { }\n@A\n@B\n`class` C { }\n" +
-		"@A\n@B\nthis.f()\n@A\n@B\nlistOf(1).forEach { println(it) }\n"
+		"@A\n@B\nthis.f()\n@A\n@B\nlistOf(1).forEach { println(it) }\n" +
+		"@A\n@B\nobject : R { override fun run() {} }\n@A\nl@ run { return@l }\n"
+	tree, err := ParseSource([]byte(src), NewKotlinChunker().lang)
+	if err != nil {
+		t.Fatal(err)
+	}
+	erroneous, sexpr := tree.RootNode().HasError(), tree.RootNode().SExpr(NewKotlinChunker().lang)
+	tree.Release()
+	if erroneous {
+		t.Skipf("the script is an ERROR tree on this grammar, as on v0.13.4: %s", sexpr)
+	}
 	chunks, reason, err := WithFallback(NewKotlinChunker()).ChunkWithFallback("s.kts", []byte(src))
 	if err != nil {
 		t.Fatalf("ChunkWithFallback failed: %v", err)

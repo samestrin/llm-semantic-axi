@@ -1,6 +1,8 @@
 package treesitter
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
@@ -15,7 +17,9 @@ import (
 // scope, both handled in walk: a bare `object Name { ... }` comes back as an
 // infix expression, and an annotation can come back detached from the
 // declaration below it (before such an object, and on older grammars before
-// any declaration when the annotation has arguments).
+// any declaration when the annotation has arguments). After detached
+// annotations, a class can come back as the same infix expression as such an
+// object; a declaration the walk cannot recover is reported as ErrParseTree.
 type KotlinChunker struct {
 	lang *gotreesitter.Language
 }
@@ -41,17 +45,34 @@ func (c *KotlinChunker) Chunk(path string, content []byte) ([]semantic.Chunk, er
 	defer tree.Release()
 
 	var chunks []semantic.Chunk
-	c.walk(tree.RootNode(), content, path, &chunks, "")
-	return chunks, TreeError(tree)
+	misread := c.walk(tree.RootNode(), content, path, &chunks, "")
+	if err := TreeError(tree); err != nil {
+		return chunks, err
+	}
+	if misread != "" {
+		// gotreesitter v0.58.0 parses some annotated declarations with no
+		// ERROR node, reading a keyword as an identifier; the walk cannot
+		// chunk them, so the tree is not a clean parse (see misreadKeyword).
+		return chunks, fmt.Errorf("%w (%s)", ErrParseTree, misread)
+	}
+	return chunks, nil
 }
 
 // walk visits the declarations of a scope: the file or a type body. owner is
 // the enclosing type's name, empty at file scope; it makes a function a method
-// and names a secondary constructor.
-func (c *KotlinChunker) walk(node *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk, owner string) {
+// and names a secondary constructor. It describes the first annotated or
+// labelled expression it met that holds a declaration it could not chunk, or
+// returns "" if there was none.
+func (c *KotlinChunker) walk(node *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk, owner string) string {
 	// lead is the first of a run of detached annotations, and last the most
 	// recent node of that run. A declaration that follows the run starts at lead.
 	var lead, last *gotreesitter.Node
+	var misread string
+	note := func(m string) {
+		if misread == "" {
+			misread = m
+		}
+	}
 	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 		switch {
 		case nodeType == "annotation":
@@ -65,11 +86,17 @@ func (c *KotlinChunker) walk(node *gotreesitter.Node, content []byte, path strin
 			// The arguments of the annotation just before it: `@Name("x")`.
 			last = child
 			return
+		case (nodeType == "line_comment" || nodeType == "multiline_comment") && lead != nil:
+			// A comment between detached annotations does not end their run.
+			last = child
+			return
 		}
 		outer := child
 		if lead != nil {
 			outer = lead
 		}
+		// prefixed is whether an annotation or a label stands before child.
+		prefixed := lead != nil || c.isPrefixed(child)
 		lead, last = nil, nil
 
 		// A second detached annotation is the operator of a prefix expression
@@ -85,29 +112,91 @@ func (c *KotlinChunker) walk(node *gotreesitter.Node, content []byte, path strin
 
 		switch nodeType {
 		case "class_declaration", "object_declaration", "companion_object":
-			c.extractType(child, outer, content, path, chunks)
+			note(c.extractType(child, outer, content, path, chunks))
+			return
 		case "function_declaration":
 			c.extractFunction(child, outer, content, path, chunks, owner != "")
+			return
 		case "secondary_constructor":
 			if owner != "" {
 				*chunks = append(*chunks, c.chunk(child, outer, content, path, semantic.ChunkMethod, owner))
 			}
+			return
 		case "infix_expression":
-			c.extractBareObject(child, outer, content, path, chunks)
+			if ok, m := c.extractBareObject(child, outer, content, path, chunks); ok {
+				note(m)
+				return
+			}
+		}
+		// An annotation or a label belongs to a declaration or an expression.
+		// After one, a misread keyword in what the walk could not chunk is a
+		// declaration the grammar could not parse.
+		if prefixed {
+			if kw := c.misreadKeyword(child, content); kw != "" {
+				note("keyword " + strconv.Quote(kw) + " read as an expression at line " +
+					strconv.Itoa(int(child.StartPoint().Row)+1))
+			}
 		}
 	})
+	return misread
+}
+
+// isPrefixed reports whether node is a prefix expression whose operator is an
+// annotation or a label.
+func (c *KotlinChunker) isPrefixed(node *gotreesitter.Node) bool {
+	if node.Type(c.lang) != "prefix_expression" || node.NamedChildCount() < 2 {
+		return false
+	}
+	op := node.NamedChild(0).Type(c.lang)
+	return op == "annotation" || op == "label"
+}
+
+// kotlinHardKeywords are the words Kotlin never accepts as an identifier
+// unless backquoted.
+var kotlinHardKeywords = map[string]bool{
+	"as": true, "break": true, "class": true, "continue": true, "do": true,
+	"else": true, "false": true, "for": true, "fun": true, "if": true,
+	"in": true, "interface": true, "is": true, "null": true, "object": true,
+	"package": true, "return": true, "super": true, "this": true,
+	"throw": true, "true": true, "try": true, "typealias": true,
+	"typeof": true, "val": true, "var": true, "when": true, "while": true,
+}
+
+// misreadKeyword returns the first keyword in node that the grammar read as
+// something it cannot be, or "" if there is none: a hard keyword as an
+// identifier, or `object` as an object expression with neither a supertype
+// nor a body. Neither occurs in a correct parse, so either marks a tree that
+// is wrong though it holds no ERROR node.
+func (c *KotlinChunker) misreadKeyword(node *gotreesitter.Node, content []byte) string {
+	switch node.Type(c.lang) {
+	case "simple_identifier":
+		if text := GetNodeText(node, content); kotlinHardKeywords[text] {
+			return text
+		}
+		return ""
+	case "object_literal":
+		if node.NamedChildCount() == 0 {
+			return "object"
+		}
+	}
+	for i := 0; i < int(node.NamedChildCount()); i++ {
+		if kw := c.misreadKeyword(node.NamedChild(i), content); kw != "" {
+			return kw
+		}
+	}
+	return ""
 }
 
 // extractType chunks a class, interface, enum class, object or companion
 // object, then the members of its body.
-func (c *KotlinChunker) extractType(node, outer *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk) {
+func (c *KotlinChunker) extractType(node, outer *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk) string {
 	name := GetNodeText(firstChildOfType(node, c.lang, "type_identifier"), content)
 	if name == "" && node.Type(c.lang) == "companion_object" {
 		// An unnamed companion is called Companion, which is how callers refer to it.
 		name = "Companion"
 	}
 	if name == "" {
-		return
+		return ""
 	}
 
 	chunkType := semantic.ChunkStruct
@@ -121,9 +210,10 @@ func (c *KotlinChunker) extractType(node, outer *gotreesitter.Node, content []by
 
 	for _, body := range []string{"class_body", "enum_class_body"} {
 		if b := firstChildOfType(node, c.lang, body); b != nil {
-			c.walk(b, content, path, chunks, name)
+			return c.walk(b, content, path, chunks, name)
 		}
 	}
+	return ""
 }
 
 func (c *KotlinChunker) extractFunction(node, outer *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk, inType bool) {
@@ -141,10 +231,13 @@ func (c *KotlinChunker) extractFunction(node, outer *gotreesitter.Node, content 
 // extractBareObject chunks the infix expression the grammar produces for a
 // file-scope `object Name { ... }` with no modifiers or supertypes: ignoring
 // comments, the children are exactly the bare `object` keyword, the name, and
-// the body as a lambda. Any other infix expression is ordinary code and is
-// left alone; in particular `object {} to {}` is an anonymous object, whose
-// object_literal owns its class body.
-func (c *KotlinChunker) extractBareObject(node, outer *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk) {
+// the body as a lambda. After detached annotations, `class` and `interface`
+// come back in the same shape, read as identifiers in place of `object`. Any
+// other infix expression is ordinary code and is left alone; in particular
+// `object {} to {}` is an anonymous object, whose object_literal owns its
+// class body. It reports whether it made a chunk, and what the walk of the
+// body reports.
+func (c *KotlinChunker) extractBareObject(node, outer *gotreesitter.Node, content []byte, path string, chunks *[]semantic.Chunk) (bool, string) {
 	var parts []*gotreesitter.Node
 	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 		if nodeType != "line_comment" && nodeType != "multiline_comment" {
@@ -152,18 +245,27 @@ func (c *KotlinChunker) extractBareObject(node, outer *gotreesitter.Node, conten
 		}
 	})
 	if len(parts) != 3 {
-		return
+		return false, ""
 	}
 	kw, id, body := parts[0], parts[1], parts[2]
-	if kw.Type(c.lang) != "object_literal" || kw.NamedChildCount() != 0 ||
-		body.Type(c.lang) != "lambda_literal" {
-		return
+	if body.Type(c.lang) != "lambda_literal" {
+		return false, ""
+	}
+	chunkType := semantic.ChunkStruct
+	switch {
+	case kw.Type(c.lang) == "object_literal" && kw.NamedChildCount() == 0:
+	case kw.Type(c.lang) == "simple_identifier" && GetNodeText(kw, content) == "class":
+	case kw.Type(c.lang) == "simple_identifier" && GetNodeText(kw, content) == "interface":
+		chunkType = semantic.ChunkInterface
+	default:
+		return false, ""
 	}
 	name := GetNodeText(id, content)
-	*chunks = append(*chunks, c.chunk(node, outer, content, path, semantic.ChunkStruct, name))
+	*chunks = append(*chunks, c.chunk(node, outer, content, path, chunkType, name))
 	if stmts := firstChildOfType(body, c.lang, "statements"); stmts != nil {
-		c.walk(stmts, content, path, chunks, name)
+		return true, c.walk(stmts, content, path, chunks, name)
 	}
+	return true, ""
 }
 
 // chunk builds the chunk for node, starting at outer when detached
