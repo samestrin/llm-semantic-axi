@@ -32,6 +32,11 @@ const (
 	StalenessReasonGitFailed     = "git_failed"     // git could not be run, or a git command failed
 )
 
+// StalenessReasonChunkerChanged is the reason a stale index was built by another
+// chunking version: its chunks are not the ones this binary would produce, whatever
+// git says, and only `llm-semantic index --force` replaces them.
+const StalenessReasonChunkerChanged = "chunker_changed"
+
 // Staleness reports how far the index is behind the working tree.
 //
 // FilesChanged counts the whole repository containing the indexed directory, not only
@@ -41,12 +46,17 @@ const (
 // staleness has no counts, so it can never be read as "0 behind".
 type Staleness struct {
 	State         string    `json:"state"`
-	Reason        string    `json:"reason,omitempty"` // set when State is unknown
+	Reason        string    `json:"reason,omitempty"` // set when State is unknown, or stale with StalenessReasonChunkerChanged
 	Detail        string    `json:"detail,omitempty"` // underlying error, if any
 	CommitsBehind *int      `json:"commits_behind,omitempty"`
 	FilesChanged  *int      `json:"files_changed,omitempty"` // uncommitted changes, untracked files included; repository-wide, not narrowed to the indexed directory
 	IndexedCommit string    `json:"indexed_commit,omitempty"`
 	IndexedAt     time.Time `json:"indexed_at"`
+	// The chunking versions, set only with StalenessReasonChunkerChanged.
+	// LegacyChunking means the index records no version, so it is LegacyChunkingVersion.
+	IndexedChunkingVersion int  `json:"indexed_chunking_version,omitempty"`
+	CurrentChunkingVersion int  `json:"current_chunking_version,omitempty"`
+	LegacyChunking         bool `json:"legacy_chunking,omitempty"`
 }
 
 // Fresh reports whether the index is known to match the working tree.
@@ -68,6 +78,10 @@ var commitHash = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // change after every index.
 // Anything that cannot be measured reports StalenessUnknown, never fresh.
 func CheckStaleness(ctx context.Context, storage Storage, dir string, ignore ...string) Staleness {
+	return checkStaleness(ctx, storage, dir, CurrentChunkingVersion, ignore)
+}
+
+func checkStaleness(ctx context.Context, storage Storage, dir string, current int, ignore []string) Staleness {
 	last, err := storage.GetLastIndex(ctx)
 	switch {
 	case errors.Is(err, ErrLastIndexUnsupported):
