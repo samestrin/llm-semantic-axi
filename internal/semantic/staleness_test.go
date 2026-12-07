@@ -115,7 +115,7 @@ func TestCheckStaleness_CountsCommitsAndFiles(t *testing.T) {
 
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: indexed, IndexedAt: at}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: indexed, IndexedAt: at}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -160,7 +160,7 @@ func TestCheckStaleness_UncommittedEditIsStale(t *testing.T) {
 
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "one.go"), goSource("OneEdited"), 0644); err != nil {
@@ -191,7 +191,7 @@ func TestCheckStaleness_FilesChangedIsRepositoryWide(t *testing.T) {
 
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	// Dirty a file outside the indexed directory.
@@ -245,7 +245,7 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 		dir := nonGitDir(t)
 		storage := newFileStorage(t)
 		// Recorded outside git: the time is known, the commit is not.
-		if err := storage.SetLastIndex(ctx, LastIndex{IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, dir), StalenessReasonNotGit)
@@ -254,7 +254,7 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 	t.Run("non-git directory with a commit recorded", func(t *testing.T) {
 		dir := nonGitDir(t)
 		storage := newFileStorage(t)
-		if err := storage.SetLastIndex(ctx, LastIndex{Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, dir), StalenessReasonNotGit)
@@ -265,7 +265,7 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 		gitRun(t, repo, "init")
 		commitGoFile(t, repo, "one.go", "One")
 		storage := newFileStorage(t)
-		if err := storage.SetLastIndex(ctx, LastIndex{IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, repo), StalenessReasonNoCommit)
@@ -275,7 +275,7 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 		repo := t.TempDir()
 		gitRun(t, repo, "init")
 		storage := newFileStorage(t)
-		if err := storage.SetLastIndex(ctx, LastIndex{Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, repo), StalenessReasonNoHead)
@@ -286,7 +286,7 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 		gitRun(t, repo, "init")
 		commitGoFile(t, repo, "one.go", "One")
 		storage := newFileStorage(t)
-		if err := storage.SetLastIndex(ctx, LastIndex{Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, repo), StalenessReasonCommitUnknown)
@@ -303,7 +303,7 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 		gitRun(t, repo, "commit", "--amend", "-m", "rewritten")
 
 		storage := newFileStorage(t)
-		if err := storage.SetLastIndex(ctx, LastIndex{Commit: old, IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: old, IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, repo), StalenessReasonCommitUnknown)
@@ -325,7 +325,7 @@ func TestCheckStaleness_IgnoresTheIndexItself(t *testing.T) {
 	}
 	t.Cleanup(func() { storage.Close() })
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -364,7 +364,7 @@ func TestCheckStaleness_RenameCountsOnce(t *testing.T) {
 	commitGoFile(t, repo, "one.go", "One")
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	gitRun(t, repo, "mv", "one.go", "renamed.go")
@@ -383,7 +383,7 @@ func TestCheckStaleness_GitUnavailable(t *testing.T) {
 	commitGoFile(t, repo, "one.go", "One")
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
@@ -404,7 +404,7 @@ func TestCheckStaleness_RejectsNonHashRecord(t *testing.T) {
 	storage := newFileStorage(t)
 	ctx := context.Background()
 	for _, rec := range []string{"HEAD", "--output=" + filepath.Join(repo, "x"), gitHead(t, repo)[:12]} {
-		if err := storage.SetLastIndex(ctx, LastIndex{Commit: rec, IndexedAt: time.Now()}); err != nil {
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: rec, IndexedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		assertUnknown(t, CheckStaleness(ctx, storage, repo), StalenessReasonCommitUnknown)
@@ -420,7 +420,7 @@ func TestCheckStaleness_GitRefusalIsNotNotGit(t *testing.T) {
 	commitGoFile(t, repo, "one.go", "One")
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	// Corrupt the config so git refuses the repository, without it ceasing to be one.
@@ -444,7 +444,7 @@ func TestCheckStaleness_CancelledContext(t *testing.T) {
 	gitRun(t, repo, "init")
 	commitGoFile(t, repo, "one.go", "One")
 	// The record reads regardless of ctx, so the cancellation reaches the git commands.
-	storage := fixedLastIndexStorage{Storage: newFileStorage(t), li: LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}}
+	storage := fixedLastIndexStorage{Storage: newFileStorage(t), li: LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -474,7 +474,7 @@ func TestCheckStaleness_StatusFailureIsUnknown(t *testing.T) {
 	commitGoFile(t, repo, "one.go", "One")
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, ".git", "index"), []byte("DIRC"), 0644); err != nil {
@@ -498,7 +498,7 @@ func TestCheckStaleness_UntrackedShownDespiteConfig(t *testing.T) {
 	gitRun(t, repo, "config", "status.showUntrackedFiles", "no")
 	storage := newFileStorage(t)
 	ctx := context.Background()
-	if err := storage.SetLastIndex(ctx, LastIndex{Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
+	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	sub := filepath.Join(repo, "pkg")
@@ -533,7 +533,7 @@ func TestCheckStaleness_MeasuresFromTheRecordedRoot(t *testing.T) {
 	commitGoFile(t, here, "other.go", "Other")
 
 	storage := newFileStorage(t)
-	record := LastIndex{Commit: gitHead(t, indexed), IndexedAt: time.Now(), Root: indexed}
+	record := LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, indexed), IndexedAt: time.Now(), Root: indexed}
 	if err := storage.SetLastIndex(ctx, record); err != nil {
 		t.Fatal(err)
 	}

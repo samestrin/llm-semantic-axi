@@ -276,12 +276,18 @@ func TestIndexManager_LastIndexWriteFailureIsReported(t *testing.T) {
 	if _, err := mgr.Index(ctx, repo, IndexOptions{}); !errors.Is(err, boom) {
 		t.Errorf("Index() error = %v, want the SetLastIndex failure", err)
 	}
+	// The failed write left chunks with no record, which reads as a legacy index
+	// the chunking version check refuses; record the current version so Update
+	// reaches its own SetLastIndex.
+	if err := storage.Storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := mgr.Update(ctx, repo, UpdateOptions{Domain: "code"}); !errors.Is(err, boom) {
 		t.Errorf("Update() error = %v, want the SetLastIndex failure", err)
 	}
 
 	// UpdateGit only writes when the recorded commit matches, so plant one that does.
-	if err := storage.Storage.SetLastIndex(ctx, LastIndex{Commit: gitHeadOf(t, repo, "HEAD~1")}); err != nil {
+	if err := storage.Storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHeadOf(t, repo, "HEAD~1")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mgr.UpdateGit(ctx, repo, "HEAD~1", UpdateOptions{Domain: "code"}); !errors.Is(err, boom) {
@@ -371,7 +377,7 @@ func TestIndexManager_FileFailureLeavesLastIndex(t *testing.T) {
 	embedder := &failingEmbedder{trackingEmbedder: trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, marker: "Broken"}
 	mgr := NewIndexManager(storage, embedder, goFactory())
 
-	planted := LastIndex{Commit: "planted", IndexedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	planted := LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: "planted", IndexedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	assertUnchanged := func(step string) {
 		t.Helper()
 		got := mustLastIndex(t, storage)
@@ -453,7 +459,7 @@ func TestIndexManager_UnreadableFileLeavesLastIndex(t *testing.T) {
 
 	storage := newFileStorage(t)
 	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
-	planted := LastIndex{Commit: gitHeadOf(t, repo, "HEAD~1"), IndexedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	planted := LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHeadOf(t, repo, "HEAD~1"), IndexedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 
 	for _, step := range []struct {
 		name string

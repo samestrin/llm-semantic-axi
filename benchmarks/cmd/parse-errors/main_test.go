@@ -528,52 +528,29 @@ func TestTreeErroredMirrorsTreeError(t *testing.T) {
 
 // TestHasParseErrorWithFlagsStoppedEarlyParse proves the real parse path can
 // reach the stoppedEarly half of the ErrParseTree condition, and that the
-// stop is the *only* thing reporting it: the parse below stops after one
-// token on input that has no error nodes, so the stoppedEarly half of
+// stop is the *only* thing reporting it: the parse below stops part-way
+// through input that has no error nodes, so the stoppedEarly half of
 // treeErrored is the only reason hasParseErrorWith reports a failure. Delete
 // that half and this test must go red.
 //
-// The stop is deterministic, not a wall clock: the parser's cancellation flag
-// (gotreesitter v0.13.4 parser.go:1520) is flipped mid-parse after the first
-// token is consumed, so the parse stops at the top of its next iteration on
-// every host, every run. A flag that is non-zero from the start would also
-// stop the parse, but a parse stopped before consuming anything builds an
-// error-marked tree, which would let this test pass with the stoppedEarly
-// half deleted - the hollow guard this test exists to prevent. Flipping after
-// one token leaves a clean, unfinished parse instead, which only the
+// The stop is deterministic, not a wall clock: the parser's iteration limit
+// (gotreesitter v0.58.0 ParseWorkLimits.IterationLimit) stops the parse after
+// a fixed number of parser iterations, on every host, every run. v0.58.0 marks
+// a cancelled or timed-out tree as an ERROR at any point, so the cancellation
+// flag the test used on v0.13.4 can no longer produce a clean, unfinished
+// tree. An iteration limit of 8 on this source stops with the first
+// assignment built and no error node (7 to 9 all do), which only the
 // stoppedEarly half can report.
 func TestHasParseErrorWithFlagsStoppedEarlyParse(t *testing.T) {
 	src := []byte("x = 1\ny = 2\n")
 
-	var cancelled uint32
-	tokensSeen := 0
 	parser := gotreesitter.NewParser(grammars.PythonLanguage())
-	parser.SetCancellationFlag(&cancelled)
-	parser.SetLogger(func(kind gotreesitter.ParserLogType, _ string) {
-		if kind != gotreesitter.ParserLogLex {
-			return
-		}
-		tokensSeen++
-		if tokensSeen == 1 {
-			// Cancel after the first token so the parse stops with real,
-			// error-free work on the stack instead of stopping before it
-			// starts (which would mark the tree as errored anyway).
-			cancelled = 1
-		}
-	})
-
-	// Each parse resets the flag and the token count, so both the probe and
-	// the assertion parse flip the flag after their own first token.
-	reset := func() {
-		tokensSeen = 0
-		cancelled = 0
-	}
+	parser.SetParseWorkLimits(gotreesitter.ParseWorkLimits{IterationLimit: 8})
 
 	// Prove the parse really stops early, and that the stop is the only error
 	// signal: a stopped tree that also carries error nodes would make the
 	// assertion below pass even without the stoppedEarly half, so that shape
 	// fails loudly here instead.
-	reset()
 	probe, err := parser.Parse(src)
 	if err != nil {
 		t.Fatalf("probe parse: %v", err)
@@ -582,13 +559,12 @@ func TestHasParseErrorWithFlagsStoppedEarlyParse(t *testing.T) {
 	hasError := probe.RootNode().HasError()
 	probe.Release()
 	if !stopped {
-		t.Fatalf("probe parse did not stop early; the cancellation flag is not effective")
+		t.Fatalf("probe parse did not stop early; the iteration limit is not effective")
 	}
 	if hasError {
 		t.Fatalf("probe parse stopped early but also carries error nodes; the stopped-early flag would not be the only error signal")
 	}
 
-	reset()
 	failed, err := hasParseErrorWith(parser, src)
 	if err != nil {
 		t.Fatalf("hasParseErrorWith: %v", err)

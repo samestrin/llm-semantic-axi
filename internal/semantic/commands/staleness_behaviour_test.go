@@ -395,7 +395,7 @@ func TestRefStalenessWithoutAStorageIsUnknown(t *testing.T) {
 type lastIndexOnly struct{ semantic.Storage }
 
 func (lastIndexOnly) GetLastIndex(context.Context) (*semantic.LastIndex, error) {
-	return &semantic.LastIndex{Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}, nil
+	return &semantic.LastIndex{ChunkingVersion: semantic.CurrentChunkingVersion, Commit: strings.Repeat("a", 40), IndexedAt: time.Now()}, nil
 }
 
 // TestIndexStalenessHasItsOwnTimeout defends against a hung git (a lock, a slow

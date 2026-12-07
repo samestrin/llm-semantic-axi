@@ -53,7 +53,7 @@ func TestUpdate_FailedDeleteOfARemovedFileIsReported(t *testing.T) {
 	if _, err := NewIndexManager(inner, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory()).Index(ctx, dir, IndexOptions{}); err != nil {
 		t.Fatalf("Index: %v", err)
 	}
-	sentinel := LastIndex{Commit: "sentinel"}
+	sentinel := LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: "sentinel"}
 	if err := inner.SetLastIndex(ctx, sentinel); err != nil {
 		t.Fatal(err)
 	}

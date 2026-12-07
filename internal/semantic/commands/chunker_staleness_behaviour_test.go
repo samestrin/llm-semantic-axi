@@ -134,8 +134,9 @@ func assertChunkerChangedLine(t *testing.T, out, where string) {
 			t.Errorf("%s line lacks %q: %s", where, w, line)
 		}
 	}
-	if !strings.Contains(line, " 2") || !strings.Contains(line, " 1") {
-		t.Errorf("%s line does not name both versions: %s", where, line)
+	if !strings.Contains(line, fmt.Sprintf("chunking version %d", mismatchedChunkingVersion)) ||
+		!strings.Contains(line, fmt.Sprintf("version %d,", semantic.CurrentChunkingVersion)) {
+		t.Errorf("%s line does not name both versions (%d recorded, %d current): %s", where, mismatchedChunkingVersion, semantic.CurrentChunkingVersion, line)
 	}
 	if strings.Contains(line, "commit behind") || strings.Contains(line, "commits behind") {
 		t.Errorf("%s line reports a commit count the mismatch did not measure: %s", where, line)
