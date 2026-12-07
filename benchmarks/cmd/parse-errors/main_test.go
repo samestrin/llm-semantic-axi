@@ -329,7 +329,7 @@ func TestRunNoRootsNamesEveryFlag(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	run(nil, &stdout, &stderr)
 	for _, spec := range languages {
-		if !strings.Contains(stderr.String(), "-"+spec.name+"") {
+		if !strings.Contains(stderr.String(), "-"+spec.name) {
 			t.Errorf("no-roots message does not name -%s: %q", spec.name, stderr.String())
 		}
 	}
