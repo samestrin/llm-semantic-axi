@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -173,10 +174,12 @@ func TestKotlinChunker_BareObjectWithACommentInItsHeader(t *testing.T) {
 }
 
 func TestKotlinChunker_DetachedAnnotationStaysWithItsDeclaration(t *testing.T) {
-	// At file scope the grammar splits `@Deprecated("x")` off the declaration
-	// below it (an annotation node then a parenthesized expression). The chunk
-	// must still start at the annotation, or its line belongs to no chunk and
-	// the stored content loses what the class is marked as.
+	// At file scope gotreesitter v0.13.4 splits `@Deprecated("x")` off the
+	// declaration below it (an annotation node then a parenthesized
+	// expression). The chunk must still start at the annotation, or its line
+	// belongs to no chunk and the stored content loses what the class is marked
+	// as. v0.58.0 keeps these annotations in the modifiers, so on it this source
+	// no longer reaches the detached-annotation code; the two tests below do.
 	src := []byte("@Suppress(\"a\")\n@Deprecated(\"b\")\nclass A {\n}\n\n@JvmName(\"c\")\nfun f() {}\n")
 	chunks, err := NewKotlinChunker().Chunk("a.kt", src)
 	if err != nil {
@@ -195,6 +198,78 @@ func TestKotlinChunker_DetachedAnnotationStaysWithItsDeclaration(t *testing.T) {
 	}
 	if byName["f"].Signature != "fun f() {}" {
 		t.Errorf("f signature = %q", byName["f"].Signature)
+	}
+}
+
+func TestKotlinChunker_DetachedAnnotationBeforeABareObject(t *testing.T) {
+	// A bare one-line object is parsed as an infix expression, and the
+	// annotation above it comes back as a sibling of that expression, not part
+	// of it: on v0.58.0 as a whole annotation, on v0.13.4 as an annotation then
+	// a parenthesized expression. Either way the object's chunk must start at
+	// the annotation, or line 1 belongs to no chunk.
+	c := NewKotlinChunker()
+	src := []byte("@Foo(\"x\")\nobject O { fun a() {} }\n")
+	tree, err := ParseSource(src, c.lang)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := tree.RootNode().NamedChild(0)
+	if got := first.Type(c.lang); got != "annotation" {
+		t.Fatalf("precondition: the annotation must be detached from the object, first child is %s: %s", got, tree.RootNode().SExpr(c.lang))
+	}
+	tree.Release()
+
+	chunks, err := c.Chunk("a.kt", src)
+	if err != nil {
+		t.Fatalf("Chunk failed: %v", err)
+	}
+	assertKotlinChunks(t, chunks, []ktChunk{
+		{"O", semantic.ChunkStruct, 1, 2},
+		{"a", semantic.ChunkMethod, 2, 2},
+	})
+	if o := chunksByName(chunks)["O"]; !strings.HasPrefix(o.Content, "@Foo(\"x\")\nobject O") {
+		t.Errorf("O content lost its annotation: %q", o.Content)
+	}
+}
+
+func TestKotlinChunker_AnnotationArgumentsDetachedFromTheAnnotation(t *testing.T) {
+	// v0.13.4 parsed a file-scope `@Suppress("a")` as an annotation then a
+	// parenthesized expression holding its arguments, and the walk keeps both
+	// with the class below. v0.58.0 no longer produces that shape from any
+	// source we know of, so the tree is built by hand to keep the guard tested
+	// on it: without the guard the arguments end the annotation run and the
+	// class starts at line 2.
+	c := NewKotlinChunker()
+	src := "@Suppress(\"a\")\nclass A {\n}\n"
+	sym := func(name string) gotreesitter.Symbol {
+		s, ok := c.lang.SymbolByName(name)
+		if !ok {
+			t.Fatalf("grammar has no %s symbol", name)
+		}
+		return s
+	}
+	point := func(at uint32) gotreesitter.Point {
+		row := uint32(strings.Count(src[:at], "\n"))
+		return gotreesitter.Point{Row: row, Column: at - uint32(strings.LastIndex(src[:at], "\n")+1)}
+	}
+	token := func(name string, named bool, from, to uint32) *gotreesitter.Node {
+		return gotreesitter.NewLeafNode(sym(name), named, from, to, point(from), point(to))
+	}
+	parent := func(name string, kids ...*gotreesitter.Node) *gotreesitter.Node {
+		return gotreesitter.NewParentNode(sym(name), true, kids, make([]gotreesitter.FieldID, len(kids)), 0)
+	}
+	annotation := parent("annotation", token("@", false, 0, 1), parent("user_type", token("type_identifier", true, 1, 9)))
+	args := parent("parenthesized_expression", token("(", false, 9, 10), token("string_literal", true, 10, 13), token(")", false, 13, 14))
+	class := parent("class_declaration", token("class", false, 15, 20), token("type_identifier", true, 21, 22),
+		parent("class_body", token("{", false, 23, 24), token("}", false, 25, 26)))
+	tree := gotreesitter.NewTree(parent("source_file", annotation, args, class), []byte(src), c.lang)
+	defer tree.Release()
+
+	var chunks []semantic.Chunk
+	c.walk(tree.RootNode(), []byte(src), "a.kt", &chunks, "")
+	assertKotlinChunks(t, chunks, []ktChunk{{"A", semantic.ChunkStruct, 1, 3}})
+	if len(chunks) == 1 && chunks[0].Content != src[:26] {
+		t.Errorf("A content = %q, want it to start at the annotation", chunks[0].Content)
 	}
 }
 
