@@ -256,9 +256,14 @@ func TestKotlinChunker_SeveralDetachedAnnotationsBeforeABareObject(t *testing.T)
 			t.Fatal(err)
 		}
 		root := tree.RootNode()
+		sexpr := root.SExpr(c.lang)
+		if root.Type(c.lang) == "ERROR" {
+			tree.Release()
+			t.Skipf("%q is an ERROR tree on this grammar, as on v0.13.4: %s", tc.src, sexpr)
+		}
 		if root.NamedChildCount() != 2 || root.NamedChild(1).Type(c.lang) != "prefix_expression" {
 			tree.Release()
-			t.Skipf("precondition: %q must parse as an annotation then a prefix expression: %s", tc.src, root.SExpr(c.lang))
+			t.Fatalf("precondition: %q must parse as an annotation then a prefix expression: %s", tc.src, sexpr)
 		}
 		tree.Release()
 
