@@ -35,7 +35,12 @@ func (c *CSharpChunker) Chunk(path string, content []byte) ([]semantic.Chunk, er
 		return nil, err
 	}
 	defer tree.Release()
+	return c.chunkTree(tree, content, path)
+}
 
+// chunkTree chunks an already parsed tree. It is apart from Chunk so a test
+// can hand it a tree no current parser produces.
+func (c *CSharpChunker) chunkTree(tree *gotreesitter.Tree, content []byte, path string) ([]semantic.Chunk, error) {
 	var chunks []semantic.Chunk
 	root := tree.RootNode()
 	leaked := c.walkNode(root, root, content, path, &chunks)
