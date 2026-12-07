@@ -8,7 +8,7 @@ require (
 	github.com/goccy/go-yaml v1.19.1
 	github.com/gofrs/flock v0.13.0
 	github.com/modelcontextprotocol/go-sdk v1.2.0
-	github.com/odvcencio/gotreesitter v0.13.4
+	github.com/odvcencio/gotreesitter v0.58.0
 	github.com/pkoukk/tiktoken-go v0.1.8
 	github.com/qdrant/go-client v1.16.2
 	github.com/samestrin/go-axi v0.3.0

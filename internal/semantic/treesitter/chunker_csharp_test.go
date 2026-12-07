@@ -134,27 +134,42 @@ func TestCSharpChunker_TreeThatDroppedDeclarationsIsAParseError(t *testing.T) {
 	// gotreesitter v0.13.4 parses this unclosed class into a tree with no
 	// ERROR node that has lost `A` and `N` entirely, and leaks an internal
 	// `_class_declaration_initializer` node in their place. TreeError trusts
-	// HasError, so without this guard the file indexes as a clean parse with
-	// two declarations silently missing.
+	// HasError, so without the hidden-node guard the file indexes as a clean
+	// parse with two declarations silently missing. v0.58.0 keeps `A` and `N`
+	// and puts the unclosed class in an ERROR node; the guard itself is
+	// exercised by the hand-built tree in the test below.
 	src := "class A { }\nnamespace N { }\nclass E { void F(int x) { }\n"
 	_, err := NewCSharpChunker().Chunk("D.cs", []byte(src))
 	if !errors.Is(err, ErrParseTree) {
 		t.Errorf("err = %v, want ErrParseTree", err)
 	}
 
-	// Through the wrapper, the lines the tree lost must still be indexed.
+	// Through the wrapper, every line must still be indexed. Epic 49 ledger
+	// row 5 (the chunks are better): v0.13.4 lost `A` and `N`, so lines 1-2
+	// were only a text window; v0.58.0 returns both as named chunks (a
+	// namespace is a file-type chunk by design) and windows the unclosed `E`.
 	chunks, reason, err := WithFallback(NewCSharpChunker()).ChunkWithFallback("D.cs", []byte(src))
 	if err != nil || reason == semantic.FallbackNone {
 		t.Fatalf("ChunkWithFallback: reason=%q err=%v", reason, err)
 	}
-	covered := false
-	for _, c := range chunks {
-		if c.StartLine <= 1 && c.EndLine >= 2 && strings.Contains(c.Content, "namespace N") {
-			covered = true
-		}
+	want := []struct {
+		typ   semantic.ChunkType
+		name  string
+		start int
+		text  string
+	}{
+		{semantic.ChunkStruct, "A", 1, "class A { }"},
+		{semantic.ChunkFile, "N", 2, "namespace N { }"},
+		{semantic.ChunkFile, "D", 3, "class E { void F(int x) { }"},
 	}
-	if !covered {
-		t.Errorf("lines 1-2 (A and N) are in no chunk: %+v", chunks)
+	if len(chunks) != len(want) {
+		t.Fatalf("chunks = %+v, want `A`, `N` and a window for line 3", chunks)
+	}
+	for i, w := range want {
+		c := chunks[i]
+		if c.Type != w.typ || c.Name != w.name || c.StartLine != w.start || !strings.Contains(c.Content, w.text) {
+			t.Errorf("chunk %d = %+v, want %s %q from line %d holding %q", i, c, w.typ, w.name, w.start, w.text)
+		}
 	}
 }
 

@@ -646,7 +646,7 @@ func TestIndexManager_UpdateGitUnresolvableRefLeavesLastIndex(t *testing.T) {
 
 	storage := newFileStorage(t)
 	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
-	planted := LastIndex{Commit: "", IndexedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	planted := LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: "", IndexedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	if err := storage.SetLastIndex(ctx, planted); err != nil {
 		t.Fatal(err)
 	}

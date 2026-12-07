@@ -9,7 +9,12 @@ import (
 )
 
 // brokenPython does not parse: the def has no colon and the call is unclosed.
+// The class after it is valid.
 const brokenPython = "def broken(x\n    return x +\n\nclass Fine:\n    pass\n"
+
+// unparseablePython is brokenPython with the class broken too, so no
+// declaration in it parses and the whole file must become text windows.
+const unparseablePython = "def broken(x\n    return x +\n\nclass Fine(:\n    pass\n"
 
 const cleanPython = "def ok(x):\n    return x\n"
 
@@ -47,8 +52,10 @@ func assertTextWindows(t *testing.T, chunks []semantic.Chunk, path string) {
 	}
 }
 
-// partlyBrokenPython parses up to `ok`; the error swallows `after`, so the
-// walk returns `ok` alone and lines 6-9 would drop without the gap windows.
+// partlyBrokenPython has one broken line (6) between three valid statements.
+// gotreesitter v0.13.4's error swallowed `after` too, so the walk returned `ok`
+// alone; v0.58.0 confines the error to line 6 and returns `ok` and `after`.
+// Lines 1 and 6 would drop without the gap windows.
 const partlyBrokenPython = "import os\n\ndef ok(x):\n    return x\n\nwhile True print(\n\ndef after(y):\n    return y\n"
 
 // Defends AC2 at its source: a tree with an error node used to yield whatever
@@ -192,7 +199,9 @@ func TestFallback_BlankGapsBetweenNamedChunksGetNoWindow(t *testing.T) {
 // its named chunks, and only the lines no chunk covers become text windows.
 // Replacing the whole file threw away 610 named chunks from 36 valid CPython
 // stdlib files that gotreesitter flags; keeping only the named chunks would
-// drop `after` here without a word.
+// drop `import os` and the broken line 6 here without a word. Epic 49 ledger
+// row 1 (better): v0.13.4 put the valid `def after` in a window because its
+// error swallowed it; v0.58.0 names it, so it is expected as a named chunk.
 func TestFallback_PartlyParsedFileKeepsNamedChunksAndWindowsTheRest(t *testing.T) {
 	chunks, reason, err := WithFallback(NewPythonChunker()).ChunkWithFallback("p.py", []byte(partlyBrokenPython))
 	if err != nil {
@@ -210,28 +219,33 @@ func TestFallback_PartlyParsedFileKeepsNamedChunksAndWindowsTheRest(t *testing.T
 			named = append(named, c)
 		}
 	}
-	if len(named) != 1 || named[0].Name != "ok" || named[0].StartLine != 3 || named[0].EndLine != 4 {
-		t.Fatalf("named chunks = %+v, want `ok` at lines 3-4", named)
+	if len(named) != 2 ||
+		named[0].Name != "ok" || named[0].Type != semantic.ChunkFunction || named[0].StartLine != 3 || named[0].EndLine != 4 ||
+		named[1].Name != "after" || named[1].Type != semantic.ChunkFunction || named[1].StartLine != 8 || named[1].EndLine != 9 ||
+		!strings.HasPrefix(named[1].Content, "def after(y):") {
+		t.Fatalf("named chunks = %+v, want function `ok` at lines 3-4 and function `after` at lines 8-9", named)
 	}
 
 	var text strings.Builder
 	for _, w := range windows {
-		if w.StartLine <= 4 && w.EndLine >= 3 {
-			t.Errorf("window %d-%d overlaps the named chunk at 3-4", w.StartLine, w.EndLine)
+		for _, n := range named {
+			if w.StartLine <= n.EndLine && w.EndLine >= n.StartLine {
+				t.Errorf("window %d-%d overlaps the named chunk %s at %d-%d", w.StartLine, w.EndLine, n.Name, n.StartLine, n.EndLine)
+			}
 		}
 		if strings.TrimSpace(w.Content) == "" {
 			t.Errorf("window %d-%d holds only whitespace", w.StartLine, w.EndLine)
 		}
 		text.WriteString(w.Content)
 	}
-	for _, want := range []string{"import os", "while True print(", "def after(y):"} {
+	for _, want := range []string{"import os", "while True print("} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("no text window holds %q; that line dropped", want)
 		}
 	}
 	for _, w := range windows {
-		if strings.Contains(w.Content, "def after(y):") && (w.StartLine > 8 || w.EndLine < 8) {
-			t.Errorf("window holding `def after` spans %d-%d, which does not include its line 8", w.StartLine, w.EndLine)
+		if strings.Contains(w.Content, "while True print(") && (w.StartLine > 6 || w.EndLine < 6) {
+			t.Errorf("window holding the broken line spans %d-%d, which does not include its line 6", w.StartLine, w.EndLine)
 		}
 	}
 	for i := 1; i < len(chunks); i++ {
@@ -246,14 +260,50 @@ func TestFallback_PartlyParsedFileKeepsNamedChunksAndWindowsTheRest(t *testing.T
 func TestFallback_UnparseableFileBecomesTextWindows(t *testing.T) {
 	w := WithFallback(NewPythonChunker())
 
-	chunks, reason, err := w.ChunkWithFallback("pkg/broken.py", []byte(brokenPython))
+	chunks, reason, err := w.ChunkWithFallback("pkg/unparseable.py", []byte(unparseablePython))
 	if err != nil {
 		t.Fatalf("ChunkWithFallback: %v", err)
 	}
 	if reason == semantic.FallbackNone {
 		t.Error("an unparseable file was not reported as a fallback")
 	}
-	assertTextWindows(t, chunks, "pkg/broken.py")
+	assertTextWindows(t, chunks, "pkg/unparseable.py")
+
+	// Epic 49 ledger row 2 (better): in brokenPython only lines 1-2 are broken.
+	// gotreesitter v0.13.4 recovered nothing, so the valid `class Fine` was a
+	// text window too; v0.58.0 names it and windows only the broken lines.
+	chunks, reason, err = w.ChunkWithFallback("pkg/broken.py", []byte(brokenPython))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	if reason == semantic.FallbackNone {
+		t.Error("a file that does not parse was not reported as a fallback")
+	}
+	assertBrokenPythonKeepsFine(t, chunks, "pkg/broken.py")
+}
+
+// assertBrokenPythonKeepsFine checks brokenPython's chunks: the broken lines
+// 1-2 in one text window starting at line 1, and the valid class as the named
+// struct `Fine` at lines 4-5.
+func assertBrokenPythonKeepsFine(t *testing.T, chunks []semantic.Chunk, path string) {
+	t.Helper()
+	if len(chunks) != 2 {
+		t.Fatalf("chunks = %+v, want a window for lines 1-2 and the class `Fine`", chunks)
+	}
+	for _, c := range chunks {
+		if c.FilePath != path {
+			t.Errorf("chunk path = %q, want %q", c.FilePath, path)
+		}
+	}
+	window, fine := chunks[0], chunks[1]
+	if window.Type != semantic.ChunkFile || window.StartLine != 1 || window.EndLine < 2 || window.EndLine > 3 ||
+		!strings.Contains(window.Content, "def broken(x") || !strings.Contains(window.Content, "return x +") {
+		t.Errorf("first chunk = %+v, want a text window from line 1 holding the broken lines 1-2", window)
+	}
+	if fine.Type != semantic.ChunkStruct || fine.Name != "Fine" || fine.StartLine != 4 || fine.EndLine != 5 ||
+		fine.Content != "class Fine:\n    pass" {
+		t.Errorf("second chunk = %+v, want the struct `Fine` at lines 4-5", fine)
+	}
 }
 
 // Defends the clean path: a file that parses keeps its functions and classes
@@ -278,11 +328,20 @@ func TestFallback_CleanFileKeepsTreeSitterChunks(t *testing.T) {
 func TestFallback_ChunkAlsoFallsBack(t *testing.T) {
 	w := WithFallback(NewPythonChunker())
 
-	chunks, err := w.Chunk("broken.py", []byte(brokenPython))
+	chunks, err := w.Chunk("unparseable.py", []byte(unparseablePython))
 	if err != nil {
 		t.Fatalf("Chunk: %v", err)
 	}
-	assertTextWindows(t, chunks, "broken.py")
+	assertTextWindows(t, chunks, "unparseable.py")
+
+	// Epic 49 ledger row 3 (better): the same parser change as row 2 through
+	// Chunk. A file that only partly parses still returns chunks and no error,
+	// and on v0.58.0 those include the valid class `Fine`.
+	chunks, err = w.Chunk("broken.py", []byte(brokenPython))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	assertBrokenPythonKeepsFine(t, chunks, "broken.py")
 }
 
 // Defends "a file never drops silently" against the two other ways a chunker

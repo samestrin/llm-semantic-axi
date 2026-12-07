@@ -117,8 +117,66 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	if !strings.Contains(string(mod), want) {
 		t.Errorf("go.mod does not require %q; GotreesitterVersion = %q is out of date", strings.TrimSpace(want), GotreesitterVersion)
 	}
-	if CurrentChunkingVersion != 1 {
-		t.Errorf("CurrentChunkingVersion = %d, want 1 until the gotreesitter upgrade raises it", CurrentChunkingVersion)
+	// v0.58.0 changes chunk ranges, types and IDs for unchanged source (Epic 49 T2
+	// ledger), so the upgrade to it raises the chunking version from 1 to 2.
+	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 2 {
+		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 2", GotreesitterVersion, CurrentChunkingVersion)
+	}
+}
+
+// TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex defends the upgrade's runtime
+// notice: an index this binary did not chunk (one recorded at version 1 with
+// gotreesitter v0.13.4, or a legacy one recording no version) is never updated in
+// place by the binary as built. Every incremental run fails before writing and names
+// llm-semantic index --force, which rebuilds it at the current version.
+func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
+	for name, newBackend := range chunkingBackends() {
+		for _, legacy := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/legacy=%v", name, legacy), func(t *testing.T) {
+				repo := t.TempDir()
+				gitRun(t, repo, "init")
+				commitGoFile(t, repo, "one.go", "One")
+				b := newBackend(t)
+				ctx := context.Background()
+
+				if _, err := managerAt(b.storage, 1).Index(ctx, repo, IndexOptions{}); err != nil {
+					t.Fatalf("Index() at version 1 error = %v", err)
+				}
+				if legacy {
+					b.forget(t)
+				} else {
+					mustSetLast(t, b.storage, LastIndex{IndexedAt: time.Now(), ChunkingVersion: 1, ParserVersion: "v0.13.4"})
+				}
+				commitGoFile(t, repo, "two.go", "Two")
+				before := indexState(t, b.storage)
+
+				shipped := NewIndexManager(b.storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
+				for _, run := range []func() error{
+					func() error { _, err := shipped.Index(ctx, repo, IndexOptions{}); return err },
+					func() error { _, err := shipped.Update(ctx, repo, UpdateOptions{Domain: "code"}); return err },
+				} {
+					err := run()
+					if !errors.Is(err, ErrChunkingVersionMismatch) {
+						t.Fatalf("shipped binary on a version 1 index: error = %v, want ErrChunkingVersionMismatch", err)
+					}
+					for _, want := range []string{"chunking version 1", "version 2 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
+						if !strings.Contains(err.Error(), want) {
+							t.Errorf("error %q does not name %q", err, want)
+						}
+					}
+				}
+				if after := indexState(t, b.storage); after != before {
+					t.Errorf("rejected runs wrote:\nbefore:\n%s\nafter:\n%s", before, after)
+				}
+
+				if _, err := shipped.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
+					t.Fatalf("Index(--force) error = %v", err)
+				}
+				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 2 || got.ParserVersion != "v0.58.0" {
+					t.Errorf("after --force: record = %+v, want chunking version 2 and parser v0.58.0", *got)
+				}
+			})
+		}
 	}
 }
 

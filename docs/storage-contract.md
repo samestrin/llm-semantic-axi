@@ -136,7 +136,7 @@ The commit and time of the last index that brought the whole collection up to th
 | `indexed_at` | string — RFC 3339 timestamp in UTC, with fractional seconds, of when the index started |
 | `root` | string — absolute path of the indexed directory, which the staleness check measures from; empty or absent in a point written before it was recorded, in which case the check measures from the working directory. Added after version 1; additive, so the version is unchanged |
 | `chunking_version` | int — the chunking version (`CurrentChunkingVersion`) of the binary that completed the index; absent in a point written before it was recorded, which means version 1 (`LegacyChunkingVersion`). Any other kind is an error, not version 1. Added after version 1; additive, so the version is unchanged |
-| `parser_version` | string — the `github.com/odvcencio/gotreesitter` version (`GotreesitterVersion`) of the binary that completed the index, such as `v0.13.4`; absent in a point written before it was recorded. Informational: only `chunking_version` is compared. Added after version 1; additive, so the version is unchanged |
+| `parser_version` | string — the `github.com/odvcencio/gotreesitter` version (`GotreesitterVersion`) of the binary that completed the index, such as `v0.58.0`; absent in a point written before it was recorded. Informational: only `chunking_version` is compared. Added after version 1; additive, so the version is unchanged |
 
 The sqlite backend stores the same record, with the same keys, as JSON under the `last_index` key of its `index_metadata` table.
 
