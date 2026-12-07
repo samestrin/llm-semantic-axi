@@ -232,6 +232,67 @@ func TestKotlinChunker_DetachedAnnotationBeforeABareObject(t *testing.T) {
 	}
 }
 
+func TestKotlinChunker_SeveralDetachedAnnotationsBeforeABareObject(t *testing.T) {
+	// Epic 49 F2. On v0.58.0 a second annotation before a bare one-line object
+	// is the operator of a prefix expression whose operand is the object's
+	// infix expression, and each further annotation nests one more prefix
+	// expression. The walk had no case for it, so O and its method vanished
+	// while the parse reported clean and nothing windowed the lines. On v0.13.4
+	// these sources are an ERROR tree, which keeps a; the precondition below
+	// skips there.
+	c := NewKotlinChunker()
+	for _, tc := range []struct {
+		src  string
+		line int // the object's line
+	}{
+		{"@Foo\n@Bar\nobject O { fun a() {} }\n", 3},
+		{"@Foo\n@Bar\n@Baz\nobject O { fun a() {} }\n", 4},
+		{"@Foo(\"x\")\n@Bar\nobject O { fun a() {} }\n", 3},
+		{"@Foo\n@Bar(1, 2)\nobject O { fun a() {} }\n", 3},
+		{"@Foo @Bar object O { fun a() {} }\n", 1},
+	} {
+		tree, err := ParseSource([]byte(tc.src), c.lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := tree.RootNode()
+		sexpr := root.SExpr(c.lang)
+		if root.Type(c.lang) == "ERROR" {
+			tree.Release()
+			t.Skipf("%q is an ERROR tree on this grammar, as on v0.13.4: %s", tc.src, sexpr)
+		}
+		if root.NamedChildCount() != 2 || root.NamedChild(1).Type(c.lang) != "prefix_expression" {
+			tree.Release()
+			t.Fatalf("precondition: %q must parse as an annotation then a prefix expression: %s", tc.src, sexpr)
+		}
+		tree.Release()
+
+		chunks, err := c.Chunk("a.kt", []byte(tc.src))
+		if err != nil {
+			t.Fatalf("Chunk(%q) failed: %v", tc.src, err)
+		}
+		assertKotlinChunks(t, chunks, []ktChunk{
+			{"O", semantic.ChunkStruct, 1, tc.line},
+			{"a", semantic.ChunkMethod, tc.line, tc.line},
+		})
+		if o := chunksByName(chunks)["O"]; o.Content != strings.TrimSuffix(tc.src, "\n") {
+			t.Errorf("O content = %q, want every annotation and the object", o.Content)
+		}
+	}
+
+	// The prefix expression is unwrapped only to reach the object: an
+	// annotated expression that is not one stays unchunked.
+	for _, src := range []string{"@Foo\n@Bar\nx to y\n", "@Foo\n@Bar\nfoo()\n"} {
+		chunks, err := c.Chunk("s.kts", []byte(src))
+		if err != nil {
+			t.Fatalf("Chunk(%q) failed: %v", src, err)
+		}
+		if len(chunks) != 0 {
+			t.Errorf("Chunk(%q) = %v, want no chunks", src, ktChunks(chunks))
+		}
+	}
+}
+
 func TestKotlinChunker_AnnotationArgumentsDetachedFromTheAnnotation(t *testing.T) {
 	// v0.13.4 parsed a file-scope `@Suppress("a")` as an annotation then a
 	// parenthesized expression holding its arguments, and the walk keeps both

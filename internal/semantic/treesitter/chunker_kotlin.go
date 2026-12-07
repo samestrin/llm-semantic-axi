@@ -72,6 +72,17 @@ func (c *KotlinChunker) walk(node *gotreesitter.Node, content []byte, path strin
 		}
 		lead, last = nil, nil
 
+		// A second detached annotation is the operator of a prefix expression
+		// whose operand is what follows it, and each further one nests another:
+		// `@A @B object O {}` is (annotation) (prefix_expression (annotation)
+		// (infix_expression ...)). The operand is what is chunked; outer, taken
+		// above, already starts at the first annotation.
+		for nodeType == "prefix_expression" && child.NamedChildCount() >= 2 &&
+			child.NamedChild(0).Type(c.lang) == "annotation" {
+			child = child.NamedChild(int(child.NamedChildCount()) - 1)
+			nodeType = child.Type(c.lang)
+		}
+
 		switch nodeType {
 		case "class_declaration", "object_declaration", "companion_object":
 			c.extractType(child, outer, content, path, chunks)
