@@ -436,6 +436,37 @@ func TestFallback_ReportsWhyItFellBack(t *testing.T) {
 	}
 }
 
+// Defends the index against one chunk returned twice (Epic 49 T3). For
+// "namespace N { class A { void F() { Bad(1) +; } } }" gotreesitter v0.58.0
+// nests a second namespace_declaration with the same span inside the first,
+// so the C# walk emits `N` twice with one ID, and the chunks table's primary
+// key then fails the whole index run. v0.13.4 never returns from that source,
+// so a stub stands in for it. Only exact copies go: two chunks that share an
+// ID but differ are left for the caller to see.
+func TestFallback_DropsAChunkReturnedTwice(t *testing.T) {
+	n := semantic.Chunk{ID: "n", Name: "N", Type: semantic.ChunkFile, StartLine: 1, EndLine: 1, Content: "namespace N { }"}
+	a := semantic.Chunk{ID: "a", Name: "A", Type: semantic.ChunkStruct, StartLine: 1, EndLine: 1, Content: "class A { }"}
+	other := n
+	other.Content = "namespace N { class B { } }"
+	for name, err := range map[string]error{"clean": nil, "parse error": ErrParseTree} {
+		t.Run(name, func(t *testing.T) {
+			stub := &stubChunker{chunks: []semantic.Chunk{n, n, a, other}, err: err}
+			chunks, _, cerr := WithFallback(stub).ChunkWithFallback("x.stub", []byte("namespace N { }\n"))
+			if cerr != nil {
+				t.Fatalf("ChunkWithFallback: %v", cerr)
+			}
+			var got []string
+			for _, c := range chunks {
+				got = append(got, c.Name+":"+c.Content)
+			}
+			want := []string{"N:namespace N { }", "A:class A { }", "N:namespace N { class B { } }"}
+			if strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Errorf("chunks = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // Defends the fallback window size matching the generic chunker the index uses
 // for text files: one number, so a fallen-back file is windowed like any other
 // text file instead of by a copy that can drift.
