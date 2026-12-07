@@ -1,6 +1,7 @@
 package treesitter
 
 import (
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -291,6 +292,127 @@ func TestKotlinChunker_SeveralDetachedAnnotationsBeforeABareObject(t *testing.T)
 			t.Errorf("Chunk(%q) = %v, want no chunks", src, ktChunks(chunks))
 		}
 	}
+}
+
+// ktUncovered lists the non-blank lines of src that no chunk holds.
+func ktUncovered(src string, chunks []semantic.Chunk) []int {
+	var out []int
+	for i, line := range strings.Split(src, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		held := false
+		for _, c := range chunks {
+			if c.StartLine <= i+1 && i+1 <= c.EndLine {
+				held = true
+			}
+		}
+		if !held {
+			out = append(out, i+1)
+		}
+	}
+	return out
+}
+
+func TestKotlinChunker_AnnotatedDeclarationTheWalkCannotReadFallsBack(t *testing.T) {
+	// Epic 49 F3. On v0.58.0 each source below parses with no ERROR node as an
+	// annotation (or a label) prefixing an expression that is really a
+	// declaration: a modifier and `class` read as identifiers, or a bare
+	// `object` keyword behind a label. The walk has no chunk to make of it, so
+	// the class and its method vanished while the parse reported clean and
+	// nothing windowed the lines. Chunk must report ErrParseTree, so the
+	// fallback keeps what it can and windows every other line. v0.13.4 gives
+	// these an ERROR tree, which the same assertions hold for.
+	for _, src := range []string{
+		"l@ object O { fun a() {} }\n",
+		"@Foo\n@Bar\nprivate class C { fun a() {} }\n",
+		"@Foo\n@Bar\nsealed class S { fun a() {} }\n",
+	} {
+		if _, err := NewKotlinChunker().Chunk("a.kt", []byte(src)); !errors.Is(err, ErrParseTree) {
+			t.Errorf("Chunk(%q) err = %v, want ErrParseTree", src, err)
+		}
+		chunks, reason, err := WithFallback(NewKotlinChunker()).ChunkWithFallback("a.kt", []byte(src))
+		if err != nil {
+			t.Fatalf("ChunkWithFallback(%q) failed: %v", src, err)
+		}
+		if reason != semantic.FallbackParseFailed {
+			t.Errorf("ChunkWithFallback(%q) reason = %q, want %q", src, reason, semantic.FallbackParseFailed)
+		}
+		if lines := ktUncovered(src, chunks); len(lines) != 0 {
+			t.Errorf("ChunkWithFallback(%q) left lines %v in no chunk: %v", src, lines, ktChunks(chunks))
+		}
+	}
+}
+
+func TestKotlinChunker_SeveralDetachedAnnotationsBeforeABareClass(t *testing.T) {
+	// Epic 49 F3. On v0.58.0 `class C { ... }` or `interface I { ... }` after
+	// two annotations is the bare-object shape with `class` or `interface` read
+	// as an identifier in place of `object`. It returned no chunk and no error,
+	// so C and its method were lost from a file reported as parsed. A comment
+	// between the annotations ended the run, so the annotation above it was in
+	// no chunk. v0.13.4 gives these an ERROR tree; the precondition skips there.
+	c := NewKotlinChunker()
+	for _, tc := range []struct {
+		src  string
+		want []ktChunk
+	}{
+		{"@Foo\n@Bar\nclass C { fun a() {} }\n", []ktChunk{
+			{"C", semantic.ChunkStruct, 1, 3}, {"a", semantic.ChunkMethod, 3, 3},
+		}},
+		{"@Foo\n@Bar\ninterface I { fun a() }\n", []ktChunk{
+			{"I", semantic.ChunkInterface, 1, 3}, {"a", semantic.ChunkMethod, 3, 3},
+		}},
+		{"@Foo\n// c\n@Bar\nobject O { fun a() {} }\n", []ktChunk{
+			{"O", semantic.ChunkStruct, 1, 4}, {"a", semantic.ChunkMethod, 4, 4},
+		}},
+		{"@Foo\n/* c */\n@Bar\nclass C { fun a() {} }\n", []ktChunk{
+			{"C", semantic.ChunkStruct, 1, 4}, {"a", semantic.ChunkMethod, 4, 4},
+		}},
+	} {
+		tree, err := ParseSource([]byte(tc.src), c.lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		erroneous, sexpr := tree.RootNode().HasError(), tree.RootNode().SExpr(c.lang)
+		tree.Release()
+		if erroneous {
+			t.Skipf("%q is an ERROR tree on this grammar, as on v0.13.4: %s", tc.src, sexpr)
+		}
+
+		chunks, err := c.Chunk("a.kt", []byte(tc.src))
+		if err != nil {
+			t.Fatalf("Chunk(%q) failed: %v", tc.src, err)
+		}
+		assertKotlinChunks(t, chunks, tc.want)
+		if lines := ktUncovered(tc.src, chunks); len(lines) != 0 {
+			t.Errorf("Chunk(%q) left lines %v in no chunk", tc.src, lines)
+		}
+		if top := chunksByName(chunks)[tc.want[0].Name]; top.Content != strings.TrimSuffix(tc.src, "\n") {
+			t.Errorf("%s content = %q, want every annotation and the declaration", top.Name, top.Content)
+		}
+		if top := chunksByName(chunks)[tc.want[0].Name]; strings.HasPrefix(top.Signature, "@") {
+			t.Errorf("%s signature = %q, want the declaration line", top.Name, top.Signature)
+		}
+	}
+}
+
+func TestKotlinChunker_AnnotatedExpressionsAreNotParseErrors(t *testing.T) {
+	// Epic 49 F3. The guard for a declaration the walk cannot read must not
+	// fire on ordinary annotated expressions, or a valid script is reported as
+	// a parse failure and indexed as text windows. None of these hold a
+	// keyword read as an identifier; an anonymous object owns its body, and a
+	// backquoted `class` is a real identifier.
+	src := "fun f() {}\n\n@Foo\n@Bar\nx to y\n@Foo\n@Bar\nfoo()\n@Foo\nfoo()\n" +
+		"@A\n@B\nrun { fun local() {} }\n@A @B object { }\n@A\n@B\n`class` C { }\n" +
+		"@A\n@B\nthis.f()\n@A\n@B\nlistOf(1).forEach { println(it) }\n"
+	chunks, reason, err := WithFallback(NewKotlinChunker()).ChunkWithFallback("s.kts", []byte(src))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback failed: %v", err)
+	}
+	if reason != semantic.FallbackNone {
+		t.Errorf("reason = %q, want a clean parse", reason)
+	}
+	assertKotlinChunks(t, chunks, []ktChunk{{"f", semantic.ChunkFunction, 1, 1}})
 }
 
 func TestKotlinChunker_AnnotationArgumentsDetachedFromTheAnnotation(t *testing.T) {
