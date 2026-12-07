@@ -254,6 +254,19 @@ Search-family output also says how far the index is behind the working tree (`fr
 
 Every timing is in [benchmarks/results-performance.json](benchmarks/results-performance.json). Measured by [`benchmarks/cmd/perf`](benchmarks/cmd/perf/main.go).
 
+### Search quality
+
+The table above measures the tool; this one measures whether `search` finds the right code. It is copied from [benchmarks/results-quality.md](benchmarks/results-quality.md), one line per mode: recall@5, recall@10, MRR and nDCG@10, 0 to 100, over the labelled query set on this repository at a pinned commit, replayed offline from a committed cache of real-model embeddings. CI fails when hybrid recall@10 or nDCG@10 falls more than 2.0 points below this baseline.
+
+| Mode | Recall@5 | Recall@10 | MRR | nDCG@10 | Unlabelled |
+|---|---:|---:|---:|---:|---:|
+| dense | 30.7 | 40.2 | 43.0 | 33.7 | 402 |
+| lexical | 13.7 | 13.7 | 19.3 | 16.2 | 101 |
+| hybrid | 30.2 | 41.1 | 44.1 | 35.0 | 401 |
+| hybrid_rerank | not recorded: set LLM_SEMANTIC_RERANKER_API_URL |  |  |  |  |
+
+[docs/benchmarks-quality.md](docs/benchmarks-quality.md) says how to add a query and how to rebaseline on purpose (`make bench-quality-write`). Every figure is in [benchmarks/results-quality.json](benchmarks/results-quality.json). Measured by [`benchmarks/cmd/quality`](benchmarks/cmd/quality/main.go).
+
 ## How it works
 
 `index` splits each file into chunks (functions, methods and types through tree-sitter, or `go/ast` for Go; sections for Markdown; text windows for other text), embeds each chunk through the endpoint and stores the vectors with the call edges it found. `search` embeds the query and ranks chunks by similarity, optionally fused with a lexical index (`--hybrid`) and reranked. `callers` and `refs` read the stored edges. With the default SQLite storage they never call the endpoint; with Qdrant they call it once, to learn the embedding dimension before opening the collection.
@@ -280,7 +293,8 @@ The tool was extracted from [samestrin/llm-tools](https://github.com/samestrin/l
 - [docs/storage-contract.md](docs/storage-contract.md): the published Qdrant storage contract (`contract_version: 1`) for tools that read the index directly, such as [atcr](https://github.com/samestrin/atcr).
 - [docs/axi-audit.md](docs/axi-audit.md): history, the 2026-11-01 audit snapshot that [docs/axi-conformance.md](docs/axi-conformance.md) replaced.
 - [skills/llm-semantic/SKILL.md](skills/llm-semantic/SKILL.md): the Agent Skill that `setup` and `npx skills add` install.
-- [benchmarks/](benchmarks/): the performance program, its raw JSON and the committed table it generates.
+- [benchmarks/](benchmarks/): the performance and search-quality programs, their raw JSON and the committed tables they generate.
+- [docs/benchmarks-quality.md](docs/benchmarks-quality.md): how to add a query to the search-quality set and how to rebaseline the quality baseline on purpose.
 - [docs/demo/](docs/demo/): the VHS tape, the rendered GIF and the steps to render it again.
 - [docs/release-checklist.md](docs/release-checklist.md): what to re-run and re-render at each release.
 

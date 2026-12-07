@@ -34,29 +34,41 @@ func sectionBody(t *testing.T, doc, heading string) string {
 	return body
 }
 
-// tableRows returns every markdown table row in a section, in order.
-func tableRows(section string) []string {
-	var rows []string
+// tables returns every markdown table in a section as a group of its row
+// lines, in order. Any non-table line ends the current group, so two separate
+// tables in one section come back as two groups and a guard can name which
+// table it is comparing instead of comparing one merged run of rows.
+func tables(section string) [][]string {
+	var all [][]string
+	var cur []string
 	for _, line := range strings.Split(section, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "|") {
-			rows = append(rows, line)
+			cur = append(cur, line)
+			continue
+		}
+		if len(cur) > 0 {
+			all = append(all, cur)
+			cur = nil
 		}
 	}
-	return rows
+	if len(cur) > 0 {
+		all = append(all, cur)
+	}
+	return all
 }
 
 // Defends the copied Performance table: a figure typed into README.md by hand
-// is a number no benchmark produced. Every row must match the generated
-// benchmarks/results-performance.md row for row, so changing one figure fails
-// here instead of shipping as measured.
+// is a number no benchmark produced. The section's first table must match the
+// generated benchmarks/results-performance.md row for row, so changing one
+// figure fails here instead of shipping as measured.
 func TestReadmePerformanceTableMatchesTheGeneratedResults(t *testing.T) {
 	readme, err := os.ReadFile(readmePath)
 	if err != nil {
 		t.Fatalf("read %s: %v", readmePath, err)
 	}
-	got := tableRows(sectionBody(t, string(readme), "## Performance"))
-	if len(got) == 0 {
+	got := tables(sectionBody(t, string(readme), "## Performance"))
+	if len(got) == 0 || len(got[0]) == 0 {
 		t.Fatalf("%s has no Performance table", readmePath)
 	}
 
@@ -64,13 +76,81 @@ func TestReadmePerformanceTableMatchesTheGeneratedResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", PerfResultsFile, err)
 	}
-	want := tableRows(sectionBody(t, string(generated), "# Performance"))
-	if len(got) != len(want) {
-		t.Fatalf("%s Performance table has %d rows, %s has %d", readmePath, len(got), PerfResultsFile, len(want))
+	want := tables(sectionBody(t, string(generated), "# Performance"))
+	if len(want) == 0 || len(want[0]) == 0 {
+		t.Fatalf("%s has no Performance table", PerfResultsFile)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("%s Performance row %d does not match %s; run `make bench-perf` and copy the table\n want: %s\n  got: %s", readmePath, i+1, PerfResultsFile, want[i], got[i])
+	gotTable, wantTable := got[0], want[0]
+	if len(gotTable) != len(wantTable) {
+		t.Fatalf("%s Performance table has %d rows, %s has %d", readmePath, len(gotTable), PerfResultsFile, len(wantTable))
+	}
+	for i := range wantTable {
+		if gotTable[i] != wantTable[i] {
+			t.Errorf("%s Performance row %d does not match %s; run `make bench-perf` and copy the table\n want: %s\n  got: %s", readmePath, i+1, PerfResultsFile, wantTable[i], gotTable[i])
+		}
+	}
+}
+
+// qualityReportPath is the report the Performance section's quality table is
+// copied from. It is quality.ReportFile in benchmarks/quality, which this
+// package cannot import because that package imports this one, so the path is
+// spelled out here next to the readme path it is read beside.
+const qualityReportPath = "results-quality.md"
+
+// Defends the copied search-quality table: the Performance section links the
+// quality report with one line per mode, and those lines are copied from the
+// generated benchmarks/results-quality.md, so a number typed by hand is a
+// figure no benchmark produced. The section's second table must match the
+// generated report's per-mode table row for row, so a rebaseline that forgets
+// to copy the table fails here instead of shipping stale numbers.
+func TestReadmeQualityTableMatchesTheGeneratedResults(t *testing.T) {
+	readme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatalf("read %s: %v", readmePath, err)
+	}
+	got := tables(sectionBody(t, string(readme), "## Performance"))
+	if len(got) < 2 || len(got[1]) == 0 {
+		t.Fatalf("%s Performance section has no search-quality table", readmePath)
+	}
+
+	generated, err := os.ReadFile(qualityReportPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", qualityReportPath, err)
+	}
+	want := tables(sectionBody(t, string(generated), "# Search quality"))
+	if len(want) == 0 || len(want[0]) == 0 {
+		t.Fatalf("%s has no per-mode table", qualityReportPath)
+	}
+	gotTable, wantTable := got[1], want[0]
+	if len(gotTable) != len(wantTable) {
+		t.Fatalf("%s search-quality table has %d rows, %s has %d", readmePath, len(gotTable), qualityReportPath, len(wantTable))
+	}
+	for i := range wantTable {
+		if gotTable[i] != wantTable[i] {
+			t.Errorf("%s search-quality row %d does not match %s; run `make bench-quality-write` and copy the table\n want: %s\n  got: %s", readmePath, i+1, qualityReportPath, wantTable[i], gotTable[i])
+		}
+	}
+}
+
+// Defends the link itself: the Performance section must link the quality
+// report and the page that says how to add a query and how to rebaseline, and
+// both files must exist, so a report that was never committed, or a link to a
+// page that was never written, fails here instead of 404-ing a reader.
+func TestReadmeQualitySectionLinksTheReportAndDocs(t *testing.T) {
+	readme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatalf("read %s: %v", readmePath, err)
+	}
+	section := sectionBody(t, string(readme), "## Performance")
+	if !strings.Contains(section, "### Search quality") {
+		t.Fatalf("%s Performance section has no ### Search quality subsection", readmePath)
+	}
+	for _, target := range []string{"benchmarks/results-quality.md", "docs/benchmarks-quality.md"} {
+		if !strings.Contains(section, "]("+target+")") {
+			t.Errorf("%s ### Search quality does not link %s", readmePath, target)
+		}
+		if _, err := os.Stat(filepath.Join("..", target)); err != nil {
+			t.Errorf("%s ### Search quality links %s, which does not exist: %v", readmePath, target, err)
 		}
 	}
 }

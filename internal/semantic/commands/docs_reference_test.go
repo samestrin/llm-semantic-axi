@@ -164,6 +164,24 @@ func TestLanguagesDocStatesDeclarationFileImportName(t *testing.T) {
 	}
 }
 
+// TestBenchmarksQualityDocNamesTheOneRebaselineCommand defends the docs side
+// of the search-quality work: the page must say how to add a query to the
+// labelled set and how to rebaseline on purpose, and the rebaseline must be
+// one documented command, `make bench-quality-write`. A doc that drops the
+// query format, or names a second way to move the baseline, leaves the
+// baseline movable through a door nobody guards.
+func TestBenchmarksQualityDocNamesTheOneRebaselineCommand(t *testing.T) {
+	page := readPublicDoc(t, "docs/benchmarks-quality.md")
+	if !strings.Contains(page, "make bench-quality-write") {
+		t.Error("docs/benchmarks-quality.md does not name `make bench-quality-write`, the one rebaseline command")
+	}
+	for _, want := range []string{"queries.yaml", "id", "kind", "labels", "grade", "file", "symbol", "line"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/benchmarks-quality.md does not document how to add a query: missing %q", want)
+		}
+	}
+}
+
 // TestReadmeDocumentationSectionLinksReferencePages defends the README side of
 // the move: the reference pages must stay reachable from a Documentation
 // section, docs/axi-audit.md must stay linked as history, every link must resolve
