@@ -166,7 +166,9 @@ func TestCSharpChunker_TreeThatDroppedDeclarationsIsAParseError(t *testing.T) {
 // on it that test no longer reaches the guard. This builds the leaked tree by
 // hand, error-free as v0.13.4 produced it, so the guard runs on any parser:
 // at the top level and inside a class body, the declaration the walk did find
-// is kept and the tree is still a parse error.
+// is kept and the tree is still a parse error. The last case is the nameless
+// guard below at method level, which no parse found reaches: a method whose
+// recovered node has no name field must not leave the file looking clean.
 func TestCSharpChunker_HiddenNodeInAnErrorFreeTreeIsAParseError(t *testing.T) {
 	c := NewCSharpChunker()
 	sym := func(name string) gotreesitter.Symbol {
@@ -202,16 +204,23 @@ func TestCSharpChunker_HiddenNodeInAnErrorFreeTreeIsAParseError(t *testing.T) {
 	}
 
 	cases := map[string]struct {
-		src  string
-		root func() []*gotreesitter.Node
+		src, want string
+		root      func() []*gotreesitter.Node
 	}{
 		// "class A { }" kept, the unclosed "class E {" leaked in place.
-		"top level": {"class A { }class E {", func() []*gotreesitter.Node {
+		"top level": {"class A { }class E {", "hidden node _class_declaration_initializer", func() []*gotreesitter.Node {
 			return []*gotreesitter.Node{class(11), hidden(17, 18)}
 		}},
 		// The leak is one level down, in A's body.
-		"class body": {"class A { class E { }", func() []*gotreesitter.Node {
+		"class body": {"class A { class E { }", "hidden node _class_declaration_initializer", func() []*gotreesitter.Node {
 			return []*gotreesitter.Node{class(21, hidden(16, 17))}
+		}},
+		// "void F() { }" in A's body, its identifier not marked as the name.
+		"nameless method": {"class A { void F() { } }", "nameless method_declaration", func() []*gotreesitter.Node {
+			method := gotreesitter.NewParentNode(sym("method_declaration"), true,
+				[]*gotreesitter.Node{leaf("identifier", 15, 16), token("(", false, 16, 17), token(")", false, 17, 18)},
+				make([]gotreesitter.FieldID, 3), 0)
+			return []*gotreesitter.Node{class(24, method)}
 		}},
 	}
 	for name, tc := range cases {
@@ -225,8 +234,8 @@ func TestCSharpChunker_HiddenNodeInAnErrorFreeTreeIsAParseError(t *testing.T) {
 			}
 
 			chunks, err := c.chunkTree(tree, []byte(tc.src), "D.cs")
-			if !errors.Is(err, ErrParseTree) || !strings.Contains(err.Error(), "_class_declaration_initializer") {
-				t.Errorf("err = %v, want ErrParseTree naming the hidden node", err)
+			if !errors.Is(err, ErrParseTree) || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want ErrParseTree naming %q", err, tc.want)
 			}
 			if len(chunks) != 1 || chunks[0].Name != "A" {
 				t.Errorf("chunks = %+v, want the declaration the walk found, `A`", chunks)
