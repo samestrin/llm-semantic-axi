@@ -3,6 +3,7 @@ package semantic
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -60,6 +61,117 @@ type LastIndex struct {
 	// Root is the absolute path of the indexed directory, which the staleness
 	// check measures from. Empty in a record written before it was recorded.
 	Root string `json:"root,omitempty"`
+	// ChunkingVersion is the CurrentChunkingVersion of the binary that wrote the
+	// record. 0 in a record written before it was recorded, which is LegacyChunkingVersion.
+	ChunkingVersion int `json:"chunking_version,omitempty"`
+	// ParserVersion is the gotreesitter version of the binary that wrote the record.
+	// Empty in a record written before it was recorded.
+	ParserVersion string `json:"parser_version,omitempty"`
+}
+
+// CurrentChunkingVersion identifies how this binary splits files into chunks. It
+// changes whenever chunk IDs, ranges or types change for unchanged source (a parser
+// upgrade, for one), because an incremental update skips unchanged files and would
+// otherwise leave old chunks beside new ones.
+const CurrentChunkingVersion = 1
+
+// LegacyChunkingVersion is the version of an index that holds chunks but records no
+// chunking version: every index written before the version was recorded.
+const LegacyChunkingVersion = 1
+
+// GotreesitterVersion is the github.com/odvcencio/gotreesitter version in go.mod,
+// recorded with each completed index.
+const GotreesitterVersion = "v0.13.4"
+
+// ErrChunkingVersionMismatch indicates that the index was built with another
+// chunking version, so it must be rebuilt before it can be updated in place.
+var ErrChunkingVersionMismatch = errors.New("index chunking version does not match")
+
+// ChunkingVersionError reports an index whose chunking version differs from the
+// binary's. It unwraps to ErrChunkingVersionMismatch.
+type ChunkingVersionError struct {
+	Recorded       int
+	Current        int
+	Legacy         bool   // the index records no version; Recorded is LegacyChunkingVersion
+	RecordedParser string // empty when the index does not record it
+	CurrentParser  string
+}
+
+func (e *ChunkingVersionError) Error() string {
+	recorded := fmt.Sprintf("chunking version %d", e.Recorded)
+	switch {
+	case e.Legacy:
+		recorded += " (legacy: the index records no chunking version)"
+	case e.RecordedParser != "":
+		recorded += fmt.Sprintf(" (gotreesitter %s)", e.RecordedParser)
+	}
+	current := fmt.Sprintf("version %d", e.Current)
+	if e.CurrentParser != "" {
+		current += fmt.Sprintf(" (gotreesitter %s)", e.CurrentParser)
+	}
+	return fmt.Sprintf("the index was built with %s, but this llm-semantic chunks with %s; "+
+		"updating it in place would mix old and new chunks, so nothing was written. "+
+		"Rebuild it with: llm-semantic index --force", recorded, current)
+}
+
+func (e *ChunkingVersionError) Unwrap() error { return ErrChunkingVersionMismatch }
+
+// CheckChunkingVersion reports whether storage can be updated in place by a binary
+// chunking with version current. It returns nil when the recorded version matches,
+// when the index is empty and records nothing, or when the backend cannot record a
+// version; a *ChunkingVersionError when the index holds chunks of another version
+// (an index with chunks and no version is LegacyChunkingVersion); and the read error
+// when the record or the index contents cannot be read. It writes nothing.
+func CheckChunkingVersion(ctx context.Context, storage Storage, current int) error {
+	last, err := storage.GetLastIndex(ctx)
+	if errors.Is(err, ErrLastIndexUnsupported) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read the index's chunking version: %w", err)
+	}
+	if last == nil {
+		empty, err := indexIsEmpty(ctx, storage)
+		if err != nil {
+			return fmt.Errorf("failed to read the index's chunking version: %w", err)
+		}
+		if empty {
+			return nil
+		}
+		last = &LastIndex{}
+	}
+	recorded, legacy := last.ChunkingVersion, false
+	if recorded == 0 {
+		recorded, legacy = LegacyChunkingVersion, true
+	}
+	if recorded == current {
+		return nil
+	}
+	return &ChunkingVersionError{
+		Recorded:       recorded,
+		Current:        current,
+		Legacy:         legacy,
+		RecordedParser: last.ParserVersion,
+		CurrentParser:  GotreesitterVersion,
+	}
+}
+
+// indexIsEmpty reports whether storage holds no file hash and no chunk. Both are
+// checked because a run that stopped between storing a file's chunks and its hash
+// leaves chunks with no hash.
+func indexIsEmpty(ctx context.Context, storage Storage) (bool, error) {
+	files, err := storage.ListIndexedFiles(ctx)
+	if err != nil {
+		return false, err
+	}
+	if len(files) > 0 {
+		return false, nil
+	}
+	stats, err := storage.Stats(ctx)
+	if err != nil {
+		return false, err
+	}
+	return stats.ChunksTotal == 0, nil
 }
 
 // FallbackStore is implemented by backends that keep, with each file's hash, why

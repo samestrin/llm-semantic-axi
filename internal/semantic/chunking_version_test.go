@@ -386,7 +386,10 @@ func TestIndexManager_LegacyIndexIsVersionOne(t *testing.T) {
 			commitGoFile(t, repo, "two.go", "Two")
 			before := indexState(t, b.storage)
 
-			err := func() error { _, err := managerAt(b.storage, 2).Update(ctx, repo, UpdateOptions{Domain: "code"}); return err }()
+			err := func() error {
+				_, err := managerAt(b.storage, 2).Update(ctx, repo, UpdateOptions{Domain: "code"})
+				return err
+			}()
 			var mismatch *ChunkingVersionError
 			if !errors.As(err, &mismatch) || !mismatch.Legacy || mismatch.Recorded != 1 {
 				t.Fatalf("Update() at version 2 on a legacy index error = %v, want a legacy version 1 mismatch", err)
@@ -498,5 +501,18 @@ func TestIndexManager_InterruptedVersionedForceLeavesNoRecord(t *testing.T) {
 				t.Errorf("GetLastIndex() after an interrupted --force = %+v, want nil", *got)
 			}
 		})
+	}
+}
+
+// TestCheckChunkingVersion_UnreadableContentsIsAnError defends the no-record case: with
+// no record the check must know whether the index is empty, and a failure to find out
+// is an error, not an empty index that may take any version.
+func TestCheckChunkingVersion_UnreadableContentsIsAnError(t *testing.T) {
+	storage, fq := newFakeQdrantStorage(t, "chunking_contents", 4)
+	mustCreate(t, storage, Chunk{ID: "c1", FilePath: "/a.go", Name: "A", Type: ChunkFunction, Language: "go"})
+	fq.setFailure("Scroll", status.Error(codes.Unavailable, "no node"))
+
+	if err := CheckChunkingVersion(context.Background(), storage, 2); err == nil || errors.Is(err, ErrChunkingVersionMismatch) {
+		t.Errorf("CheckChunkingVersion() = %v, want the read error", err)
 	}
 }
