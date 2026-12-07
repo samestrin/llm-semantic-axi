@@ -2547,16 +2547,16 @@
       "overall": {
         "recall_at_5": 0.30185185185185187,
         "recall_at_10": 0.4111111111111111,
-        "mrr": 0.4410758377425044,
-        "ndcg_at_10": 0.3495743247954734,
+        "mrr": 0.43292768959435624,
+        "ndcg_at_10": 0.34753099587888064,
         "queries": 45
       },
       "by_kind": {
         "concept": {
           "recall_at_5": 0.2532051282051282,
           "recall_at_10": 0.3301282051282052,
-          "mrr": 0.37382478632478633,
-          "ndcg_at_10": 0.26969476925018887,
+          "mrr": 0.3597222222222222,
+          "ndcg_at_10": 0.2661582384330092,
           "queries": 26
         },
         "doc": {
@@ -2697,6 +2697,16 @@
           "queries": 1,
           "unlabelled": [
             {
+              "file": "benchmarks/outputs/plain/q02.txt",
+              "symbol": "q02",
+              "line": 1
+            },
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
+            {
               "file": "internal/semantic/commands/index.go",
               "symbol": "resolveFTSDataDir",
               "line": 484
@@ -2707,14 +2717,14 @@
               "line": 165
             },
             {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
               "file": "CHANGELOG.md",
               "symbol": "CHANGELOG \u003e Changelog \u003e [1.0.0] - 2026-11-06 \u003e Fixed (part 2)",
               "line": 138
-            },
-            {
-              "file": "benchmarks/outputs/plain/q02.txt",
-              "symbol": "q02",
-              "line": 1
             },
             {
               "file": "internal/semantic/lockfile.go",
@@ -2735,16 +2745,6 @@
               "file": "benchmarks/outputs/json/q02.json",
               "symbol": "q02",
               "line": 65
-            },
-            {
-              "file": "internal/semantic/commands/index.go",
-              "symbol": "resolveIndexPath",
-              "line": 468
-            },
-            {
-              "file": "CHANGELOG.md",
-              "symbol": "CHANGELOG \u003e Changelog \u003e [1.2.0] - 2026-11-12 \u003e Changed (part 2)",
-              "line": 41
             }
           ]
         },
@@ -2809,10 +2809,15 @@
           "kind": "concept",
           "recall_at_5": 0.3333333333333333,
           "recall_at_10": 0.3333333333333333,
-          "mrr": 1,
-          "ndcg_at_10": 0.5316519652587917,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.3354350434265105,
           "queries": 1,
           "unlabelled": [
+            {
+              "file": "internal/semantic/commands/search.go",
+              "symbol": "searchCmd",
+              "line": 15
+            },
             {
               "file": "internal/semantic/commands/search.go",
               "symbol": "runSearch",
@@ -2839,11 +2844,6 @@
               "line": 54
             },
             {
-              "file": "internal/semantic/commands/search.go",
-              "symbol": "searchCmd",
-              "line": 15
-            },
-            {
               "file": "internal/semantic/reranker.go",
               "symbol": "RerankerInterface",
               "line": 13
@@ -2866,14 +2866,9 @@
           "recall_at_5": 0.75,
           "recall_at_10": 1,
           "mrr": 1,
-          "ndcg_at_10": 0.9455525307926625,
+          "ndcg_at_10": 0.9349936455912393,
           "queries": 1,
           "unlabelled": [
-            {
-              "file": "benchmarks/outputs/json/q07.json",
-              "symbol": "q07",
-              "line": 25
-            },
             {
               "file": "benchmarks/outputs/json/q07.json",
               "symbol": "q07",
@@ -2882,22 +2877,27 @@
             {
               "file": "benchmarks/outputs/json/q07.json",
               "symbol": "q07",
+              "line": 25
+            },
+            {
+              "file": "benchmarks/outputs/json/q07.json",
+              "symbol": "q07",
               "line": 1
             },
             {
-              "file": "internal/semantic/lockfile_test.go",
-              "symbol": "TestIndexLock_Lock_Timeout",
-              "line": 84
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
             },
             {
-              "file": "internal/semantic/lockfile.go",
-              "symbol": "Unlock",
-              "line": 63
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
             },
             {
-              "file": "internal/semantic/lockfile_test.go",
-              "symbol": "TestIndexLock_TryLock_Contention",
-              "line": 57
+              "file": "benchmarks/outputs/plain/q07.txt",
+              "symbol": "q07",
+              "line": 1
             }
           ]
         },
@@ -3074,8 +3074,8 @@
           "kind": "concept",
           "recall_at_5": 0.25,
           "recall_at_10": 0.5,
-          "mrr": 0.2,
-          "ndcg_at_10": 0.2301667641875206,
+          "mrr": 0.5,
+          "ndcg_at_10": 0.3762220191771359,
           "queries": 1,
           "unlabelled": [
             {
@@ -3089,6 +3089,11 @@
               "line": 81
             },
             {
+              "file": "internal/semantic/calibration.go",
+              "symbol": "CalibrationMetadata",
+              "line": 24
+            },
+            {
               "file": "internal/semantic/search_test.go",
               "symbol": "TestSearch_PercentileFallback",
               "line": 634
@@ -3099,24 +3104,19 @@
               "line": 56
             },
             {
+              "file": "internal/semantic/search.go",
+              "symbol": "applyRelevanceLabels",
+              "line": 475
+            },
+            {
+              "file": "internal/semantic/calibration_probes_test.go",
+              "symbol": "TestSearcher_UsesStoredCalibrationForLabels",
+              "line": 127
+            },
+            {
               "file": "internal/semantic/search_test.go",
               "symbol": "TestSearch_EnhancedOutput_RelevanceLabels",
               "line": 481
-            },
-            {
-              "file": "internal/semantic/relevance_test.go",
-              "symbol": "TestSearchResult_RelevanceField",
-              "line": 169
-            },
-            {
-              "file": "internal/semantic/commands/search.go",
-              "symbol": "outputText",
-              "line": 382
-            },
-            {
-              "file": "internal/semantic/multisearch_test.go",
-              "symbol": "TestMultisearch_ResultsSortedByScore",
-              "line": 596
             }
           ]
         },
@@ -3583,14 +3583,29 @@
           "kind": "concept",
           "recall_at_5": 0.25,
           "recall_at_10": 0.25,
-          "mrr": 0.5,
-          "ndcg_at_10": 0.15048880767085437,
+          "mrr": 0.3333333333333333,
+          "ndcg_at_10": 0.11925955846827123,
           "queries": 1,
           "unlabelled": [
+            {
+              "file": "benchmarks/queries.txt",
+              "symbol": "queries",
+              "line": 1
+            },
             {
               "file": "internal/semantic/treesitter/treesitter.go",
               "symbol": "TreeError",
               "line": 30
+            },
+            {
+              "file": "benchmarks/results-tokens.md",
+              "symbol": "results-tokens \u003e Token benchmark: what a search result costs a model to read \u003e Results",
+              "line": 11
+            },
+            {
+              "file": "benchmarks/outputs/plain/q10.txt",
+              "symbol": "q10",
+              "line": 1
             },
             {
               "file": "internal/semantic/treesitter/chunker_ruby.go",
@@ -3616,21 +3631,6 @@
               "file": "internal/semantic/chunker.go",
               "symbol": "ChunkerFactory",
               "line": 43
-            },
-            {
-              "file": "internal/semantic/treesitter/chunker_typescript.go",
-              "symbol": "extractNamed",
-              "line": 97
-            },
-            {
-              "file": "internal/semantic/treesitter/registry.go",
-              "symbol": "Registry",
-              "line": 10
-            },
-            {
-              "file": "internal/semantic/treesitter/chunker_ruby.go",
-              "symbol": "Chunk",
-              "line": 29
             }
           ]
         },
