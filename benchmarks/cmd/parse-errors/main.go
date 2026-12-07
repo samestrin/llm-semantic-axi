@@ -13,7 +13,14 @@
 //	  -python    /usr/lib/python3.13 \
 //	  -typescript /usr/local/lib/node_modules \
 //	  -javascript /usr/local/lib/node_modules \
-//	  -rust      /paperclip/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f
+//	  -rust      /paperclip/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f \
+//	  -java      commons-lang \
+//	  -csharp    roslyn \
+//	  -kotlin    kotlin \
+//	  -php       composer \
+//	  -ruby      rails \
+//	  -c         curl \
+//	  -cpp       json
 //
 // It is a measurement tool, not part of the shipped binaries, and is
 // deterministic and offline for a fixed corpus: the grammars are embedded and
@@ -46,11 +53,15 @@ const (
 // languageSpec names a language, the file extensions its tree-sitter chunker
 // registers, and how to resolve the grammar for a file of a given extension.
 //
-// The extension sets and grammar mapping mirror the repo's tree-sitter chunkers
-// under internal/semantic/treesitter: PythonChunker (py, pyw, pyi),
-// RustChunker (rs), JSChunker (js, jsx, mjs, cjs), and TypeScriptChunker
-// (ts, tsx, mts, cts) which parses .tsx with the TSX grammar and the rest with
-// the TypeScript grammar.
+// The extension sets and grammar mapping mirror every tree-sitter chunker the
+// repo registers under internal/semantic/treesitter: PythonChunker (py, pyw,
+// pyi), TypeScriptChunker (ts, tsx, mts, cts) which parses .tsx with the TSX
+// grammar and the rest with the TypeScript grammar, JSChunker (js, jsx, mjs,
+// cjs), RustChunker (rs), JavaChunker (java), CSharpChunker (cs), KotlinChunker
+// (kt, kts), PHPChunker (php, phtml, php5, php7), RubyChunker (rb), CChunker
+// (c), and CppChunker (cpp, cxx, cc, hpp, hxx, hh, h). The C++ chunker owns .h,
+// so a header is measured with the C++ grammar, as the index parses it. Go is
+// not here: its chunker uses the standard library's go/parser, not gotreesitter.
 type languageSpec struct {
 	name       string
 	exts       []string
@@ -71,6 +82,13 @@ var languages = []languageSpec{
 	}},
 	{name: "javascript", exts: []string{"js", "jsx", "mjs", "cjs"}, grammarFor: constGrammar(grammars.JavascriptLanguage())},
 	{name: "rust", exts: []string{"rs"}, grammarFor: constGrammar(grammars.RustLanguage())},
+	{name: "java", exts: []string{"java"}, grammarFor: constGrammar(grammars.JavaLanguage())},
+	{name: "csharp", exts: []string{"cs"}, grammarFor: constGrammar(grammars.CSharpLanguage())},
+	{name: "kotlin", exts: []string{"kt", "kts"}, grammarFor: constGrammar(grammars.KotlinLanguage())},
+	{name: "php", exts: []string{"php", "phtml", "php5", "php7"}, grammarFor: constGrammar(grammars.PhpLanguage())},
+	{name: "ruby", exts: []string{"rb"}, grammarFor: constGrammar(grammars.RubyLanguage())},
+	{name: "c", exts: []string{"c"}, grammarFor: constGrammar(grammars.CLanguage())},
+	{name: "cpp", exts: []string{"cpp", "cxx", "cc", "hpp", "hxx", "hh", "h"}, grammarFor: constGrammar(grammars.CppLanguage())},
 }
 
 // row is one line of the emitted table.
@@ -119,7 +137,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if len(rows) == 0 {
-		fmt.Fprintln(stderr, "no language corpus roots given; pass at least one -python/-typescript/-javascript/-rust flag")
+		flags := make([]string, len(languages))
+		for i, spec := range languages {
+			flags[i] = "-" + spec.name
+		}
+		fmt.Fprintf(stderr, "no language corpus roots given; pass at least one of %s\n", strings.Join(flags, " "))
 		return 2
 	}
 
