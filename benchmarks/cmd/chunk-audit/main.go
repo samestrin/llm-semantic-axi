@@ -193,10 +193,14 @@ func writeCoverage(w io.Writer, lines []string, chunks []semantic.Chunk) {
 	fmt.Fprintf(w, "uncovered_nonblank_lines=%v\n", uncovered)
 }
 
+// readBuildInfo is debug.ReadBuildInfo, a variable so a test can stand in a
+// build with no info, a replaced module, or no gotreesitter at all.
+var readBuildInfo = debug.ReadBuildInfo
+
 // gotreesitterVersion reports the exact gotreesitter module version this binary
 // was built against.
 func gotreesitterVersion() string {
-	info, ok := debug.ReadBuildInfo()
+	info, ok := readBuildInfo()
 	if !ok {
 		return "unknown"
 	}

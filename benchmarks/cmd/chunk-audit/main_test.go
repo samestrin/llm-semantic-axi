@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic/treesitter"
 )
@@ -213,5 +215,75 @@ func TestWriteCoverageMarksUncoveredLines(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("coverage missing %q:\n%s", want, got)
 		}
+	}
+}
+
+// fallbackOnly is a fallback-wrapped chunker that extracts no references: the
+// shape a future registry entry could take, which the real one never builds.
+type fallbackOnly struct{ semantic.Chunker }
+
+func (f fallbackOnly) ChunkWithFallback(path string, content []byte) ([]semantic.Chunk, semantic.FallbackReason, error) {
+	chunks, err := f.Chunk(path, content)
+	return chunks, semantic.FallbackNone, err
+}
+
+// Defends the two report lines no real chunker reaches: a grammar the parser
+// refuses must print the parse error and no tree, rather than a tree that
+// looks clean, and a chunker with no ref extraction must say so, rather than
+// print refs=0 as though it looked and found none.
+func TestAuditReportsParseFailureAndNoRefExtractor(t *testing.T) {
+	grammarFor["zz"] = func() *gotreesitter.Language { return &gotreesitter.Language{} }
+	t.Cleanup(func() { delete(grammarFor, "zz") })
+	factory := semantic.NewChunkerFactory()
+	factory.Register("zz", fallbackOnly{semantic.NewGenericChunker(100)})
+
+	var out bytes.Buffer
+	if err := audit(&out, factory, "a.zz", []byte("x\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, want := range []string{"-- tree\nparse error: ", "-- refs (fallback chunks)\nnot a ref extractor\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report missing %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"has_error=", "refs="} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("report has %q:\n%s", unwanted, got)
+		}
+	}
+}
+
+// Defends the report header naming the gotreesitter the binary really holds:
+// a replaced module reports the replacement's version, and a build with no
+// info or no gotreesitter says unknown instead of a version it cannot know.
+func TestRunHeaderNamesTheGotreesitterVersion(t *testing.T) {
+	t.Cleanup(func() { readBuildInfo = debug.ReadBuildInfo })
+	dep := func(replace *debug.Module) *debug.BuildInfo {
+		return &debug.BuildInfo{Deps: []*debug.Module{
+			{Path: "example.com/other", Version: "v9.9.9"},
+			{Path: gotreesitterModulePath, Version: "v0.1.0", Replace: replace},
+		}}
+	}
+	for name, tc := range map[string]struct {
+		info *debug.BuildInfo
+		ok   bool
+		want string
+	}{
+		"required":        {dep(nil), true, "v0.1.0"},
+		"replaced":        {dep(&debug.Module{Path: gotreesitterModulePath, Version: "v0.2.0"}), true, "v0.2.0"},
+		"no build info":   {nil, false, "unknown"},
+		"no gotreesitter": {&debug.BuildInfo{Deps: []*debug.Module{{Path: "example.com/other", Version: "v9.9.9"}}}, true, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			readBuildInfo = func() (*debug.BuildInfo, bool) { return tc.info, tc.ok }
+			var out, errOut bytes.Buffer
+			if code := run([]string{"-dir", ledgerDir, "p.py"}, &out, &errOut); code != 0 {
+				t.Fatalf("exit %d, stderr: %s", code, errOut.String())
+			}
+			if want := "gotreesitter " + tc.want + "\n"; !strings.HasPrefix(out.String(), want) {
+				t.Errorf("header = %.40q, want %q", out.String(), want)
+			}
+		})
 	}
 }
