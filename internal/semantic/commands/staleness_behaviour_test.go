@@ -343,6 +343,7 @@ func TestStalenessLineNamesEveryUnknownReason(t *testing.T) {
 		semantic.StalenessReasonReadFailed:    "could not be read",
 		semantic.StalenessReasonNotGit:        "not in a git repository",
 		semantic.StalenessReasonNoCommit:      "built outside git",
+		"incomplete_rebuild":                  "forced rebuild was interrupted; run `llm-semantic index --force` to finish it",
 		semantic.StalenessReasonNoHead:        "has no commits",
 		semantic.StalenessReasonCommitUnknown: "not in the history of HEAD",
 		semantic.StalenessReasonGitFailed:     "git could not measure it",

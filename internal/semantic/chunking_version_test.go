@@ -232,6 +232,30 @@ func TestQdrantStorage_LastIndexRejectsCorruptChunkingVersion(t *testing.T) {
 	}
 }
 
+// TestQdrantStorage_LastIndexRejectsCorruptIncomplete defends against a mangled
+// incomplete marker reading as false and making a partial record look complete.
+func TestQdrantStorage_LastIndexRejectsCorruptIncomplete(t *testing.T) {
+	storage, fq := newFakeQdrantStorage(t, "incomplete_corrupt", 4)
+	if _, err := fq.Upsert(context.Background(), &qdrant.UpsertPoints{
+		CollectionName: "incomplete_corrupt",
+		Points: []*qdrant.PointStruct{{
+			Id:      qdrant.NewID(lastIndexID()),
+			Vectors: qdrant.NewVectors(0, 0, 0, 0),
+			Payload: map[string]*qdrant.Value{
+				"type":       qdrant.NewValueString("last_index"),
+				"commit":     qdrant.NewValueString(""),
+				"indexed_at": qdrant.NewValueString(recordedIndexTime.Format(time.RFC3339Nano)),
+				"incomplete": qdrant.NewValueString("yes"),
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storage.GetLastIndex(context.Background()); err == nil {
+		t.Errorf("GetLastIndex() = %+v, nil; want an error for a non-boolean incomplete", got)
+	}
+}
+
 // TestCheckChunkingVersion defends the compatibility rule on both backends: an empty
 // index with no record may take any version; a nonempty index with no record, or a
 // record with no version, is legacy version 1 (not current); a recorded version must
@@ -530,10 +554,10 @@ func TestIndexManager_UnreadableChunkingVersionRejectsWrites(t *testing.T) {
 	}
 }
 
-// TestIndexManager_InterruptedVersionedForceLeavesNoRecord defends the interrupted
-// rebuild across a version change: a --force at version 2 that stops part way must not
-// leave a version 2 record over a partial index, so it reads as unknown, not current.
-func TestIndexManager_InterruptedVersionedForceLeavesNoRecord(t *testing.T) {
+// TestIndexManager_InterruptedVersionedForceLeavesIncompleteRecord defends the
+// interrupted rebuild across a version change: a --force at version 2 that stops part
+// way leaves a version 2 record marked incomplete, never a commit-bearing current one.
+func TestIndexManager_InterruptedVersionedForceLeavesIncompleteRecord(t *testing.T) {
 	for name, newBackend := range chunkingBackends() {
 		t.Run(name, func(t *testing.T) {
 			repo := t.TempDir()
@@ -551,12 +575,9 @@ func TestIndexManager_InterruptedVersionedForceLeavesNoRecord(t *testing.T) {
 			if _, err := bad.Index(ctx, repo, IndexOptions{Force: true, EmbedBatchSize: 8}); err == nil {
 				t.Fatal("Index(--force) error = nil; the test needs the run to be interrupted")
 			}
-			got, err := b.storage.GetLastIndex(context.Background())
-			if err != nil {
-				t.Fatalf("GetLastIndex() error = %v", err)
-			}
-			if got != nil {
-				t.Errorf("GetLastIndex() after an interrupted --force = %+v, want nil", *got)
+			got := mustLastIndex(t, b.storage)
+			if !got.Incomplete || got.Commit != "" || got.ChunkingVersion != 2 {
+				t.Errorf("GetLastIndex() after an interrupted --force = %+v, want incomplete version 2 with empty commit", *got)
 			}
 		})
 	}

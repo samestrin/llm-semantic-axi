@@ -237,6 +237,12 @@ func (m *IndexManager) Index(ctx context.Context, rootPath string, opts IndexOpt
 		if err := m.storage.Clear(ctx); err != nil {
 			return nil, fmt.Errorf("failed to clear existing index: %w", err)
 		}
+		partial := last
+		partial.Commit = ""
+		partial.Incomplete = true
+		if err := m.recordLastIndex(ctx, partial); err != nil {
+			return nil, err
+		}
 	} else if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
 		return nil, err
 	}
