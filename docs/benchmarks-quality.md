@@ -9,7 +9,7 @@ The README's [Performance](../README.md#performance) section measures the tool's
 | Mode | What it runs |
 |---|---|
 | `dense` | `search` |
-| `lexical` | a direct in-process lexical phrase query. There is no CLI flag for lexical-only search — `--hybrid --fusion-alpha 0` still keeps the dense hits — so the runner does not emulate one |
+| `lexical` | a direct in-process lexical phrase query: each query is searched as one quoted phrase, so it finds only chunks that contain the whole query verbatim, and its row is not a measure of keyword search. There is no CLI flag for lexical-only search — `--hybrid --fusion-alpha 0` still keeps the dense hits — so the runner does not emulate one |
 | `hybrid` | `search --hybrid` |
 | `hybrid_rerank` | hybrid, reranked. Runs only when `LLM_SEMANTIC_RERANKER_API_URL` is set, and is the one mode that uses the network |
 

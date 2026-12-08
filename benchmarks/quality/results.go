@@ -103,14 +103,22 @@ func Regenerate(ctx context.Context, cfg BenchConfig, apiURL, model string) (*Ca
 	return LoadCache(cfg.CachePath)
 }
 
+// queries is the query count of the first mode in AllModes that ran, so the
+// header a run prints does not depend on map order. Every mode scores the same
+// rows, so the counts only differ in a hand-built or damaged Results.
+func (r *Results) queries() int {
+	for _, mode := range AllModes {
+		if report, ok := r.Modes[mode]; ok {
+			return report.Overall.Queries
+		}
+	}
+	return 0
+}
+
 // WriteSummary prints one row of scores, 0 to 100, for each mode that ran,
 // and names each mode that did not with what would make it run.
 func WriteSummary(w io.Writer, r *Results) error {
-	queries := 0
-	for _, report := range r.Modes {
-		queries = report.Overall.Queries
-		break
-	}
+	queries := r.queries()
 	fmt.Fprintf(w, "model %s (%d dimensions), corpus %s, %d queries\n\n", r.Model, r.Dimensions, r.CorpusCommit, queries)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "mode\trecall@5\trecall@10\tMRR\tnDCG@10\tunlabelled")
@@ -212,17 +220,14 @@ func RenderReport(r *Results) (string, error) {
 	if len(r.Modes) == 0 {
 		return "", fmt.Errorf("results record no mode")
 	}
-	queries := 0
-	for _, report := range r.Modes {
-		queries = report.Overall.Queries
-		break
-	}
+	queries := r.queries()
 	var b strings.Builder
 	b.WriteString("# Search quality\n\n")
 	b.WriteString("<!-- Generated from results-quality.json by `make bench-quality-write`; do not edit. -->\n\n")
 	fmt.Fprintf(&b, "- **Embeddings:** `%s`, %d dimensions, replayed offline from the committed cache\n", r.Model, r.Dimensions)
 	fmt.Fprintf(&b, "- **Corpus:** this repository at `%s`\n", r.CorpusCommit)
 	fmt.Fprintf(&b, "- **Queries:** %d queries\n", queries)
+	fmt.Fprintf(&b, "- **Lexical:** `%s` searches each query as one quoted phrase, so it finds only chunks that contain the whole query verbatim\n", ModeLexical)
 	fmt.Fprintf(&b, "- **Gate:** CI fails when %s recall@10 or nDCG@10 falls more than %.1f points below this baseline\n\n", ModeHybrid, RegressionTolerance)
 	b.WriteString("| Mode | Recall@5 | Recall@10 | MRR | nDCG@10 | Unlabelled |\n")
 	b.WriteString("|---|---:|---:|---:|---:|---:|\n")
