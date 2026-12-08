@@ -211,7 +211,7 @@ func TestAuditNormalizesAbsolutePathsFromDifferentRoots(t *testing.T) {
 
 // Defends deterministic old-index selection: duplicate occurrences do not
 // inflate distinct callers, ranking ties break by name, and even samples are
-// bytewise positions over every named chunk.
+// bytewise positions over every named chunk in the selected corpus language.
 func TestSelectLanguageQueriesRanksAndSamplesDeterministically(t *testing.T) {
 	dir := writeIndex(t, []fixtureChunk{
 		{id: "popular", path: "popular.go", name: "Popular", language: "go"},
@@ -247,6 +247,52 @@ func TestSelectLanguageQueriesRanksAndSamplesDeterministically(t *testing.T) {
 	}
 	if resolvedCalleeLimit != 20 || evenNameLimit != 20 {
 		t.Errorf("selection limits = %d/%d, want 20/20", resolvedCalleeLimit, evenNameLimit)
+	}
+}
+
+// Defends the ranking cut: when two resolved callees have the same number of
+// distinct callers, the bytewise-first name wins regardless of map iteration.
+func TestSelectLanguageQueriesBreaksCallerTiesByName(t *testing.T) {
+	dir := writeIndex(t, []fixtureChunk{
+		{id: "alpha-target", path: "alpha.go", name: "AlphaTarget", language: "go"},
+		{id: "beta-target", path: "beta.go", name: "BetaTarget", language: "go"},
+		{id: "caller-a", path: "caller-a.go", name: "CallerA", language: "go"},
+		{id: "caller-b", path: "caller-b.go", name: "CallerB", language: "go"},
+	}, []semantic.ChunkRef{
+		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "AlphaTarget"},
+		{ChunkID: "caller-b", RefType: semantic.RefCalls, RefName: "BetaTarget"},
+	}, true)
+	storage, err := openIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.Close()
+
+	got, err := selectLanguageQueries(context.Background(), storage, "go", 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "AlphaTarget" {
+		t.Errorf("one-callee tied selection = %v, want [AlphaTarget]", got)
+	}
+}
+
+// Defends every secondary ordering key used by even-position sampling. These
+// exact chunk IDs expose path and ID comparator inversions that a deduplicated
+// list of names alone cannot detect.
+func TestOrderNamedChunksBreaksNameTiesByPathAndID(t *testing.T) {
+	chunks := []semantic.Chunk{
+		{ID: "z-id", FilePath: "b.go", Name: "Same"},
+		{ID: "b-id", FilePath: "a.go", Name: "Same"},
+		{ID: "a-id", FilePath: "a.go", Name: "Same"},
+	}
+	orderNamedChunks(chunks)
+	got := []string{chunks[0].ID, chunks[1].ID, chunks[2].ID}
+	want := []string{"a-id", "b-id", "z-id"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ordered chunk IDs = %v, want %v", got, want)
+		}
 	}
 }
 

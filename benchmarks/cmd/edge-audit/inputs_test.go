@@ -71,6 +71,9 @@ func TestCommittedQuerySets(t *testing.T) {
 		if queries.Selection.Source != "old index only" || queries.Selection.ResolvedCallees != 20 || queries.Selection.EvenNames != 20 {
 			t.Errorf("%s selection metadata = %+v", corpus.Language, queries.Selection)
 		}
+		if !strings.Contains(queries.Selection.EvenPositions, "selected corpus language") {
+			t.Errorf("%s even-position metadata omits the corpus-language filter: %q", corpus.Language, queries.Selection.EvenPositions)
+		}
 		if corpus.Language == "csharp" && len(queries.Selection.Limitations) == 0 {
 			t.Errorf("C# query selection does not record the old-parser OOM exclusion")
 		}
