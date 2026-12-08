@@ -2,6 +2,7 @@ package quality
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,6 +182,33 @@ func TestIndexFailsOnEmptyCorpus(t *testing.T) {
 	}
 }
 
+// refusingEmbedder embeds like the local stand-in but fails any text holding
+// refuse, so the indexer skips the file that text came from whatever the
+// file's mode or the user running the test.
+type refusingEmbedder struct {
+	embedder
+	refuse string
+}
+
+func (e refusingEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	if strings.Contains(text, e.refuse) {
+		return nil, fmt.Errorf("refused %q", e.refuse)
+	}
+	return e.embedder.Embed(ctx, text)
+}
+
+func (e refusingEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i, t := range texts {
+		v, err := e.Embed(ctx, t)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
 // Defends against a corpus smaller than the pin passing as the pin: a file
 // the indexer skipped fails the index rather than dropping its chunks.
 func TestIndexFailsWhenAFileIsSkipped(t *testing.T) {
@@ -188,18 +216,16 @@ func TestIndexFailsWhenAFileIsSkipped(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n\nfunc A() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	locked := filepath.Join(root, "b.go")
-	if err := os.WriteFile(locked, []byte("package a\n\nfunc B() {}\n"), 0o000); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "b.go"), []byte("package a\n\nfunc B() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(locked, 0o644) })
-	if f, err := os.Open(locked); err == nil {
-		f.Close()
-		t.Skip("this user can read a mode 0 file, so nothing is skipped")
+	emb := refusingEmbedder{embedder{benchmarks.HashEmbedder{Dims: 64}}, "func B()"}
+	chunks, err := IndexWithEmbedder(context.Background(), root, filepath.Join(t.TempDir(), "index.db"), emb)
+	if err == nil || !strings.Contains(err.Error(), "skipped 1 files") || !strings.Contains(err.Error(), "b.go") {
+		t.Fatalf("err = %v, want one that says the index skipped 1 files and names b.go", err)
 	}
-	_, err := Index(context.Background(), root, filepath.Join(t.TempDir(), "index.db"))
-	if err == nil || !strings.Contains(err.Error(), "skipped 1 files") {
-		t.Fatalf("err = %v, want one that says the index skipped 1 files", err)
+	if chunks != nil {
+		t.Errorf("chunks = %+v, want none from an index that skipped a file", chunks)
 	}
 }
 
