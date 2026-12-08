@@ -574,3 +574,28 @@ func TestCheckChunkingVersion_UnreadableContentsIsAnError(t *testing.T) {
 		t.Errorf("CheckChunkingVersion() = %v, want the read error", err)
 	}
 }
+
+// TestCheckChunkingVersion_UnsupportedRecordIsRefused defends against a backend that
+// cannot record the chunking version passing the check: its version is unknown, so
+// an in-place update could mix chunks of two versions. It must refuse, at any
+// current version and whether or not the index holds chunks, and not as a mismatch,
+// since no recorded version was compared.
+func TestCheckChunkingVersion_UnsupportedRecordIsRefused(t *testing.T) {
+	chunk := Chunk{ID: "c1", FilePath: "/a.go", Name: "A", Type: ChunkFunction, Language: "go", Content: "func A() {}"}
+	for _, populated := range []bool{false, true} {
+		for _, current := range []int{LegacyChunkingVersion, CurrentChunkingVersion} {
+			storage := &lastIndexStorage{Storage: newFileStorage(t), getErr: ErrLastIndexUnsupported}
+			if populated {
+				mustCreate(t, storage, chunk)
+			}
+			err := CheckChunkingVersion(context.Background(), storage, current)
+			if !errors.Is(err, ErrLastIndexUnsupported) || errors.Is(err, ErrChunkingVersionMismatch) {
+				t.Errorf("populated %v, current %d: CheckChunkingVersion() = %v, want a refusal wrapping ErrLastIndexUnsupported", populated, current, err)
+				continue
+			}
+			if !strings.Contains(err.Error(), "llm-semantic index --force") {
+				t.Errorf("populated %v, current %d: error %q does not name llm-semantic index --force", populated, current, err)
+			}
+		}
+	}
+}
