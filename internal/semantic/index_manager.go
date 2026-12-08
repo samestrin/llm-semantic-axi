@@ -944,8 +944,22 @@ func (m *IndexManager) Update(ctx context.Context, rootPath string, opts UpdateO
 
 // UpdateGit performs a git-aware incremental update. It uses git diff to find
 // changed/added/deleted files since the given ref (e.g., "HEAD~1"), filters them
-// against include/exclude patterns, and only re-indexes the affected files.
+// against include/exclude patterns, and only re-indexes the affected files. An
+// incomplete record instead delegates to a full-scan Update and reports full mode.
 func (m *IndexManager) UpdateGit(ctx context.Context, rootPath string, gitRef string, opts UpdateOptions) (*UpdateResult, error) {
+	// An incomplete record has no commit to diff from, and files missed by the
+	// forced run have no stored hash. Only a full scan retries those files and
+	// can replace the partial record. Read errors fall through to the version
+	// check below, which returns them with the usual context.
+	recorded, err := m.storage.GetLastIndex(ctx)
+	if err == nil && recorded != nil && recorded.Incomplete {
+		result, err := m.Update(ctx, rootPath, opts)
+		if result != nil {
+			result.Mode = "full"
+		}
+		return result, err
+	}
+
 	result := &UpdateResult{Errors: []string{}}
 	last := currentLastIndex(rootPath)
 	since, sinceErr := gitResolveCommit(rootPath, gitRef)

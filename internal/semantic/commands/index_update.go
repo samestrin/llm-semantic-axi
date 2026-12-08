@@ -24,7 +24,8 @@ func indexUpdateCmd() *cobra.Command {
 		Long: `Update the semantic index with changes since last indexing.
 
 By default, uses git to detect changed files (fast path). Falls back to
-full directory scan if not in a git repo or if --no-git is specified.
+full directory scan if not in a git repo, if --no-git is specified, or if an
+incomplete forced rebuild needs a full scan to recover.
 
 Use --since to specify a custom git ref (default: HEAD~1 for post-commit hooks).`,
 		Example: `  llm-semantic index-update
@@ -165,8 +166,16 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 		Domain:   domain,
 	}
 
-	// Determine update mode: git-aware (default) or full scan
+	// Determine update mode: git-aware (default) or full scan. An incomplete
+	// forced rebuild has no commit to diff from, so recover through the original
+	// path's full scan rather than widening the update to the git root.
 	useGit := !opts.noGit && semantic.IsGitRepo(absPath)
+	if useGit {
+		last, err := storage.GetLastIndex(ctx)
+		if err == nil && last != nil && last.Incomplete {
+			useGit = false
+		}
+	}
 
 	if useGit {
 		// Git-aware mode: only process files changed since the given ref
