@@ -562,3 +562,46 @@ def httpbin_secure(httpbin_secure):
 	}
 	t.Fatal("prepare_url chunk was not indexed")
 }
+
+// Defends Python's module-scope rule against nested classes: Outer.A is not
+// visible as bare A in make, so an ambiguous call must not resolve to it merely
+// because it is the only same-file chunk with that name.
+func TestPythonRefs_NestedClassIsNotAModuleScopeTarget(t *testing.T) {
+	storage, mgr, dir := newPythonIndex(t)
+	writePython(t, dir, "a.py", `def make():
+    return A()
+
+
+class Outer:
+    class A:
+        pass
+`)
+	writePython(t, dir, "other.py", "class A:\n    pass\n")
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if edges := storedRefs(t, storage)["make"]; len(edges) != 1 || edges[0] != "calls:A" {
+		t.Fatalf("make edges = %v, want its raw A call", edges)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	targets := 0
+	for _, ch := range chunks {
+		if ch.Name != "A" {
+			continue
+		}
+		targets++
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 0 {
+			t.Errorf("A at %s:%d resolved callers %+v, want none because bare A is ambiguous and Outer.A is out of scope", ch.FilePath, ch.StartLine, callers)
+		}
+	}
+	if targets != 2 {
+		t.Fatalf("indexed %d A classes, want the nested and external declarations", targets)
+	}
+}
