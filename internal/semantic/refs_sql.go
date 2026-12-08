@@ -346,8 +346,8 @@ func resolveRefsSQL(ctx context.Context, db *sql.DB) error {
 // left open. Each rule retains the no-guessing rule inside its narrower scope:
 // no eligible target or more than one leaves the reference unresolved.
 var scopedRefResolutionSQL = []string{
-	// A Python bare call names a function or class in its own module, never a
-	// method of an unrelated class that happens to share the name.
+	// A Python bare call names a top-level function or class in its own module,
+	// never a nested class or a method of an unrelated class with the same name.
 	`UPDATE chunk_refs
 	 SET ref_target_id = (
 		SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id) END
@@ -356,6 +356,13 @@ var scopedRefResolutionSQL = []string{
 		WHERE c.name = chunk_refs.ref_base_name
 		  AND c.file_path = caller.file_path
 		  AND c.type IN ('function', 'struct')
+		  AND NOT EXISTS (
+			SELECT 1 FROM chunks parent
+			WHERE parent.file_path = c.file_path
+			  AND parent.id <> c.id
+			  AND parent.type IN ('struct', 'function', 'method')
+			  AND parent.start_line <= c.start_line AND c.end_line <= parent.end_line
+		  )
 	 )
 	 WHERE ref_target_id IS NULL
 	   AND ref_type = 'calls'
@@ -364,8 +371,9 @@ var scopedRefResolutionSQL = []string{
 		SELECT 1 FROM chunks caller
 		WHERE caller.id = chunk_refs.chunk_id AND caller.language = 'py'
 	   )`,
-	// A C# bare method call stays in the type that holds its caller. Overloads
-	// still produce more than one candidate and remain unresolved.
+	// A C# bare method call stays in the caller's innermost type. A method of
+	// a nested, sibling or outer type is not a bare-call target, constructors
+	// are not methods, and overloads remain unresolved.
 	`UPDATE chunk_refs
 	 SET ref_target_id = (
 		SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id) END
@@ -380,6 +388,25 @@ var scopedRefResolutionSQL = []string{
 			  AND cls.type IN ('struct', 'interface')
 			  AND cls.start_line <= caller.start_line AND caller.end_line <= cls.end_line
 			  AND cls.start_line <= c.start_line AND c.end_line <= cls.end_line
+			  AND c.name <> cls.name
+			  AND NOT EXISTS (
+				SELECT 1 FROM chunks nested
+				WHERE nested.file_path = cls.file_path
+				  AND nested.id <> cls.id
+				  AND nested.type IN ('struct', 'interface')
+				  AND nested.start_line >= cls.start_line AND nested.end_line <= cls.end_line
+				  AND (nested.start_line > cls.start_line OR nested.end_line < cls.end_line)
+				  AND nested.start_line <= caller.start_line AND caller.end_line <= nested.end_line
+			  )
+			  AND NOT EXISTS (
+				SELECT 1 FROM chunks nested
+				WHERE nested.file_path = cls.file_path
+				  AND nested.id <> cls.id
+				  AND nested.type IN ('struct', 'interface')
+				  AND nested.start_line >= cls.start_line AND nested.end_line <= cls.end_line
+				  AND (nested.start_line > cls.start_line OR nested.end_line < cls.end_line)
+				  AND nested.start_line <= c.start_line AND c.end_line <= nested.end_line
+			  )
 		  )
 	 )
 	 WHERE ref_target_id IS NULL
