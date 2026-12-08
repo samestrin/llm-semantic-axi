@@ -152,6 +152,80 @@ func TestAuditCountsDuplicateOccurrences(t *testing.T) {
 	}
 }
 
+// Defends repository-relative identity on real indexes: old and new checkouts
+// have different absolute roots, and LastIndex.Root is what removes them.
+func TestAuditNormalizesAbsolutePathsFromDifferentRoots(t *testing.T) {
+	oldDir := writeIndex(t, []fixtureChunk{
+		{id: "caller", path: "/old/corpus/a.go", name: "Caller", language: "go"},
+		{id: "target", path: "/old/corpus/target.go", name: "Target", language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"}}, true)
+	newDir := writeIndex(t, []fixtureChunk{
+		{id: "caller", path: "/new/corpus/a.go", name: "Caller", language: "go"},
+		{id: "target", path: "/new/corpus/target.go", name: "Target", language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"}}, true)
+	for dir, root := range map[string]string{oldDir: "/old/corpus", newDir: "/new/corpus"} {
+		storage, err := semantic.NewSQLiteStorage(filepath.Join(dir, "semantic.db"), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.SetLastIndex(context.Background(), semantic.LastIndex{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := auditFixture(t, oldDir, newDir, "go", "Caller")
+	if len(got.Lost) != 0 || len(got.Gained) != 0 || len(got.BecameUnresolved) != 0 {
+		t.Errorf("checkout roots changed logical identity: lost=%+v gained=%+v unresolved=%+v", got.Lost, got.Gained, got.BecameUnresolved)
+	}
+	if got.Old.Refs[0].Source.Path != "a.go" || got.Old.Refs[0].Target.Path != "target.go" {
+		t.Errorf("paths = %q -> %q, want repository-relative a.go -> target.go", got.Old.Refs[0].Source.Path, got.Old.Refs[0].Target.Path)
+	}
+}
+
+// Defends deterministic old-index selection: duplicate occurrences do not
+// inflate distinct callers, ranking ties break by name, and even samples are
+// bytewise positions over every named chunk.
+func TestSelectLanguageQueriesRanksAndSamplesDeterministically(t *testing.T) {
+	dir := writeIndex(t, []fixtureChunk{
+		{id: "popular", path: "popular.go", name: "Popular", language: "go"},
+		{id: "other", path: "other.go", name: "Other", language: "go"},
+		{id: "caller-b", path: "b.go", name: "Beta", language: "go"},
+		{id: "caller-a", path: "a.go", name: "Alpha", language: "go"},
+	}, []semantic.ChunkRef{
+		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "Popular"},
+		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "Popular"},
+		{ChunkID: "caller-b", RefType: semantic.RefCalls, RefName: "Popular"},
+		{ChunkID: "caller-b", RefType: semantic.RefCalls, RefName: "Other"},
+	}, true)
+	storage, err := openIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.Close()
+
+	got, err := selectLanguageQueries(context.Background(), storage, "go", 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "Popular" {
+		t.Errorf("ranked queries = %v, want only Popular with two distinct callers", got)
+	}
+	got, err = selectLanguageQueries(context.Background(), storage, "go", 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Alpha", "Other"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("even-position queries = %v, want %v", got, want)
+	}
+	if resolvedCalleeLimit != 20 || evenNameLimit != 20 {
+		t.Errorf("selection limits = %d/%d, want 20/20", resolvedCalleeLimit, evenNameLimit)
+	}
+}
+
 // Defends the empty-answer distinction for a language with no edge chunker:
 // the report says not indexed instead of presenting zero edges as evidence.
 func TestAuditReportsNoEdgeLanguageNotIndexed(t *testing.T) {
