@@ -14,10 +14,12 @@ import (
 // roots are a usage error, not an empty comparison that exits 0.
 func TestRunRefusesAnIncompleteCommandLine(t *testing.T) {
 	for name, args := range map[string][]string{
-		"no out":     {"-old", "a", "-new", "b", "-go", "."},
-		"no old":     {"-new", "b", "-out", t.TempDir(), "-go", "."},
-		"no corpora": {"-old", "a", "-new", "b", "-out", t.TempDir()},
-		"bad flag":   {"-nope"},
+		"no out":               {"-old", "a", "-new", "b", "-go", "."},
+		"no old":               {"-new", "b", "-out", t.TempDir(), "-go", "."},
+		"no corpora":           {"-old", "a", "-new", "b", "-out", t.TempDir()},
+		"bad flag":             {"-nope"},
+		"bad exclude":          {"-old", "a", "-new", "b", "-out", t.TempDir(), "-go", ".", "-exclude", "go"},
+		"exclude without root": {"-old", "a", "-new", "b", "-out", t.TempDir(), "-go", ".", "-exclude", "rust:a.rs"},
 	} {
 		var stderr bytes.Buffer
 		if code := run(args, &bytes.Buffer{}, &stderr); code != 2 {
@@ -34,7 +36,7 @@ func TestRunExitsOneWhenTheComparisonFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	code := run([]string{"-old", filepath.Join(root, "missing-old"), "-new", filepath.Join(root, "missing-new"), "-out", out, "-go", root}, &bytes.Buffer{}, &stderr)
+	code := run([]string{"-old", filepath.Join(root, "missing-old"), "-new", filepath.Join(root, "missing-new"), "-out", out, "-go", root, "-exclude", "go:a.go"}, &bytes.Buffer{}, &stderr)
 	if code != 1 || !strings.Contains(stderr.String(), "index-cost:") {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}

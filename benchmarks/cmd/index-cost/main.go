@@ -5,7 +5,8 @@
 // fallback counts each build reported, so a changed denominator shows.
 //
 //	index-cost -old old/llm-semantic -new new/llm-semantic -out "$SCRATCH" \
-//	  -go . -python requests -rust ripgrep ...
+//	  -go . -python requests -rust ripgrep ... \
+//	  -exclude csharp:path/to/File.cs
 //
 // Per language it selects the bytewise-first -limit files with the
 // parse-errors rule, copies them to a scratch corpus, and runs each build's
@@ -44,6 +45,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	runs := fs.Int("runs", 3, "measured index runs per version and language")
 	limit := fs.Int("limit", 300, "files selected per language")
 	latency := fs.Duration("latency", 0, "the fake embedder's wait per request")
+	var excludes multiFlag
+	fs.Var(&excludes, "exclude", "language:path of a selected file neither build indexes (repeatable; recorded in the results)")
 	langs := make([]string, 0, len(benchmarks.IndexCostExtensions))
 	for l := range benchmarks.IndexCostExtensions {
 		langs = append(langs, l)
@@ -60,10 +63,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "index-cost: -old, -new and -out are required")
 		return 2
 	}
+	byLang := map[string][]string{}
+	for _, e := range excludes {
+		lang, path, ok := strings.Cut(e, ":")
+		if !ok || path == "" || roots[lang] == nil || strings.TrimSpace(*roots[lang]) == "" {
+			fmt.Fprintf(stderr, "index-cost: -exclude %q must be language:path for a language given a corpus root\n", e)
+			return 2
+		}
+		byLang[lang] = append(byLang[lang], path)
+	}
 	var corpora []benchmarks.IndexCostCorpus
 	for _, l := range langs {
 		if root := strings.TrimSpace(*roots[l]); root != "" {
-			corpora = append(corpora, benchmarks.IndexCostCorpus{Language: l, Root: root})
+			corpora = append(corpora, benchmarks.IndexCostCorpus{Language: l, Root: root, Exclude: byLang[l]})
 		}
 	}
 	if len(corpora) == 0 {
@@ -86,3 +98,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	return 0
 }
+
+// multiFlag collects a repeated string flag.
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }

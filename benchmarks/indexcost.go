@@ -52,10 +52,13 @@ var IndexCostExtensions = map[string][]string{
 	"cpp":        {"cpp", "cxx", "cc", "hpp", "hxx", "hh", "h"},
 }
 
-// IndexCostCorpus is one language's corpus root.
+// IndexCostCorpus is one language's corpus root. Exclude names selected
+// files (root-relative, slash-separated) that neither build indexes; each is
+// recorded in the results, and one outside the selection is an error.
 type IndexCostCorpus struct {
 	Language string
 	Root     string
+	Exclude  []string
 }
 
 // IndexCostVersion is one build's measurements over one selection. WallNS
@@ -77,6 +80,7 @@ type IndexCostLanguage struct {
 	Root       string           `json:"root"`
 	Selected   int              `json:"selected"`
 	ListSHA256 string           `json:"list_sha256"`
+	Excluded   []string         `json:"excluded,omitempty"`
 	Old        IndexCostVersion `json:"old"`
 	New        IndexCostVersion `json:"new"`
 }
@@ -168,6 +172,33 @@ func CopySelection(root, dst string, rel []string) error {
 		}
 	}
 	return nil
+}
+
+// applyExclusions removes each excluded path from rel. Excluding a path
+// that is not in rel is an error, so a mistyped path cannot pass for an
+// exclusion that happened.
+func applyExclusions(rel, exclude []string) ([]string, error) {
+	drop := make(map[string]bool, len(exclude))
+	for _, e := range exclude {
+		drop[e] = true
+	}
+	var keep []string
+	for _, r := range rel {
+		if drop[r] {
+			delete(drop, r)
+			continue
+		}
+		keep = append(keep, r)
+	}
+	if len(drop) > 0 {
+		var missing []string
+		for e := range drop {
+			missing = append(missing, e)
+		}
+		sort.Strings(missing)
+		return nil, fmt.Errorf("excluded paths are not in the selection: %s", strings.Join(missing, ", "))
+	}
+	return keep, nil
 }
 
 // childRun is one finished child process.
@@ -356,13 +387,31 @@ func MeasureIndexCost(ctx context.Context, cfg IndexCostConfig) (*IndexCostResul
 		}
 		base := filepath.Join(tmp, c.Language)
 		corpus, work := filepath.Join(base, "corpus"), filepath.Join(base, "work")
-		if err := CopySelection(root, corpus, rel); err != nil {
+		keep, err := applyExclusions(rel, c.Exclude)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Language, err)
+		}
+		if len(keep) == 0 {
+			return nil, fmt.Errorf("%s: every selected file is excluded", c.Language)
+		}
+		if err := CopySelection(root, corpus, keep); err != nil {
 			return nil, fmt.Errorf("%s: %w", c.Language, err)
 		}
 		if err := os.MkdirAll(work, 0o755); err != nil {
 			return nil, err
 		}
 		l := IndexCostLanguage{Language: c.Language, Root: root, Selected: len(rel), ListSHA256: ListHash(rel)}
+		if len(keep) < len(rel) {
+			kept := make(map[string]bool, len(keep))
+			for _, k := range keep {
+				kept[k] = true
+			}
+			for _, r := range rel {
+				if !kept[r] {
+					l.Excluded = append(l.Excluded, r)
+				}
+			}
+		}
 		cfg.Log(fmt.Sprintf("%s: %d files, %d warmup + %d runs per version", c.Language, len(rel), cfg.Warmup, cfg.Runs))
 		if l.Old, err = measureVersion(ctx, cfg, c.Language+" old", cfg.OldCLI, corpus, filepath.Join(base, "index-old"), work, plumbing); err != nil {
 			return nil, err
@@ -407,7 +456,7 @@ func RenderIndexCost(r *IndexCostResults) string {
 	fmt.Fprintf(&b, "- **Date:** %s\n", r.Date)
 	fmt.Fprintf(&b, "- **Machine:** %s, %d threads, %.1f GiB RAM, %s, kernel %s; GOMAXPROCS %s\n",
 		r.Machine.CPU, r.Machine.Threads, float64(r.Machine.RAMBytes)/(1<<30), r.Machine.OS, r.Machine.Kernel, r.GOMAXPROCS)
-	fmt.Fprintf(&b, "- **Method:** per language, the bytewise-first %d files (parse-errors rule) are copied to a scratch corpus; each version runs %d warmup and %d measured full `index --json` runs, each into its own emptied SQLite index directory, with the same flags. Wall time is from process start to exit; peak RSS is the child's `ru_maxrss` after `Wait`. Medians are over the measured runs; max RSS is the largest measured run.\n",
+	fmt.Fprintf(&b, "- **Method:** per language, the bytewise-first %d files (parse-errors rule), less any listed exclusion, are copied to a scratch corpus; each version runs %d warmup and %d measured full `index --json` runs, each into its own emptied SQLite index directory, with the same flags. Wall time is from process start to exit; peak RSS is the child's `ru_maxrss` after `Wait`. Medians are over the measured runs; max RSS is the largest measured run.\n",
 		r.Limit, r.Warmup, r.Runs)
 	fmt.Fprintf(&b, "- **Embeddings:** loopback fake waiting %.1f ms per request, %d-dimension hash vectors.\n",
 		float64(r.Embedder.LatencyMicros)/1000, r.Embedder.Dims)
@@ -417,12 +466,24 @@ func RenderIndexCost(r *IndexCostResults) string {
 	b.WriteString("\nOld / new in each pair.\n\n")
 	b.WriteString("| Language | Selected | Files | Chunks | Fallback | Median wall (ms) | Wall change | Max RSS (MiB) | RSS change | File list SHA-256 |\n")
 	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
+	var excluded []string
 	for _, l := range r.Languages {
+		selected := fmt.Sprint(l.Selected)
+		if len(l.Excluded) > 0 {
+			selected = fmt.Sprintf("%d (%d excluded)", l.Selected, len(l.Excluded))
+			for _, e := range l.Excluded {
+				excluded = append(excluded, fmt.Sprintf("- %s: `%s`", l.Language, e))
+			}
+		}
 		ow, nw := medianMS(l.Old.WallNS), medianMS(l.New.WallNS)
 		or, nr := float64(maxKiB(l.Old.MaxRSSKiB))/1024, float64(maxKiB(l.New.MaxRSSKiB))/1024
-		fmt.Fprintf(&b, "| %s | %d | %d / %d | %d / %d | %d / %d | %.1f / %.1f | %s | %.1f / %.1f | %s | `%s` |\n",
-			l.Language, l.Selected, l.Old.Files, l.New.Files, l.Old.Chunks, l.New.Chunks, l.Old.Fallback, l.New.Fallback,
+		fmt.Fprintf(&b, "| %s | %s | %d / %d | %d / %d | %d / %d | %.1f / %.1f | %s | %.1f / %.1f | %s | `%s` |\n",
+			l.Language, selected, l.Old.Files, l.New.Files, l.Old.Chunks, l.New.Chunks, l.Old.Fallback, l.New.Fallback,
 			ow, nw, pctChange(ow, nw), or, nr, pctChange(or, nr), l.ListSHA256)
+	}
+	if len(excluded) > 0 {
+		b.WriteString("\nExcluded from both builds' input (the hash covers the full selection):\n\n")
+		b.WriteString(strings.Join(excluded, "\n") + "\n")
 	}
 	return b.String()
 }
