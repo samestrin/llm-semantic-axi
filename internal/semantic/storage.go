@@ -53,8 +53,8 @@ type SearchOptions struct {
 	RerankThreshold  float32 `json:"rerank_threshold,omitempty"`  // Minimum reranker score (0.0 - 1.0)
 }
 
-// LastIndex records the commit and time of the last index that brought the whole
-// index up to that commit.
+// LastIndex records the commit and time of the last complete index, or an
+// incomplete marker written immediately after a forced clear.
 type LastIndex struct {
 	Commit    string    `json:"commit"` // HEAD at the time of the index; empty outside git
 	IndexedAt time.Time `json:"indexed_at"`
@@ -67,6 +67,9 @@ type LastIndex struct {
 	// ParserVersion is the gotreesitter version of the binary that wrote the record.
 	// Empty in a record written before it was recorded.
 	ParserVersion string `json:"parser_version,omitempty"`
+	// Incomplete marks the partial record written after a forced clear. It is
+	// replaced by a complete record only when a full index or scan succeeds.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // CurrentChunkingVersion identifies how this binary splits files into chunks. It
