@@ -271,6 +271,17 @@ func TestCheckStaleness_UnknownCases(t *testing.T) {
 		assertUnknown(t, CheckStaleness(ctx, storage, repo), StalenessReasonNoCommit)
 	})
 
+	t.Run("interrupted forced rebuild", func(t *testing.T) {
+		repo := t.TempDir()
+		gitRun(t, repo, "init")
+		commitGoFile(t, repo, "one.go", "One")
+		storage := newFileStorage(t)
+		if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, IndexedAt: time.Now(), Root: repo, Incomplete: true}); err != nil {
+			t.Fatal(err)
+		}
+		assertUnknown(t, CheckStaleness(ctx, storage, repo), "incomplete_rebuild")
+	})
+
 	t.Run("repository with no commits", func(t *testing.T) {
 		repo := t.TempDir()
 		gitRun(t, repo, "init")

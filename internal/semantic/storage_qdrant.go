@@ -2007,6 +2007,13 @@ func (s *QdrantStorage) getLastIndexLocked(ctx context.Context) (*LastIndex, err
 		}
 		li.ChunkingVersion = int(n.IntegerValue)
 	}
+	if v, ok := payload["incomplete"]; ok {
+		b, isBool := v.GetKind().(*qdrant.Value_BoolValue)
+		if !isBool {
+			return nil, fmt.Errorf("failed to parse last index incomplete marker: %v", v)
+		}
+		li.Incomplete = b.BoolValue
+	}
 	return li, nil
 }
 
@@ -2041,6 +2048,9 @@ func (s *QdrantStorage) setLastIndexLocked(ctx context.Context, li LastIndex) er
 	}
 	if li.ParserVersion != "" {
 		point.Payload["parser_version"] = qdrant.NewValueString(li.ParserVersion)
+	}
+	if li.Incomplete {
+		point.Payload["incomplete"] = qdrant.NewValueBool(true)
 	}
 
 	if _, err := s.client.Upsert(ctx, &qdrant.UpsertPoints{
