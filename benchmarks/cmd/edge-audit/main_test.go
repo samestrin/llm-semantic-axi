@@ -103,6 +103,30 @@ func TestAuditFlagsLossOffsetByGain(t *testing.T) {
 	}
 }
 
+// Defends the callers side of the audit independently of refs: raw caller
+// counts stay equal while a lost caller and a different gained caller are named.
+func TestAuditFlagsLostCallerOffsetByGain(t *testing.T) {
+	oldDir := writeIndex(t, []fixtureChunk{
+		{id: "target", path: "target.go", name: "Target", language: "go"},
+		{id: "lost", path: "lost.go", name: "LostCaller", language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "lost", RefType: semantic.RefCalls, RefName: "Target"}}, true)
+	newDir := writeIndex(t, []fixtureChunk{
+		{id: "target", path: "target.go", name: "Target", language: "go"},
+		{id: "gain", path: "gain.go", name: "GainedCaller", language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "gain", RefType: semantic.RefCalls, RefName: "Target"}}, true)
+
+	got := auditFixture(t, oldDir, newDir, "go", "Target")
+	if got.Old.Counts.Callers != 1 || got.New.Counts.Callers != 1 {
+		t.Errorf("caller counts old/new = %d/%d, want 1/1", got.Old.Counts.Callers, got.New.Counts.Callers)
+	}
+	if len(got.Old.RawCallers) != 1 || len(got.Old.Callers) != 1 || got.Old.Callers[0].Source.Name != "LostCaller" {
+		t.Errorf("old caller capture = %+v, want the raw logical LostCaller", got.Old)
+	}
+	if len(got.LostCallers) != 1 || got.LostCallers[0].Source.Name != "LostCaller" || len(got.GainedCallers) != 1 || got.GainedCallers[0].Source.Name != "GainedCaller" {
+		t.Errorf("caller diff lost/gained = %+v/%+v", got.LostCallers, got.GainedCallers)
+	}
+}
+
 // Defends resolved-to-unresolved detection: retaining the written reference is
 // not retaining its resolved edge, and a zero resolved count must be visible.
 func TestAuditFlagsResolvedToUnresolved(t *testing.T) {
