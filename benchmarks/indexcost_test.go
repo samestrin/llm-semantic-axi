@@ -418,3 +418,58 @@ func hashList(paths ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(paths, "\n")))
 	return hex.EncodeToString(sum[:])
 }
+
+// Defends the recorded exclusion: a file named for exclusion (the v0.13.4 C#
+// out-of-memory file is the live case) is left out of the indexed copy for
+// both builds and listed in the results, the list hash still covers the full
+// parse-errors selection, and a path that is not in the selection is an error
+// rather than a silent no-op.
+func TestRunIndexCostRecordsAnExcludedFile(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, "a.go", "b.go", "c.go")
+	j := indexJSON(2, 4, 0)
+	cfg := indexCostConfig(t, fakeIndexCLI(t, "old", "v-old", j, j, 0), fakeIndexCLI(t, "new", "v-new", j, j, 0), root)
+	cfg.Corpora[0].Exclude = []string{"b.go"}
+	var out bytes.Buffer
+	if err := RunIndexCost(context.Background(), cfg, &out); err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReadIndexCost(filepath.Join(cfg.OutDir, IndexCostJSONFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := r.Languages[0]
+	if l.Selected != 3 || l.ListSHA256 != hashList("a.go", "b.go", "c.go") || !reflect.DeepEqual(l.Excluded, []string{"b.go"}) {
+		t.Errorf("selected %d, hash %s, excluded %v", l.Selected, l.ListSHA256, l.Excluded)
+	}
+	if !strings.Contains(out.String(), "| go | 3 (1 excluded) |") || !strings.Contains(out.String(), "`b.go`") {
+		t.Errorf("table does not show the exclusion:\n%s", out.String())
+	}
+
+	cfg.OutDir = t.TempDir()
+	cfg.Corpora[0].Exclude = []string{"z.go"}
+	if err := RunIndexCost(context.Background(), cfg, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "z.go") {
+		t.Fatalf("excluding a path outside the selection: %v", err)
+	}
+}
+
+// Defends that an excluded file is really absent from what both builds
+// index: the copied corpus lacks it.
+func TestCopySelectionLeavesExcludedFilesOut(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, "a.go", "b.go")
+	keep, err := applyExclusions([]string{"a.go", "b.go"}, []string{"b.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "c")
+	if err := CopySelection(root, dst, keep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "b.go")); !os.IsNotExist(err) {
+		t.Errorf("excluded file was copied: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "a.go")); err != nil {
+		t.Errorf("kept file missing: %v", err)
+	}
+}
