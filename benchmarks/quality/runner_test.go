@@ -182,6 +182,29 @@ func TestRunModesFailsOnMissingCacheEntry(t *testing.T) {
 	}
 }
 
+// Defends against a wrong-root run reading as a bare cache miss: the indexer
+// embeds each chunk's absolute path, so a corpus checked out anywhere but the
+// generation root misses every key. The failure must name both roots.
+func TestRunModesAtADifferentRootNamesBothRoots(t *testing.T) {
+	t.Setenv("LLM_SEMANTIC_RERANKER_API_URL", "")
+	cachePath := writeTestCache(t, writeRunnerCorpus(t))
+	otherRoot := writeRunnerCorpus(t)
+	_, err := RunModes(context.Background(), RunConfig{
+		CorpusRoot:  otherRoot,
+		DBPath:      filepath.Join(t.TempDir(), "quality.db"),
+		CachePath:   cachePath,
+		QueriesPath: writeRunnerQueries(t),
+	})
+	if err == nil {
+		t.Fatal("RunModes at a different root succeeded, want a missing embedding failure")
+	}
+	for _, want := range []string{"missing embedding", otherRoot, benchmarks.CheckoutDir} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+	}
+}
+
 // loopbackOnlyTransport makes any non-loopback HTTP request fail the offline
 // test rather than letting an accidentally configured hosted endpoint answer.
 type loopbackOnlyTransport struct{ base http.RoundTripper }
