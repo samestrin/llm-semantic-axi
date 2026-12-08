@@ -18,7 +18,13 @@ for tool in vhs ttyd ffmpeg fc-list grep go make; do
         || die "$tool is not on PATH, and the demo render needs it"
 done
 
-if ! fc-list | grep -q "JetBrains Mono"; then
+# Capture the font list before matching: `fc-list | grep -q` breaks under
+# `set -o pipefail` on a font-rich machine — grep -q exits at the first
+# match, fc-list is SIGPIPE'd, and the pipeline reports the font missing.
+# A failing fc-list is a tool failure, not a missing font, and is said so.
+font_list="$(fc-list)" \
+    || die "fc-list failed; cannot verify that JetBrains Mono is installed"
+if ! grep -q "JetBrains Mono" <<<"$font_list"; then
     die "\"JetBrains Mono\" is not installed: fc-list does not list it. VHS would silently fall back to a serif font. Install the font and re-run."
 fi
 
