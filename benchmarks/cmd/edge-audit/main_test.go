@@ -1,0 +1,181 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
+)
+
+type fixtureChunk struct {
+	id        string
+	path      string
+	name      string
+	signature string
+	start     int
+	end       int
+	language  string
+}
+
+func (c fixtureChunk) chunk() semantic.ChunkWithEmbedding {
+	return semantic.ChunkWithEmbedding{Chunk: semantic.Chunk{
+		ID: c.id, FilePath: c.path, Type: semantic.ChunkFunction, Name: c.name,
+		Signature: c.signature, Content: "body", StartLine: c.start, EndLine: c.end,
+		Language: c.language,
+	}, Embedding: []float32{0.1}}
+}
+
+func writeIndex(t *testing.T, chunks []fixtureChunk, refs []semantic.ChunkRef, resolve bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	storage, err := semantic.NewSQLiteStorage(filepath.Join(dir, "semantic.db"), 1)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	ctx := context.Background()
+	batch := make([]semantic.ChunkWithEmbedding, len(chunks))
+	for i, chunk := range chunks {
+		batch[i] = chunk.chunk()
+	}
+	if err := storage.CreateBatch(ctx, batch); err != nil {
+		t.Fatalf("CreateBatch: %v", err)
+	}
+	if err := storage.StoreRefs(ctx, refs); err != nil {
+		t.Fatalf("StoreRefs: %v", err)
+	}
+	if resolve {
+		if err := storage.ResolveRefs(ctx); err != nil {
+			t.Fatalf("ResolveRefs: %v", err)
+		}
+	}
+	if err := storage.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	return dir
+}
+
+func auditFixture(t *testing.T, oldDir, newDir, language, query string) QueryReport {
+	t.Helper()
+	report, err := runAudit(context.Background(), oldDir, newDir, QuerySet{
+		Version: querySetVersion,
+		Languages: []LanguageQueries{{
+			Language: language,
+			Queries:  []string{query},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("runAudit: %v", err)
+	}
+	if len(report.Languages) != 1 || len(report.Languages[0].Queries) != 1 {
+		t.Fatalf("report shape = %+v, want one query", report)
+	}
+	return report.Languages[0].Queries[0]
+}
+
+// Defends the central audit invariant: an added edge cannot cancel a different
+// lost edge, even when the old and new resolved-reference totals are equal.
+func TestAuditFlagsLossOffsetByGain(t *testing.T) {
+	oldDir := writeIndex(t, []fixtureChunk{
+		{id: "old-caller-id", path: "a.go", name: "Caller", signature: "func Caller()", start: 10, end: 20, language: "go"},
+		{id: "old-target-id", path: "lost.go", name: "Lost", start: 1, end: 2, language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "old-caller-id", RefType: semantic.RefCalls, RefName: "pkg.Lost"}}, true)
+	newDir := writeIndex(t, []fixtureChunk{
+		{id: "new-caller-id", path: "a.go", name: "Caller", signature: "func Caller() changed", start: 30, end: 40, language: "go"},
+		{id: "new-target-id", path: "gain.go", name: "Gain", start: 3, end: 4, language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "new-caller-id", RefType: semantic.RefCalls, RefName: "pkg.Gain"}}, true)
+
+	got := auditFixture(t, oldDir, newDir, "go", "Caller")
+	if got.New.Counts.RefsResolved != 1 || got.Old.Counts.RefsResolved != 1 {
+		t.Fatalf("resolved counts old/new = %d/%d, want 1/1", got.Old.Counts.RefsResolved, got.New.Counts.RefsResolved)
+	}
+	if len(got.Lost) != 1 || got.Lost[0].Target.Name != "Lost" || got.Lost[0].Target.Path != "lost.go" {
+		t.Errorf("lost edges = %+v, want the logical Lost edge", got.Lost)
+	}
+	if len(got.Gained) != 1 || got.Gained[0].Target.Name != "Gain" {
+		t.Errorf("gained edges = %+v, want the logical Gain edge", got.Gained)
+	}
+	if len(got.BecameUnresolved) != 0 {
+		t.Errorf("resolved-to-unresolved = %+v, want none", got.BecameUnresolved)
+	}
+	if got.Old.Refs[0].Source.ChunkID != "old-caller-id" || got.New.Refs[0].Source.ChunkID != "new-caller-id" {
+		t.Errorf("chunk IDs were not kept as diagnostics: old=%+v new=%+v", got.Old.Refs[0], got.New.Refs[0])
+	}
+}
+
+// Defends resolved-to-unresolved detection: retaining the written reference is
+// not retaining its resolved edge, and a zero resolved count must be visible.
+func TestAuditFlagsResolvedToUnresolved(t *testing.T) {
+	oldDir := writeIndex(t, []fixtureChunk{
+		{id: "caller", path: "a.go", name: "Caller", language: "go"},
+		{id: "target", path: "target.go", name: "Target", language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"}}, true)
+	newDir := writeIndex(t, []fixtureChunk{
+		{id: "caller", path: "a.go", name: "Caller", language: "go"},
+	}, []semantic.ChunkRef{{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"}}, false)
+
+	got := auditFixture(t, oldDir, newDir, "go", "Caller")
+	if len(got.BecameUnresolved) != 1 || got.BecameUnresolved[0].Target.Name != "Target" {
+		t.Errorf("resolved-to-unresolved = %+v, want the old Target edge", got.BecameUnresolved)
+	}
+	if len(got.Lost) != 0 {
+		t.Errorf("lost = %+v, want the disappearance classified as unresolved", got.Lost)
+	}
+	if got.New.Counts.RefsTotal != 1 || got.New.Counts.RefsResolved != 0 {
+		t.Errorf("new refs total/resolved = %d/%d, want 1/0", got.New.Counts.RefsTotal, got.New.Counts.RefsResolved)
+	}
+}
+
+// Defends pre-deduplication evidence: duplicate raw rows collapse to one
+// logical edge but retain their occurrence count and every raw diagnostic.
+func TestAuditCountsDuplicateOccurrences(t *testing.T) {
+	chunks := []fixtureChunk{
+		{id: "caller", path: "a.go", name: "Caller", language: "go"},
+		{id: "target", path: "target.go", name: "Target", language: "go"},
+	}
+	refs := []semantic.ChunkRef{
+		{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"},
+		{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"},
+	}
+	oldDir := writeIndex(t, chunks, refs, true)
+	newDir := writeIndex(t, chunks, refs, true)
+
+	got := auditFixture(t, oldDir, newDir, "go", "Caller")
+	if len(got.Old.RawRefs) != 2 || got.Old.Counts.RefsTotal != 2 || got.Old.Counts.RefsResolved != 2 {
+		t.Errorf("raw refs/counts = %d/%d/%d, want 2/2/2", len(got.Old.RawRefs), got.Old.Counts.RefsTotal, got.Old.Counts.RefsResolved)
+	}
+	if len(got.Old.Refs) != 1 || got.Old.Refs[0].Occurrences != 2 {
+		t.Fatalf("logical refs = %+v, want one edge with two occurrences", got.Old.Refs)
+	}
+	if len(got.Old.Refs[0].Diagnostics) != 2 {
+		t.Errorf("diagnostics = %+v, want both duplicate rows", got.Old.Refs[0].Diagnostics)
+	}
+}
+
+// Defends the empty-answer distinction for a language with no edge chunker:
+// the report says not indexed instead of presenting zero edges as evidence.
+func TestAuditReportsNoEdgeLanguageNotIndexed(t *testing.T) {
+	oldDir := writeIndex(t, []fixtureChunk{{id: "caller", path: "a.php", name: "Caller", language: "php"}}, nil, false)
+	newDir := writeIndex(t, []fixtureChunk{{id: "caller", path: "a.php", name: "Caller", language: "php"}}, nil, false)
+
+	report, err := runAudit(context.Background(), oldDir, newDir, QuerySet{
+		Version: querySetVersion,
+		Languages: []LanguageQueries{{
+			Language: "php",
+			Queries:  []string{"Caller"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("runAudit: %v", err)
+	}
+	if len(report.Languages) != 1 {
+		t.Fatalf("languages = %+v, want one PHP row", report.Languages)
+	}
+	got := report.Languages[0]
+	if got.Status != notIndexedForEdges {
+		t.Errorf("status = %q, want %q", got.Status, notIndexedForEdges)
+	}
+	if len(got.Queries) != 0 {
+		t.Errorf("queries = %+v, want no zero-edge proof rows", got.Queries)
+	}
+}
