@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `benchmarks/cmd/index-cost` (Linux) compares what two `llm-semantic` builds cost to index the same files. Per language it selects the bytewise-first 300 files with the `parse-errors` rule, copies them to a scratch corpus, and runs one warmup and three measured full `index --json` runs per build, each into its own emptied SQLite index directory, embedding through the loopback hash embedder at zero latency. It reports median wall time and peak RSS (the child's `ru_maxrss` after `Wait`) beside each build's file, chunk and fallback counts, and writes `index-cost.json` and `index-cost.md` to a scratch `-out` directory, never to the published `results-performance.*`. A non-zero exit, missing resource usage, counts that change between runs, or a file count that differs between the builds fails the comparison and writes nothing. `-exclude language:path` leaves a selected file out of both builds' input and records it in the results.
+
 - `docs/demo/render.sh` renders the demo GIF through VHS and refuses to start when JetBrains Mono is not installed (VHS silently falls back to a serif font, which once shipped a wrong-font GIF) or when `vhs`, `ttyd` or `ffmpeg` is missing from PATH; a test with a stubbed `fc-list` proves a missing font stops the render before `vhs` runs. `docs/demo/README.md` and `docs/release-checklist.md` now say to run the script instead of `vhs` directly.
 
 - `docs/gotreesitter-rollback.md` records a guarded rollback to gotreesitter v0.13.4 and chunking version 1, with a real SQLite rehearsal showing that incremental indexing of a version-2 index is refused before `llm-semantic index --force` rebuilds it and search reports `state: fresh`.
