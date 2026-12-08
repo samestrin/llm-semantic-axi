@@ -420,6 +420,70 @@ func TestRunMeasuresAndPrintsTableRow(t *testing.T) {
 	}
 }
 
+// TestRunFilesListsOnlyErroredPaths defends -files: finding which files flip
+// between gotreesitter versions used to need a shell loop over the corpus,
+// because the table prints only a count. With -files the run names exactly the
+// errored paths, root-relative and slash-normalised, after the table, and a
+// clean file is never listed. Without the flag the output must stay
+// byte-identical to the plain table, so existing recorded runs still compare.
+func TestRunFilesListsOnlyErroredPaths(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "pkg/bad.py", []byte("def f(:\n"))
+	writeFile(t, root, "pkg/good.py", []byte("def f(x):\n    return x\n"))
+
+	var plain, plainErr bytes.Buffer
+	if code := run([]string{"-python", root}, &plain, &plainErr); code != 0 {
+		t.Fatalf("run() without -files = %d, want 0; stderr=%q", code, plainErr.String())
+	}
+	var want bytes.Buffer
+	printTable(&want, []row{{
+		language: "python",
+		root:     root,
+		hash:     listHash([]string{"pkg/bad.py", "pkg/good.py"}),
+		errors:   1,
+	}}, gotreesitterVersion())
+	if plain.String() != want.String() {
+		t.Fatalf("output without -files changed:\ngot  %q\nwant %q", plain.String(), want.String())
+	}
+
+	var withFiles, filesErr bytes.Buffer
+	if code := run([]string{"-files", "-python", root}, &withFiles, &filesErr); code != 0 {
+		t.Fatalf("run() with -files = %d, want 0; stderr=%q", code, filesErr.String())
+	}
+	wantFiles := want.String() + "\npython errored files (1):\n  pkg/bad.py\n"
+	if withFiles.String() != wantFiles {
+		t.Fatalf("-files output:\ngot  %q\nwant %q", withFiles.String(), wantFiles)
+	}
+}
+
+// TestRunFilesListsEveryLanguageInSelectionOrder defends the per-language
+// layout of -files: each measured language gets its own section in flag-table
+// order, its paths in the bytewise selection order, and a language with no
+// errored file says "none" rather than vanishing, so an empty list cannot be
+// mistaken for a language that was not measured.
+func TestRunFilesListsEveryLanguageInSelectionOrder(t *testing.T) {
+	py := t.TempDir()
+	writeFile(t, py, "z.py", []byte("def f(:\n"))
+	writeFile(t, py, "a/b.py", []byte("class (:\n"))
+	writeFile(t, py, "m.py", []byte("x = 1\n"))
+	rb := t.TempDir()
+	writeFile(t, rb, "ok.rb", []byte("def f\n  1\nend\n"))
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-files", "-ruby", rb, "-python", py}, &stdout, &stderr); code != 0 {
+		t.Fatalf("run() = %d, want 0; stderr=%q", code, stderr.String())
+	}
+	out := stdout.String()
+	_, files, ok := strings.Cut(out, "\n\n")
+	if !ok {
+		t.Fatalf("no -files section after the table: %q", out)
+	}
+	want := "python errored files (2):\n  a/b.py\n  z.py\nruby errored files (0): none\n"
+	if files != want {
+		t.Fatalf("-files section:\ngot  %q\nwant %q", files, want)
+	}
+}
+
 // TestRunNoRootsExitsTwo locks the "no corpus roots given" error path: a run
 // with no language flags must fail with exit code 2 rather than print an empty
 // table that reads like a successful zero-error measurement.

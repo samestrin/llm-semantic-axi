@@ -7,7 +7,9 @@
 // relative to the root, sorts those paths bytewise, takes the first N, and
 // prints a table of the root, the exact gotreesitter version the binary was
 // built against, the SHA-256 of the selected file list, and the number of files
-// whose parse produced a tree the repo would report as ErrParseTree.
+// whose parse produced a tree the repo would report as ErrParseTree. With
+// -files it then lists, per language, the root-relative paths of those errored
+// files in selection order; without it the output is the table alone.
 //
 //	parse-errors \
 //	  -python    /usr/lib/python3.13 \
@@ -98,6 +100,7 @@ type row struct {
 	version  string
 	hash     string
 	errors   int
+	errored  []string
 }
 
 func main() {
@@ -117,6 +120,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		roots[spec.name] = fs.String(spec.name, "", fmt.Sprintf("corpus root for %s (%s)", spec.name, strings.Join(spec.exts, " ")))
 	}
 	limit := fs.Int("limit", defaultLimit, "number of files to sample per language")
+	files := fs.Bool("files", false, "after the table, list each language's errored files (root-relative, in selection order)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -146,6 +150,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	printTable(stdout, rows, gotreesitterVersion())
+	if *files {
+		printErroredFiles(stdout, rows)
+	}
 	return 0
 }
 
@@ -158,7 +165,7 @@ func measure(spec languageSpec, root string, limit int) (row, error) {
 	if len(rel) == 0 {
 		return row{}, fmt.Errorf("no files with extensions %s under %s", strings.Join(spec.exts, ", "), root)
 	}
-	errs, err := countParseErrors(root, rel, spec)
+	errored, err := erroredFiles(root, rel, spec)
 	if err != nil {
 		return row{}, err
 	}
@@ -166,7 +173,8 @@ func measure(spec languageSpec, root string, limit int) (row, error) {
 		language: spec.name,
 		root:     root,
 		hash:     listHash(rel),
-		errors:   errs,
+		errors:   len(errored),
+		errored:  errored,
 	}, nil
 }
 
@@ -246,22 +254,30 @@ func treeErrored(hasError, stoppedEarly bool) bool {
 // countParseErrors parses each selected file with the grammar the chunker uses
 // for its extension and returns how many produced an error tree.
 func countParseErrors(root string, paths []string, spec languageSpec) (int, error) {
-	errs := 0
+	errored, err := erroredFiles(root, paths, spec)
+	return len(errored), err
+}
+
+// erroredFiles parses each selected file with the grammar the chunker uses for
+// its extension and returns the paths that produced an error tree, in the order
+// given.
+func erroredFiles(root string, paths []string, spec languageSpec) ([]string, error) {
+	var errored []string
 	for _, rel := range paths {
 		ext := strings.TrimPrefix(filepath.Ext(rel), ".")
 		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		failed, err := hasParseError(content, spec.grammarFor(ext))
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if failed {
-			errs++
+			errored = append(errored, rel)
 		}
 	}
-	return errs, nil
+	return errored, nil
 }
 
 // gotreesitterVersion returns the exact gotreesitter module version the binary
@@ -292,4 +308,21 @@ func printTable(w io.Writer, rows []row, version string) {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\n", r.language, r.root, v, r.hash, r.errors)
 	}
 	tw.Flush()
+}
+
+// printErroredFiles writes, after a blank line, one section per row naming its
+// errored paths. A language with none says so, so an empty list is not mistaken
+// for a language that was not measured.
+func printErroredFiles(w io.Writer, rows []row) {
+	fmt.Fprintln(w)
+	for _, r := range rows {
+		if len(r.errored) == 0 {
+			fmt.Fprintf(w, "%s errored files (0): none\n", r.language)
+			continue
+		}
+		fmt.Fprintf(w, "%s errored files (%d):\n", r.language, len(r.errored))
+		for _, p := range r.errored {
+			fmt.Fprintf(w, "  %s\n", p)
+		}
+	}
 }
