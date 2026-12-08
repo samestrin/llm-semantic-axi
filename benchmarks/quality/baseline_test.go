@@ -256,6 +256,36 @@ func TestLoadResultsRefusesAnEmptyBaseline(t *testing.T) {
 	}
 }
 
+// Defends LoadResults against a missing baseline reading as no baseline to
+// hold: the gate must fail, not pass with nothing to compare.
+func TestLoadResultsFailsOnAMissingPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ResultsFile)
+	if r, err := LoadResults(path); err == nil {
+		t.Fatalf("LoadResults of a missing file returned %+v and no error", r)
+	}
+}
+
+// Defends WriteResults against writing a baseline with no mode in it, or a
+// report with no baseline under it: results with nothing to render write
+// neither file.
+func TestWriteResultsWithNoModesWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ResultsFile)
+	for name, r := range map[string]*Results{
+		"nil modes":   {Model: "m", Dimensions: 4, CorpusCommit: "abc"},
+		"empty modes": {Model: "m", Dimensions: 4, CorpusCommit: "abc", Modes: map[Mode]*Report{}},
+	} {
+		if err := WriteResults(path, r); err == nil {
+			t.Errorf("%s: WriteResults returned no error", name)
+		}
+		for _, file := range []string{path, filepath.Join(dir, ReportFile)} {
+			if _, err := os.Stat(file); !os.IsNotExist(err) {
+				t.Errorf("%s: %s was written: %v", name, filepath.Base(file), err)
+			}
+		}
+	}
+}
+
 // Defends the report renderer: every mode that ran gets its figures on the
 // 0-100 scale the summary prints, and a mode that did not run is named as
 // skipped rather than left out.

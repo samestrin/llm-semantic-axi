@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `docs/demo/render.sh` renders the demo GIF through VHS and refuses to start when JetBrains Mono is not installed (VHS silently falls back to a serif font, which once shipped a wrong-font GIF) or when `vhs`, `ttyd` or `ffmpeg` is missing from PATH; a test with a stubbed `fc-list` proves a missing font stops the render before `vhs` runs. `docs/demo/README.md` and `docs/release-checklist.md` now say to run the script instead of `vhs` directly.
+
 - `docs/gotreesitter-rollback.md` records a guarded rollback to gotreesitter v0.13.4 and chunking version 1, with a real SQLite rehearsal showing that incremental indexing of a version-2 index is refused before `llm-semantic index --force` rebuilds it and search reports `state: fresh`.
 
 - `make bench-quality` scores each search-quality mode offline from the committed embedding cache and prints recall@5, recall@10, MRR and nDCG@10 (0 to 100) per mode; it writes nothing, and names the hybrid + reranker mode as skipped when `LLM_SEMANTIC_RERANKER_API_URL` is unset. `make bench-quality-write` runs the same scoring and rewrites `benchmarks/results-quality.json`; it is the one rebaseline command. `make bench-quality-generate` rebuilds the cache from the real model at `LLM_SEMANTIC_API_URL`, refuses to run without one, and prints the model, dimensions and vector count it wrote.

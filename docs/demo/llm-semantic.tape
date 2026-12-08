@@ -1,6 +1,6 @@
 # VHS tape: a real llm-semantic session, under 30 seconds.
-# Render from the repository root: vhs docs/demo/llm-semantic.tape
-# Needs the release binaries on PATH and a live embedding endpoint; see docs/demo/README.md.
+# Render from the repository root: docs/demo/render.sh
+# Needs a live embedding endpoint and an existing index; see docs/demo/README.md.
 # The index must already exist: the tape runs only the three queries.
 
 Output docs/demo/llm-semantic.gif
