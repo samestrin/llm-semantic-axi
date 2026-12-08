@@ -563,7 +563,7 @@ func defaultSelection() SelectionMetadata {
 	return SelectionMetadata{
 		Source: "old index only", ResolvedCallees: resolvedCalleeLimit, EvenNames: evenNameLimit,
 		CallerIdentity: "distinct repository-relative source path and name",
-		EvenPositions:  "sort every named chunk by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
+		EvenPositions:  "sort every named chunk in the selected corpus language by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
 		Deduplication:  "union resolved-callee and even-position names, then sort and deduplicate bytewise",
 	}
 }
@@ -585,6 +585,18 @@ func selectQuerySet(ctx context.Context, oldDir string, corpus Corpus) (QuerySet
 	}
 	queries.Languages = []LanguageQueries{{Language: corpus.Language, Queries: names}}
 	return queries, nil
+}
+
+func orderNamedChunks(named []semantic.Chunk) {
+	sort.Slice(named, func(i, j int) bool {
+		if named[i].Name != named[j].Name {
+			return named[i].Name < named[j].Name
+		}
+		if named[i].FilePath != named[j].FilePath {
+			return named[i].FilePath < named[j].FilePath
+		}
+		return named[i].ID < named[j].ID
+	})
 }
 
 func selectLanguageQueries(ctx context.Context, storage *semantic.SQLiteStorage, language string, calleeLimit, evenLimit int) ([]string, error) {
@@ -651,15 +663,7 @@ func selectLanguageQueries(ctx context.Context, storage *semantic.SQLiteStorage,
 		ranked = ranked[:calleeLimit]
 	}
 
-	sort.Slice(named, func(i, j int) bool {
-		if named[i].Name != named[j].Name {
-			return named[i].Name < named[j].Name
-		}
-		if named[i].FilePath != named[j].FilePath {
-			return named[i].FilePath < named[j].FilePath
-		}
-		return named[i].ID < named[j].ID
-	})
+	orderNamedChunks(named)
 	selected := make(map[string]bool)
 	for _, item := range ranked {
 		selected[item.name] = true

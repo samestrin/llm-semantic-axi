@@ -11,7 +11,7 @@
     "resolved_callees": 20,
     "even_names": 20,
     "caller_identity": "distinct repository-relative source path and name",
-    "even_positions": "sort every named chunk by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
+    "even_positions": "sort every named chunk in the selected corpus language by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
     "deduplication": "union resolved-callee and even-position names, then sort and deduplicate bytewise"
   },
   "languages": [

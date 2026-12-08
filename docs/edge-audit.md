@@ -18,7 +18,7 @@ edge-audit select \
   -output benchmarks/cmd/edge-audit/queries/go.json
 ```
 
-Selection uses only the old index. It takes the 20 resolved callee names with the most distinct callers, where a caller's identity is its repository-relative source path and name, and ties break by name. It adds names at 20 bytewise-even positions over all named chunks, then sorts and deduplicates the union. PHP, Ruby, C and C++ have no edge chunker, so selection writes no queries for them. `-limitation` records any corpus or old-index limitation in the generated metadata; it must not be used to make an incomplete run look complete.
+Selection uses only the old index. It takes the 20 resolved callee names with the most distinct callers, where a caller's identity is its repository-relative source path and name, and ties break by name. It adds names at 20 bytewise-even positions over all named chunks in the selected corpus language, then sorts and deduplicates the union. PHP, Ruby, C and C++ have no edge chunker, so selection writes no queries for them. `-limitation` records any corpus or old-index limitation in the generated metadata; it must not be used to make an incomplete run look complete.
 
 The committed C# queries come from 298 processed files in the pinned first-300 list. `.github/workflows/scripts/fetch-build-binlogs.cs` is withheld by the indexer's hidden-directory rule. The pre-upgrade gotreesitter v0.13.4 parser exhausts memory on `src/Analyzers/CSharp/CodeFixes/MisplacedUsingDirectives/MisplacedUsingDirectivesCodeFixProvider.cs`, so that file is excluded too. Both limitations are recorded in `selection.limitations`. This is the same known parser failure recorded by Epic 49's parse audit, not a successful 300-file C# index.
 
