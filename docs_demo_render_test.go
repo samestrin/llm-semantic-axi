@@ -153,6 +153,70 @@ func TestRenderShStopsBeforeVhsWhenFontListedUnderAnotherName(t *testing.T) {
 	}
 }
 
+// bigFontListStub is an fc-list from a font-rich machine (the demo is
+// rendered on macOS): hundreds of kilobytes of output, with JetBrains Mono
+// listed early. `grep -q` exits at the first match, so a piped fc-list is
+// killed by SIGPIPE, and `set -o pipefail` turns that into a false
+// "font not installed" — the exact bug that must stay impossible.
+const bigFontListStub = `echo "JetBrains Mono:style=Regular"
+i=0
+while [ "$i" -lt 8000 ]; do
+  echo "Some Font Face $i:style=Regular"
+  i=$((i+1))
+done
+`
+
+// TestRenderShAcceptsFontInLargeFontList: a font list far bigger than the
+// pipe buffer that lists JetBrains Mono early must pass the font check and
+// reach the render, not die reporting the font missing.
+func TestRenderShAcceptsFontInLargeFontList(t *testing.T) {
+	stubs := renderToolStubs()
+	stubs["fc-list"] = bigFontListStub
+	bin := renderStubBin(t, stubs)
+	out, markers, code := runRenderSh(t, bin)
+
+	if code != 0 {
+		t.Fatalf("render.sh exited %d although fc-list lists JetBrains Mono:\n%s", code, out)
+	}
+	if strings.Contains(out, "not installed") {
+		t.Errorf("render.sh reported the font missing although it is listed:\n%s", out)
+	}
+	var vhsCalled bool
+	for _, line := range markerLines(t, markers) {
+		if strings.Contains(line, "/vhs ") {
+			vhsCalled = true
+		}
+	}
+	if !vhsCalled {
+		t.Errorf("render.sh never reached vhs with the font installed:\n%s", out)
+	}
+}
+
+// TestRenderShReportsFcListFailure: fc-list itself failing is a tool
+// failure, not a missing font. The error must say so, and the script must
+// stop before running anything.
+func TestRenderShReportsFcListFailure(t *testing.T) {
+	stubs := renderToolStubs()
+	stubs["fc-list"] = `echo "fc-list: fontconfig is broken" >&2
+exit 3
+`
+	bin := renderStubBin(t, stubs)
+	out, markers, code := runRenderSh(t, bin)
+
+	if code == 0 {
+		t.Fatalf("render.sh exited 0 although fc-list failed:\n%s", out)
+	}
+	if !strings.Contains(out, "fc-list failed") {
+		t.Errorf("error does not report the fc-list failure:\n%s", out)
+	}
+	if strings.Contains(out, "is not installed") {
+		t.Errorf("a failing fc-list was reported as a missing font:\n%s", out)
+	}
+	if lines := markerLines(t, markers); len(lines) > 0 {
+		t.Errorf("render.sh ran a tool after fc-list failed:\n%s", lines)
+	}
+}
+
 // TestRenderShRequiresVhsTtydFfmpeg: a missing vhs, ttyd or ffmpeg must stop
 // the script with an error naming the tool, before the build.
 func TestRenderShRequiresVhsTtydFfmpeg(t *testing.T) {
