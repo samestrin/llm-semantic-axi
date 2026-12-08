@@ -509,6 +509,114 @@ func TestIndexManager_UnreadableFileLeavesLastIndex(t *testing.T) {
 	}
 }
 
+// TestIndexManager_ForcedFailureRecordsIncompleteLastIndex defends the version
+// record's survival across a failed forced rebuild. A version-1 index cleared by
+// the current version gets an incomplete current-version record immediately, and
+// only a complete full-scan Update or Index replaces it with a commit-bearing record.
+func TestIndexManager_ForcedFailureRecordsIncompleteLastIndex(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a file with no permissions")
+	}
+	repo := t.TempDir()
+	gitRun(t, repo, "init")
+	commitGoFile(t, repo, "one.go", "One")
+	commitGoFile(t, repo, "two.go", "Two")
+	ctx := context.Background()
+	storage := newFileStorage(t)
+
+	if _, err := managerAt(storage, LegacyChunkingVersion).Index(ctx, repo, IndexOptions{}); err != nil {
+		t.Fatalf("Index() at version 1 error = %v", err)
+	}
+	if got := mustLastIndex(t, storage); got.ChunkingVersion != LegacyChunkingVersion || got.Incomplete {
+		t.Fatalf("version-1 Index() record = %+v, want complete version 1", *got)
+	}
+
+	unreadable := filepath.Join(repo, "two.go")
+	if err := os.Chmod(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0644) })
+	forced := managerAt(storage, CurrentChunkingVersion)
+	result, err := forced.Index(ctx, repo, IndexOptions{Force: true})
+	if err != nil {
+		t.Fatalf("Index(--force) error = %v", err)
+	}
+	if len(result.Errors) == 0 {
+		t.Fatal("Index(--force) reported no file errors; the test needs two.go to be unreadable")
+	}
+	got := mustLastIndex(t, storage)
+	if got.ChunkingVersion != CurrentChunkingVersion || !got.Incomplete || got.Commit != "" {
+		t.Errorf("after failed forced rebuild: record = %+v, want incomplete current version with empty commit", *got)
+	}
+	if got.ParserVersion != GotreesitterVersion {
+		t.Errorf("ParserVersion = %q, want %q", got.ParserVersion, GotreesitterVersion)
+	}
+	if got.IndexedAt.IsZero() || got.Root != repo {
+		t.Errorf("partial record has IndexedAt %v and Root %q, want a valid time and %q", got.IndexedAt, got.Root, repo)
+	}
+	if err := CheckChunkingVersion(ctx, storage, CurrentChunkingVersion); err != nil {
+		t.Errorf("CheckChunkingVersion() with incomplete current record error = %v", err)
+	}
+
+	if err := os.Chmod(unreadable, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forced.Update(ctx, repo, UpdateOptions{Domain: "code"}); err != nil {
+		t.Fatalf("Update() after failed forced rebuild error = %v", err)
+	}
+	got = mustLastIndex(t, storage)
+	if got.Incomplete || got.Commit != gitHead(t, repo) || got.ChunkingVersion != CurrentChunkingVersion {
+		t.Errorf("after complete Update(): record = %+v, want complete current record at HEAD", *got)
+	}
+
+	if err := os.Chmod(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forced.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
+		t.Fatalf("second Index(--force) error = %v", err)
+	}
+	if got := mustLastIndex(t, storage); !got.Incomplete || got.Commit != "" {
+		t.Fatalf("second failed forced rebuild record = %+v, want incomplete with empty commit", *got)
+	}
+	if err := os.Chmod(unreadable, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forced.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
+		t.Fatalf("complete Index(--force) error = %v", err)
+	}
+	got = mustLastIndex(t, storage)
+	if got.Incomplete || got.Commit != gitHead(t, repo) || got.ChunkingVersion != CurrentChunkingVersion {
+		t.Errorf("after complete Index(): record = %+v, want complete current record at HEAD", *got)
+	}
+}
+
+// TestIndexManager_ForcedLastIndexWriteFailureIsReported defends the partial
+// record write immediately after Clear: when that write fails, the forced run
+// returns the storage error instead of continuing to a silent file failure.
+func TestIndexManager_ForcedLastIndexWriteFailureIsReported(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a file with no permissions")
+	}
+	repo := t.TempDir()
+	gitRun(t, repo, "init")
+	commitGoFile(t, repo, "one.go", "One")
+	unreadable := filepath.Join(repo, "one.go")
+	if err := os.Chmod(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0644) })
+
+	boom := errors.New("disk full")
+	storage := &lastIndexStorage{Storage: newFileStorage(t), setErr: boom}
+	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
+	if _, err := mgr.Index(context.Background(), repo, IndexOptions{Force: true}); !errors.Is(err, boom) {
+		t.Errorf("Index(--force) error = %v, want the immediate SetLastIndex failure", err)
+	}
+	if storage.sets != 1 {
+		t.Errorf("SetLastIndex() calls = %d, want one immediately after Clear", storage.sets)
+	}
+}
+
 // cancellingEmbedder cancels the run's context on its first batch, as a Ctrl-C
 // arriving after the index has started (and so after a --force Clear) would.
 type cancellingEmbedder struct {
@@ -521,11 +629,11 @@ func (c *cancellingEmbedder) EmbedBatch(ctx context.Context, texts []string) ([]
 	return nil, context.Canceled
 }
 
-// TestIndexManager_InterruptedForceIndexDropsLastIndex defends against a partial index
-// reading as current on either backend: `index --force` clears the index, so if the run
-// then stops (cancelled, or an embed error) the previous record must not survive over
-// what is left, and the staleness check must say it does not know.
-func TestIndexManager_InterruptedForceIndexDropsLastIndex(t *testing.T) {
+// TestIndexManager_InterruptedForceIndexKeepsIncompleteLastIndex defends against a
+// partial index reading as current on either backend: `index --force` records the new
+// chunking version immediately after Clear, and cancellation or an embed error leaves
+// that incomplete record in place rather than reviving the old commit or dropping it.
+func TestIndexManager_InterruptedForceIndexKeepsIncompleteLastIndex(t *testing.T) {
 	backends := map[string]func(t *testing.T) Storage{
 		"sqlite": func(t *testing.T) Storage { return newFileStorage(t) },
 		"qdrant": func(t *testing.T) Storage {
@@ -566,16 +674,16 @@ func TestIndexManager_InterruptedForceIndexDropsLastIndex(t *testing.T) {
 					t.Fatal("Index(--force) error = nil; the test needs the run to be interrupted")
 				}
 
-				got, err := storage.GetLastIndex(context.Background())
-				if err != nil {
-					t.Fatalf("GetLastIndex() error = %v", err)
+				got := mustLastIndex(t, storage)
+				if !got.Incomplete || got.Commit != "" || got.ChunkingVersion != CurrentChunkingVersion {
+					t.Errorf("GetLastIndex() after interrupted --force = %+v, want incomplete current version with empty commit", *got)
 				}
-				if got != nil {
-					t.Errorf("GetLastIndex() after interrupted --force = %+v, want nil", got)
+				if got.ParserVersion != GotreesitterVersion || got.IndexedAt.IsZero() || got.Root != repo {
+					t.Errorf("incomplete record = %+v, want parser version, valid time and root", *got)
 				}
 				s := CheckStaleness(context.Background(), storage, repo)
-				if s.State != StalenessUnknown || s.Reason != StalenessReasonNoRecord {
-					t.Errorf("CheckStaleness() = %s/%s, want %s/%s", s.State, s.Reason, StalenessUnknown, StalenessReasonNoRecord)
+				if s.State != StalenessUnknown || s.Reason != StalenessReasonIncompleteRebuild {
+					t.Errorf("CheckStaleness() = %s/%s, want %s/%s", s.State, s.Reason, StalenessUnknown, StalenessReasonIncompleteRebuild)
 				}
 			})
 		}

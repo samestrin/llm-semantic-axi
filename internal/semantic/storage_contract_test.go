@@ -34,6 +34,7 @@ const (
 	kindString payloadKind = "string"
 	kindInt    payloadKind = "int"
 	kindDouble payloadKind = "double"
+	kindBool   payloadKind = "bool"
 )
 
 // contractPayloads is the payload contract of every point kind: the exact key
@@ -97,6 +98,7 @@ var contractPayloads = map[string]map[string]payloadKind{
 		"root":             kindString,
 		"chunking_version": kindInt,
 		"parser_version":   kindString,
+		"incomplete":       kindBool,
 	},
 }
 
@@ -124,7 +126,7 @@ var contractSections = map[string]string{
 }
 
 // kindOf reports the documented type of a stored Qdrant value, or "" for a
-// value of any other kind (bool, list, struct, null).
+// value of any other kind (list, struct, null).
 func kindOf(v *qdrant.Value) payloadKind {
 	switch v.GetKind().(type) {
 	case *qdrant.Value_StringValue:
@@ -133,6 +135,8 @@ func kindOf(v *qdrant.Value) payloadKind {
 		return kindInt
 	case *qdrant.Value_DoubleValue:
 		return kindDouble
+	case *qdrant.Value_BoolValue:
+		return kindBool
 	}
 	return ""
 }
@@ -257,6 +261,7 @@ func TestStorageContract_PayloadKeysAndTypesPerPointKind(t *testing.T) {
 		Root:            "/repo",
 		ChunkingVersion: CurrentChunkingVersion,
 		ParserVersion:   GotreesitterVersion,
+		Incomplete:      true,
 	}); err != nil {
 		t.Fatalf("SetLastIndex: %v", err)
 	}

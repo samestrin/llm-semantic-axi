@@ -22,14 +22,15 @@ const (
 
 // Reasons a staleness is unknown.
 const (
-	StalenessReasonNoRecord      = "no_record"      // nothing recorded: indexed before the record existed
-	StalenessReasonUnsupported   = "unsupported"    // the storage backend cannot record it
-	StalenessReasonReadFailed    = "read_failed"    // the record could not be read
-	StalenessReasonNotGit        = "not_git"        // the directory is not in a git repository
-	StalenessReasonNoCommit      = "no_commit"      // indexed outside git, so no commit to compare
-	StalenessReasonNoHead        = "no_head"        // the repository has no commits
-	StalenessReasonCommitUnknown = "commit_unknown" // the recorded commit is missing or not an ancestor of HEAD
-	StalenessReasonGitFailed     = "git_failed"     // git could not be run, or a git command failed
+	StalenessReasonNoRecord          = "no_record"          // nothing recorded: indexed before the record existed
+	StalenessReasonUnsupported       = "unsupported"        // the storage backend cannot record it
+	StalenessReasonReadFailed        = "read_failed"        // the record could not be read
+	StalenessReasonNotGit            = "not_git"            // the directory is not in a git repository
+	StalenessReasonNoCommit          = "no_commit"          // indexed outside git, so no commit to compare
+	StalenessReasonIncompleteRebuild = "incomplete_rebuild" // a forced rebuild stopped before completion
+	StalenessReasonNoHead            = "no_head"            // the repository has no commits
+	StalenessReasonCommitUnknown     = "commit_unknown"     // the recorded commit is missing or not an ancestor of HEAD
+	StalenessReasonGitFailed         = "git_failed"         // git could not be run, or a git command failed
 )
 
 // StalenessReasonChunkerChanged is the reason a stale index was built by another
@@ -102,6 +103,10 @@ func checkStaleness(ctx context.Context, storage Storage, dir string, current in
 		return unknownStaleness(StalenessReasonReadFailed, err)
 	case last == nil:
 		return unknownStaleness(StalenessReasonNoRecord, nil)
+	case last.Incomplete:
+		s := unknownStaleness(StalenessReasonIncompleteRebuild, nil)
+		s.IndexedAt = last.IndexedAt
+		return s
 	}
 
 	if last.Root != "" {
