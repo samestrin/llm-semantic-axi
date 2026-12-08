@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "corpus": {
+    "language": "python",
+    "repo_url": "https://github.com/psf/requests",
+    "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+    "root": "."
+  },
+  "selection": {
+    "source": "old index only",
+    "resolved_callees": 20,
+    "even_names": 20,
+    "caller_identity": "distinct repository-relative source path and name",
+    "even_positions": "sort every named chunk by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
+    "deduplication": "union resolved-callee and even-position names, then sort and deduplicate bytewise"
+  },
+  "languages": [
+    {
+      "language": "python",
+      "queries": [
+        "BaseAdapter",
+        "CaseInsensitiveDict",
+        "InvalidSchema",
+        "LookupDict",
+        "MissingSchema",
+        "MockRequest",
+        "MockResponse",
+        "Server",
+        "TestAddressInNetwork",
+        "UnrewindableBodyError",
+        "VersionedPackage",
+        "__init__",
+        "_accept_connection",
+        "_close_server_sock_ignore_errors",
+        "_create_socket_and_bind",
+        "_handle_requests",
+        "_init",
+        "auth",
+        "consume_socket_content",
+        "cookies",
+        "get_host",
+        "httpbin",
+        "info",
+        "init_poolmanager",
+        "is_prepared",
+        "prepare_url",
+        "request",
+        "sessions",
+        "super_len",
+        "test_basic_response",
+        "test_get",
+        "test_invalid_url",
+        "test_pragmas",
+        "test_requote_uri_with_unquoted_percents",
+        "test_unicode_is_ascii",
+        "test_utils",
+        "to_native_string",
+        "utils"
+      ]
+    }
+  ]
+}

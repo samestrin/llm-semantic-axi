@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "corpus": {
+    "language": "javascript",
+    "repo_url": "https://github.com/lodash/lodash",
+    "commit": "2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8",
+    "root": "."
+  },
+  "selection": {
+    "source": "old index only",
+    "resolved_callees": 20,
+    "even_names": 20,
+    "caller_identity": "distinct repository-relative source path and name",
+    "even_positions": "sort every named chunk by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
+    "deduplication": "union resolved-callee and even-position names, then sort and deduplicate bytewise"
+  },
+  "languages": [
+    {
+      "language": "javascript",
+      "queries": [
+        "\u003cmodule\u003e",
+        "Hash",
+        "autoLink",
+        "baseArity",
+        "baseAry",
+        "baseConvert",
+        "browserConvert",
+        "cloneArray",
+        "createCloner",
+        "flatSpread",
+        "getTemplate",
+        "isAlias",
+        "isCategory",
+        "isThru",
+        "lodash.min",
+        "npmLink",
+        "postprocess",
+        "removeHorizontalRules",
+        "removeMarkyAttributes",
+        "renameLodashId",
+        "repairMarkyHeaders",
+        "test",
+        "wrapImmutable"
+      ]
+    }
+  ]
+}

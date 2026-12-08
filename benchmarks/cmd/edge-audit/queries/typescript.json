@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "corpus": {
+    "language": "typescript",
+    "repo_url": "https://github.com/vuejs/core",
+    "commit": "5cef53d1a8de26cde91e4d2ee0ac26104875679e",
+    "root": "."
+  },
+  "selection": {
+    "source": "old index only",
+    "resolved_callees": 20,
+    "even_names": 20,
+    "caller_identity": "distinct repository-relative source path and name",
+    "even_positions": "sort every named chunk by name, path and chunk ID bytewise; choose floor(i*N/min(20,N)) for i=0..min(20,N)-1",
+    "deduplication": "union resolved-callee and even-position names, then sort and deduplicate bytewise"
+  },
+  "languages": [
+    {
+      "language": "typescript",
+      "queries": [
+        "\u003cmodule\u003e",
+        "CoreCompilerError",
+        "LegacyPublicInstance",
+        "SFCTemplateCompileResults",
+        "String",
+        "Suspense.spec",
+        "TestFn",
+        "apiWatch.spec",
+        "assertCode",
+        "createAppContext",
+        "createCallExpression",
+        "createCompilerError",
+        "createObjectProperty",
+        "createSimpleExpression",
+        "defineComponent.test-d",
+        "describe",
+        "effect",
+        "expectType",
+        "findDir",
+        "genAssets",
+        "genNode",
+        "generate",
+        "handleInAttrValue",
+        "hydration.spec",
+        "isFnExpressionBrowser",
+        "isReactive",
+        "isReadonly",
+        "isShallow",
+        "nextTick",
+        "onWatcherCleanup",
+        "readonly",
+        "resolveArrayElementType",
+        "ssrTransformTransitionGroup",
+        "test",
+        "toRaw",
+        "transform",
+        "transformExpression"
+      ]
+    }
+  ]
+}
