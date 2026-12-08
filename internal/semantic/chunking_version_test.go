@@ -232,6 +232,30 @@ func TestQdrantStorage_LastIndexRejectsCorruptChunkingVersion(t *testing.T) {
 	}
 }
 
+// TestQdrantStorage_LastIndexRejectsCorruptIncomplete defends against a mangled
+// incomplete marker reading as false and making a partial record look complete.
+func TestQdrantStorage_LastIndexRejectsCorruptIncomplete(t *testing.T) {
+	storage, fq := newFakeQdrantStorage(t, "incomplete_corrupt", 4)
+	if _, err := fq.Upsert(context.Background(), &qdrant.UpsertPoints{
+		CollectionName: "incomplete_corrupt",
+		Points: []*qdrant.PointStruct{{
+			Id:      qdrant.NewID(lastIndexID()),
+			Vectors: qdrant.NewVectors(0, 0, 0, 0),
+			Payload: map[string]*qdrant.Value{
+				"type":       qdrant.NewValueString("last_index"),
+				"commit":     qdrant.NewValueString(""),
+				"indexed_at": qdrant.NewValueString(recordedIndexTime.Format(time.RFC3339Nano)),
+				"incomplete": qdrant.NewValueString("yes"),
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storage.GetLastIndex(context.Background()); err == nil {
+		t.Errorf("GetLastIndex() = %+v, nil; want an error for a non-boolean incomplete", got)
+	}
+}
+
 // TestCheckChunkingVersion defends the compatibility rule on both backends: an empty
 // index with no record may take any version; a nonempty index with no record, or a
 // record with no version, is legacy version 1 (not current); a recorded version must

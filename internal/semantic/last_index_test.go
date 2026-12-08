@@ -682,8 +682,8 @@ func TestIndexManager_InterruptedForceIndexKeepsIncompleteLastIndex(t *testing.T
 					t.Errorf("incomplete record = %+v, want parser version, valid time and root", *got)
 				}
 				s := CheckStaleness(context.Background(), storage, repo)
-				if s.State != StalenessUnknown || s.Reason != StalenessReasonNoCommit {
-					t.Errorf("CheckStaleness() = %s/%s, want %s/%s", s.State, s.Reason, StalenessUnknown, StalenessReasonNoCommit)
+				if s.State != StalenessUnknown || s.Reason != StalenessReasonIncompleteRebuild {
+					t.Errorf("CheckStaleness() = %s/%s, want %s/%s", s.State, s.Reason, StalenessUnknown, StalenessReasonIncompleteRebuild)
 				}
 			})
 		}

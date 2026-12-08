@@ -6,7 +6,7 @@ The search family (`search`, its profile aliases, `multisearch`, `callers`, `ref
 - `--plain` output ends with a line such as `Index is stale: 3 commits behind HEAD, 1 uncommitted file changed (indexed at 1a2b3c4d5e6f on 2026-11-02T19:37:48Z). Run llm-semantic index <path> to bring it up to date.` — or `Index staleness unknown: <reason>...` when it cannot be measured.
 - `--json` (with or without `--min`) keeps its stdout schema unchanged so existing scripts keep working; the same line goes to **stderr** instead, so the JSON stays parseable.
 - A fresh index prints no line. Only TOON says `fresh`, because that is the output an agent branches on.
-- The record is written only by an `index` or `index-update` in which every file indexed. A run where any file failed leaves the previous record in place, so the index keeps reporting how far behind it was.
+- A complete `index` or `index-update` writes the record only when every file indexed. An ordinary run where any file failed leaves the previous record in place, so the index keeps reporting how far behind it was. A forced run writes an incomplete record immediately after clearing; if it then fails or is cancelled, staleness is `unknown` with reason `incomplete_rebuild`, and the plain explanation says to finish it with `llm-semantic index --force` rather than claiming the index was built outside git.
 
 ## After the chunking version changes
 
@@ -19,7 +19,7 @@ An index records the chunking version that built it (see [storage-contract.md](s
 - `--plain` ends with a line such as ``Index is stale: it was built with chunking version 1 (legacy: no version recorded) (indexed at 1a2b3c4d5e6f on 2026-11-02T19:37:48Z), but this llm-semantic chunks with version 2, so these results come from chunks this version would not produce. Run `llm-semantic index --force` to rebuild it.``
 - `--json` (with or without `--min`) keeps its stdout schema; the same line goes to stderr.
 - `index-status` shows the requirement: plain prints `Rebuild required: ...` with both versions and `llm-semantic index --force`; `--json` adds `rebuild_required` with `reason: chunker_changed`, `indexed_chunking_version`, `current_chunking_version`, `legacy_chunking` (legacy only) and `command: llm-semantic index --force`, absent when the versions match; TOON adds the same and its `help[]` offers only the rebuild, since `index-update` would be refused. If the version cannot be read, `index-status` fails rather than report a healthy index.
-- `index` without `--force` and every `index-update` refuse to write, naming the same command. `llm-semantic index --force` clears the index, rebuilds it, and records the current version when it completes; after that the staleness is measured by git again.
+- `index` without `--force` and every `index-update` refuse to write, naming the same command. `llm-semantic index --force` clears the index and immediately records the current version as incomplete; a complete rebuild clears that marker, after which staleness is measured by git again.
 - If the index's contents cannot be read while deciding, the staleness is `unknown` with reason `read_failed`, never `fresh`.
 
 For the reverse transition—restoring gotreesitter v0.13.4 and chunking version 1 over a version-2 index—see [the guarded rollback runbook](gotreesitter-rollback.md), including its rehearsed refusal and forced rebuild.
