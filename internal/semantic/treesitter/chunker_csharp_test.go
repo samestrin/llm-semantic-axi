@@ -3,6 +3,7 @@ package treesitter
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -647,4 +648,68 @@ func TestCSharpRefs_UsingDirectives(t *testing.T) {
 	if got := csharpRefStrings(t, "using System;\n"); len(got) != 0 {
 		t.Errorf("a file of usings alone recorded %v, want none", got)
 	}
+}
+
+// Defends the two same-file Roslyn call edges lost with gotreesitter v0.58.0.
+// These are the pinned declarations and invocations. A same-named method in the
+// asynchronous provider must not make the synchronous class's direct calls
+// ambiguous or capture either resolved edge.
+func TestCSharpRefs_RoslynFixMethodReturnTypeCallers(t *testing.T) {
+	src := `internal sealed class CSharpMakeMethodSynchronousCodeFixProvider() : AbstractMakeMethodSynchronousCodeFixProvider
+{
+    private static SyntaxNode FixMethod(IMethodSymbol methodSymbol, MethodDeclarationSyntax method, KnownTaskTypes knownTypes)
+    {
+        var newReturnType = FixMethodReturnType(methodSymbol, method.ReturnType, knownTypes);
+        return RemoveAsyncModifierHelpers.WithoutAsyncModifier(method, newReturnType);
+    }
+
+    private static SyntaxNode FixLocalFunction(IMethodSymbol methodSymbol, LocalFunctionStatementSyntax localFunction, KnownTaskTypes knownTypes)
+    {
+        var newReturnType = FixMethodReturnType(methodSymbol, localFunction.ReturnType, knownTypes);
+        return RemoveAsyncModifierHelpers.WithoutAsyncModifier(localFunction, newReturnType);
+    }
+
+    private static TypeSyntax FixMethodReturnType(IMethodSymbol methodSymbol, TypeSyntax returnTypeSyntax, KnownTaskTypes knownTypes)
+    {
+        return returnTypeSyntax;
+    }
+}
+`
+	got := strings.Join(csharpRefStrings(t, src), ",")
+	want := "FixLocalFunction calls:FixMethodReturnType,FixMethod calls:FixMethodReturnType"
+	if got != want {
+		t.Errorf("refs = %q, want %q", got, want)
+	}
+
+	storage, mgr, dir := newRefIndex(t, "cs")
+	writePython(t, dir, "sync.cs", src)
+	writePython(t, dir, "async.cs", `internal sealed class CSharpMakeMethodAsynchronousCodeFixProvider
+{
+    private static TypeSyntax FixMethodReturnType(IMethodSymbol methodSymbol, TypeSyntax returnTypeSyntax, KnownTaskTypes knownTypes)
+    {
+        return returnTypeSyntax;
+    }
+}
+`)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, ch := range chunks {
+		if ch.Name != "FixMethodReturnType" || filepath.Base(ch.FilePath) != "sync.cs" {
+			continue
+		}
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 2 {
+			t.Errorf("FixMethodReturnType has %d resolved callers, want FixMethod and FixLocalFunction: %+v", len(callers), callers)
+		}
+		return
+	}
+	t.Fatal("same-file FixMethodReturnType chunk was not indexed")
 }

@@ -423,3 +423,142 @@ func TestPythonRefs_CallInsideAFallbackWindowYieldsNoEdge(t *testing.T) {
 		}
 	}
 }
+
+// Defends the seven requests.api wrapper edges lost with gotreesitter v0.58.0.
+// These signatures and calls are the pinned psf/requests shapes. The raw calls
+// survive, but Session.request makes their old global-name resolution ambiguous;
+// the direct same-file function must win without selecting the method.
+func TestPythonRefs_RequestsAPIWrappersResolveRequest(t *testing.T) {
+	storage, mgr, dir := newPythonIndex(t)
+	writePython(t, dir, "api.py", `def request(
+    method: str, url: _t.UriType, **kwargs: Unpack[_t.RequestKwargs]
+) -> Response:
+    return session.request(method=method, url=url, **kwargs)
+
+
+def get(
+    url: _t.UriType, params: _t.ParamsType = None, **kwargs: Unpack[_t.GetKwargs]
+) -> Response:
+    return request("get", url, params=params, **kwargs)
+
+
+def options(url: _t.UriType, **kwargs: Unpack[_t.RequestKwargs]) -> Response:
+    return request("options", url, **kwargs)
+
+
+def head(url: _t.UriType, **kwargs: Unpack[_t.RequestKwargs]) -> Response:
+    kwargs.setdefault("allow_redirects", False)
+    return request("head", url, **kwargs)
+
+
+def post(
+    url: _t.UriType,
+    data: _t.DataType = None,
+    json: _t.JsonType = None,
+    **kwargs: Unpack[_t.PostKwargs],
+) -> Response:
+    return request("post", url, data=data, json=json, **kwargs)
+
+
+def put(
+    url: _t.UriType, data: _t.DataType = None, **kwargs: Unpack[_t.DataKwargs]
+) -> Response:
+    return request("put", url, data=data, **kwargs)
+
+
+def patch(
+    url: _t.UriType, data: _t.DataType = None, **kwargs: Unpack[_t.DataKwargs]
+) -> Response:
+    return request("patch", url, data=data, **kwargs)
+
+
+def delete(url: _t.UriType, **kwargs: Unpack[_t.RequestKwargs]) -> Response:
+    return request("delete", url, **kwargs)
+`)
+	writePython(t, dir, "sessions.py", `class Session:
+    def request(self, method, url, **kwargs):
+        pass
+`)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	got := storedRefs(t, storage)
+	for _, caller := range []string{"get", "options", "head", "post", "put", "patch", "delete"} {
+		if edges := got[caller]; len(edges) != 1 || edges[0] != "calls:request" {
+			t.Errorf("%s edges = %v, want its direct request call", caller, edges)
+		}
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, ch := range chunks {
+		if ch.Name != "request" || ch.Type != semantic.ChunkFunction || filepath.Base(ch.FilePath) != "api.py" {
+			continue
+		}
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 7 {
+			t.Errorf("request has %d resolved callers, want all seven wrappers: %+v", len(callers), callers)
+		}
+		return
+	}
+	t.Fatal("request chunk was not indexed")
+}
+
+// Defends the two decorated pytest fixture edges lost in requests' conftest.py.
+// The calls remain attributed to the decorated definitions and must resolve to
+// their same-file prepare_url, not a same-named helper in another module.
+func TestPythonRefs_DecoratedRequestsFixturesResolvePrepareURL(t *testing.T) {
+	storage, mgr, dir := newPythonIndex(t)
+	writePython(t, dir, "conftest.py", `def prepare_url(value):
+    httpbin_url = value.url.rstrip("/") + "/"
+
+    def inner(*suffix):
+        return urljoin(httpbin_url, "/".join(suffix))
+
+    return inner
+
+
+@pytest.fixture
+def httpbin(httpbin):
+    return prepare_url(httpbin)
+
+
+@pytest.fixture
+def httpbin_secure(httpbin_secure):
+    return prepare_url(httpbin_secure)
+`)
+	writePython(t, dir, "other.py", "def prepare_url(value):\n    return value\n")
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	got := storedRefs(t, storage)
+	for _, caller := range []string{"httpbin", "httpbin_secure"} {
+		if edges := got[caller]; len(edges) != 1 || edges[0] != "calls:prepare_url" {
+			t.Errorf("%s edges = %v, want its direct prepare_url call", caller, edges)
+		}
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, ch := range chunks {
+		if ch.Name != "prepare_url" || filepath.Base(ch.FilePath) != "conftest.py" {
+			continue
+		}
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 2 {
+			t.Errorf("prepare_url has %d resolved callers, want both fixtures: %+v", len(callers), callers)
+		}
+		return
+	}
+	t.Fatal("prepare_url chunk was not indexed")
+}

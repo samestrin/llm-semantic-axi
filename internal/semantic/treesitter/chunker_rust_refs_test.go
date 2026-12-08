@@ -312,3 +312,202 @@ func TestRustRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
 		t.Errorf("refs = %+v, want only ok's call to good", refs)
 	}
 }
+
+// Defends the true SearchWorker self.search_path edges and the false bare
+// search_path targets from pinned ripgrep crates/core/search.rs. The self calls
+// must resolve to the method in their impl, not the same-file free helper; the
+// two bare calls in search_path itself must stay unresolved between the two.
+func TestRustRefs_RipgrepSearchPathEdgesAndBareCallGuard(t *testing.T) {
+	src := `impl<W: WriteColor> SearchWorker<W> {
+    pub(crate) fn search(
+        &mut self,
+        haystack: &crate::haystack::Haystack,
+    ) -> io::Result<SearchResult> {
+        self.search_path(path)
+    }
+
+    fn search_decompress(&mut self, path: &Path) -> io::Result<SearchResult> {
+        let Some(ref decomp_builder) = self.decomp_builder else {
+            return self.search_path(path);
+        };
+        Ok(search_result)
+    }
+
+    fn search_decompress_by_magic(
+        &mut self,
+        path: &Path,
+    ) -> io::Result<SearchResult> {
+        let Some(ref decomp_builder) = self.decomp_builder else {
+            return self.search_path(path);
+        };
+        let Some(mut rdr) = decomp_builder.build_by_magic(path).map_err(|err| {
+            io::Error::new(io::ErrorKind::Other, format!("{err}"))
+        })?
+        else {
+            return self.search_path(path);
+        };
+        Ok(search_result)
+    }
+
+    fn search_path(&mut self, path: &Path) -> io::Result<SearchResult> {
+        match self.matcher {
+            RustRegex(ref m) => search_path(m, searcher, printer, path),
+            #[cfg(feature = "pcre2")]
+            PCRE2(ref m) => search_path(m, searcher, printer, path),
+        }
+    }
+}
+`
+	var relevant []string
+	for _, edge := range rustRefStrings(t, src) {
+		if strings.HasSuffix(edge, " calls:self.search_path") || strings.HasSuffix(edge, " calls:search_path") {
+			relevant = append(relevant, edge)
+		}
+	}
+	got := strings.Join(relevant, ",")
+	want := "search calls:self.search_path," +
+		"search_decompress calls:self.search_path," +
+		"search_decompress_by_magic calls:self.search_path," +
+		"search_decompress_by_magic calls:self.search_path," +
+		"search_path calls:search_path,search_path calls:search_path"
+	if got != want {
+		t.Errorf("refs = %q, want the four true self calls and two unqualified free-helper calls", got)
+	}
+
+	storage, mgr, dir := newRefIndex(t, "rs")
+	writePython(t, dir, "search.rs", src+`
+fn search_path<M: Matcher, W: WriteColor>(
+    matcher: M,
+    searcher: &mut grep::searcher::Searcher,
+    printer: &mut Printer<W>,
+    path: &Path,
+) -> io::Result<SearchResult> {
+    Ok(SearchResult {})
+}
+`)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, ch := range chunks {
+		if ch.Name != "search_path" || ch.Type != semantic.ChunkMethod {
+			continue
+		}
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 4 {
+			t.Errorf("method search_path has %d resolved callers, want the four self-call occurrences: %+v", len(callers), callers)
+		}
+		refs, err := storage.GetRefs(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetRefs: %v", err)
+		}
+		bare := 0
+		for _, ref := range refs {
+			if ref.RefName == "search_path" {
+				bare++
+				if ref.RefTargetID != "" {
+					t.Errorf("bare free-helper call resolved to %q, want unresolved rather than the same-named method", ref.RefTargetID)
+				}
+			}
+		}
+		if bare != 2 {
+			t.Errorf("method has %d bare search_path refs, want both match arms", bare)
+		}
+		return
+	}
+	t.Fatal("method search_path chunk was not indexed")
+}
+
+// Defends MultiLine's three true self.sink_matched edges from pinned ripgrep
+// glue.rs: calls nested in a match arm, a match else arm and a while body must
+// resolve to their own impl's method, not a same-named free function.
+func TestRustRefs_RipgrepMultiLineSinkMatchedEdges(t *testing.T) {
+	src := `impl<'s, M: Matcher, S: Sink> MultiLine<'s, M, S> {
+    pub(crate) fn run(mut self) -> Result<(), S::Error> {
+        keepgoing = match self.last_match.take() {
+            None => true,
+            Some(last_match) => {
+                if self.sink_context(&last_match)? {
+                    self.sink_matched(&last_match)?;
+                }
+                true
+            }
+        };
+        Ok(())
+    }
+
+    fn sink(&mut self) -> Result<bool, S::Error> {
+        match self.last_match.take() {
+            None => Ok(true),
+            Some(last_match) => {
+                if last_match.end() >= line.start() {
+                    Ok(true)
+                } else {
+                    self.sink_matched(&last_match)
+                }
+            }
+        }
+    }
+
+    fn sink_matched_inverted(&mut self) -> Result<bool, S::Error> {
+        while let Some(line) = stepper.next_match(self.slice) {
+            if !self.sink_matched(&line)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn sink_context(&mut self, range: &Range) -> Result<bool, S::Error> {
+        Ok(true)
+    }
+
+    fn sink_matched(&mut self, range: &Range) -> Result<bool, S::Error> {
+        self.core.matched(self.slice, range)
+    }
+}
+`
+	var relevant []string
+	for _, edge := range rustRefStrings(t, src) {
+		if strings.HasSuffix(edge, " calls:self.sink_matched") || edge == "run calls:self.sink_context" {
+			relevant = append(relevant, edge)
+		}
+	}
+	got := strings.Join(relevant, ",")
+	want := "run calls:self.sink_context,run calls:self.sink_matched," +
+		"sink calls:self.sink_matched,sink_matched_inverted calls:self.sink_matched"
+	if got != want {
+		t.Errorf("refs = %q, want all three sink_matched callers", got)
+	}
+
+	storage, mgr, dir := newRefIndex(t, "rs")
+	writePython(t, dir, "glue.rs", src)
+	writePython(t, dir, "other.rs", "fn sink_matched() {}\n")
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, ch := range chunks {
+		if ch.Name != "sink_matched" || ch.Type != semantic.ChunkMethod {
+			continue
+		}
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 3 {
+			t.Errorf("method sink_matched has %d resolved callers, want run, sink and sink_matched_inverted: %+v", len(callers), callers)
+		}
+		return
+	}
+	t.Fatal("method sink_matched chunk was not indexed")
+}
