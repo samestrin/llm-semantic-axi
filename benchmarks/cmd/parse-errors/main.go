@@ -15,7 +15,7 @@
 //	  -python    /usr/lib/python3.13 \
 //	  -typescript /usr/local/lib/node_modules \
 //	  -javascript /usr/local/lib/node_modules \
-//	  -rust      /paperclip/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f \
+//	  -rust      ripgrep \
 //	  -java      commons-lang \
 //	  -csharp    roslyn \
 //	  -kotlin    kotlin \
@@ -23,6 +23,19 @@
 //	  -ruby      rails \
 //	  -c         curl \
 //	  -cpp       json
+//
+// The Rust root is a local checkout of the repository and commit that
+// ../edge-audit/corpora.json pins for Rust:
+//
+//	git clone https://github.com/BurntSushi/ripgrep ripgrep
+//	git -C ripgrep checkout 3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f
+//
+// This pin supersedes the cargo registry root
+// (~/.cargo/registry/src/index.crates.io-*) used by the Epic 43 and 49
+// measurements for all future Rust measurements: that directory gains files
+// as crates are fetched, so the same flag could select a different file list
+// from one run to the next. Those earlier results stand as recorded, but are
+// not comparable with counts taken over this checkout.
 //
 // It is a measurement tool, not part of the shipped binaries, and is
 // deterministic and offline for a fixed corpus: the grammars are embedded and
