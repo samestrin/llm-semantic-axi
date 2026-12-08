@@ -93,7 +93,7 @@ func TestChunk_StoredJSONOmitsStartCol(t *testing.T) {
 	if len(chunks) != 1 || chunks[0].StartCol != 0 {
 		t.Fatalf("stored chunks = %+v, want one row whose unpersisted StartCol is zero", chunks)
 	}
-	data, err := json.Marshal(chunks[0])
+	data, err := json.Marshal(SearchResult{Chunk: chunks[0], Score: 1})
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}

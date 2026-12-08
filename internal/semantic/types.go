@@ -83,7 +83,7 @@ type Chunk struct {
 	Signature   string    `json:"signature,omitempty"`
 	Content     string    `json:"content"`
 	StartLine   int       `json:"start_line"`
-	StartCol    int       `json:"start_col"`
+	StartCol    int       `json:"-"`
 	EndLine     int       `json:"end_line"`
 	Language    string    `json:"language"`
 	Domain      string    `json:"domain,omitempty"`       // Source profile/collection (e.g., "code", "docs") - set during indexing based on profile
