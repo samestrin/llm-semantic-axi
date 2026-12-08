@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -37,7 +38,6 @@ func TestChunk_JSON(t *testing.T) {
 		Signature: "func TestFunction(t *testing.T)",
 		Content:   "func TestFunction(t *testing.T) { ... }",
 		StartLine: 10,
-		StartCol:  4,
 		EndLine:   20,
 		Language:  "go",
 	}
@@ -70,14 +70,35 @@ func TestChunk_JSON(t *testing.T) {
 	if decoded.StartLine != chunk.StartLine {
 		t.Errorf("StartLine mismatch: got %v, want %v", decoded.StartLine, chunk.StartLine)
 	}
-	if decoded.StartCol != chunk.StartCol {
-		t.Errorf("StartCol mismatch: got %v, want %v", decoded.StartCol, chunk.StartCol)
-	}
 	if decoded.EndLine != chunk.EndLine {
 		t.Errorf("EndLine mismatch: got %v, want %v", decoded.EndLine, chunk.EndLine)
 	}
 	if decoded.Language != chunk.Language {
 		t.Errorf("Language mismatch: got %v, want %v", decoded.Language, chunk.Language)
+	}
+}
+
+// Defends search JSON against advertising a start column that storage does not
+// persist: StartCol exists to derive IDs before the write, not as result data.
+func TestChunk_StoredJSONOmitsStartCol(t *testing.T) {
+	storage := newFileStorage(t)
+	in := Chunk{ID: "col", FilePath: "A.java", Type: ChunkMethod, Name: "f", Content: "void f() {}", StartLine: 2, StartCol: 4}
+	if err := storage.Create(context.Background(), in, []float32{1, 0, 0, 0}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	chunks, err := storage.List(context.Background(), ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(chunks) != 1 || chunks[0].StartCol != 0 {
+		t.Fatalf("stored chunks = %+v, want one row whose unpersisted StartCol is zero", chunks)
+	}
+	data, err := json.Marshal(chunks[0])
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(data), "start_col") {
+		t.Errorf("stored chunk JSON = %s, want no start_col key", data)
 	}
 }
 
