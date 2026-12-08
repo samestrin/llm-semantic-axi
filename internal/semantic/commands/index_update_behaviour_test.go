@@ -425,6 +425,100 @@ func TestIndexUpdateCountsAndNamesAFileItCouldNotProcess(t *testing.T) {
 	}
 }
 
+// TestIndexUpdateRecoversIncompleteForcedRebuild defends the path out of a
+// forced rebuild with one failed file. The version remains readable, so the
+// default git command must take a full scan, name that file while it keeps
+// failing, and clear Incomplete only after a complete retry indexes it.
+func TestIndexUpdateRecoversIncompleteForcedRebuild(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := newWorkspace(t)
+	useEmbedder(t, newPoisonedEmbedder(t, "PoisonedSymbol"))
+	writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+	git("add", "sample.go")
+	git("commit", "-m", "first")
+	buildIndex(t)
+
+	poisonPath := filepath.Join(dir, "poison.go")
+	writeFile(t, poisonPath, "package sample\n\nfunc PoisonedSymbol() {}\n")
+	git("add", "poison.go")
+	git("commit", "-m", "add a file that fails")
+	captureStdout(t, func() {
+		if err := runIndex(context.Background(), ".", indexOpts{force: true, skipCalibration: true}); err == nil {
+			t.Fatal("forced rebuild returned nil; the test needs poison.go to fail")
+		}
+	})
+
+	ctx := context.Background()
+	storage, err := semantic.NewSQLiteStorage(filepath.Join(".index", "semantic.db"), 0)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	defer storage.Close()
+	last, err := storage.GetLastIndex(ctx)
+	if err != nil || last == nil || !last.Incomplete || last.ChunkingVersion != semantic.CurrentChunkingVersion {
+		t.Fatalf("record after forced failure = %+v, err %v; want incomplete at the current version", last, err)
+	}
+	if s := semantic.CheckStaleness(ctx, storage, dir); s.Fresh() || s.Reason != semantic.StalenessReasonIncompleteRebuild {
+		t.Errorf("staleness after forced failure = %s/%s, want non-fresh incomplete_rebuild", s.State, s.Reason)
+	}
+
+	opts := updateOpts{jsonOutput: true, since: "HEAD~1"}
+	var updateErr error
+	out := captureStdout(t, func() {
+		updateErr = runIndexUpdate(ctx, ".", opts)
+	})
+	if updateErr == nil {
+		t.Fatal("recovery with poison.go still failing returned nil")
+	}
+	if strings.Contains(updateErr.Error(), "chunking version") {
+		t.Errorf("recovery refused the readable current version: %v", updateErr)
+	}
+	var payload struct {
+		Mode         string   `json:"mode"`
+		FilesSkipped int      `json:"files_skipped"`
+		Errors       []string `json:"errors"`
+	}
+	decodeJSON(t, out, &payload)
+	if payload.Mode != "full" || payload.FilesSkipped != 1 || len(payload.Errors) != 1 || !strings.Contains(payload.Errors[0], "poison.go") {
+		t.Errorf("failed recovery payload = %+v, want full mode and one error naming poison.go", payload)
+	}
+	if last, err = storage.GetLastIndex(ctx); err != nil || last == nil || !last.Incomplete {
+		t.Errorf("record after failed recovery = %+v, err %v; want Incomplete preserved", last, err)
+	}
+
+	writeFile(t, poisonPath, "package sample\n\nfunc RecoveredSymbol() {}\n")
+	out = captureStdout(t, func() {
+		if err := runIndexUpdate(ctx, ".", opts); err != nil {
+			t.Errorf("recovery after poison.go became readable: %v", err)
+		}
+	})
+	decodeJSON(t, out, &payload)
+	if payload.Mode != "full" || payload.FilesSkipped != 0 {
+		t.Errorf("successful recovery payload = %+v, want a clean full scan", payload)
+	}
+	last, err = storage.GetLastIndex(ctx)
+	if err != nil || last == nil || last.Incomplete {
+		t.Errorf("record after successful recovery = %+v, err %v; want Incomplete cleared", last, err)
+	}
+	chunks, err := storage.GetChunksByFilePath(ctx, poisonPath)
+	if err != nil || len(chunks) != 1 || chunks[0].Name != "RecoveredSymbol" {
+		t.Errorf("poison.go chunks after recovery = %+v, err %v; want RecoveredSymbol indexed", chunks, err)
+	}
+}
+
 // ===== reportUpdateResult =====
 
 // TestReportUpdateResultText pins the two-line human summary; both counts are
