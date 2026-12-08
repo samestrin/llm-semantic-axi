@@ -5,6 +5,7 @@
 - **Embeddings:** `sentence-transformers/static-retrieval-mrl-en-v1`, 768 dimensions, replayed offline from the committed cache
 - **Corpus:** this repository at `9ff21f649235f6cccc26ee86a6f8d7c84aecd853`
 - **Queries:** 45 queries
+- **Lexical:** `lexical` searches each query as one quoted phrase, so it finds only chunks that contain the whole query verbatim
 - **Gate:** CI fails when hybrid recall@10 or nDCG@10 falls more than 2.0 points below this baseline
 
 | Mode | Recall@5 | Recall@10 | MRR | nDCG@10 | Unlabelled |

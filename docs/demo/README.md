@@ -26,8 +26,10 @@
 From the repository root:
 
 ```bash
-vhs docs/demo/llm-semantic.tape
+docs/demo/render.sh
 ```
+
+The script is the supported way to render, because it checks what VHS cannot: it fails with a clear error when `vhs`, `ttyd` or `ffmpeg` is missing from PATH, and when `fc-list` does not list **JetBrains Mono** — the font the tape sets. Without that check VHS silently falls back to a serif font, and a GIF rendered that way was shipped once. The script then builds the binaries with the repo's normal `make build` target, puts `build/` first on PATH so the tape runs the binary from this checkout (ahead of any installed release), and runs `vhs docs/demo/llm-semantic.tape`.
 
 This writes `docs/demo/llm-semantic.gif`. Check the result is under 30 seconds before committing it.
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samestrin/llm-semantic-axi/v2/benchmarks"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -58,6 +59,11 @@ func RunModes(ctx context.Context, cfg RunConfig) (_ map[Mode]*Report, err error
 		return nil, err
 	}
 	if _, err := IndexWithEmbedder(ctx, cfg.CorpusRoot, cfg.DBPath, embedder); err != nil {
+		// The cache records no root, but the indexer embeds each chunk's
+		// absolute path, so a run anywhere but the generation root misses.
+		if strings.Contains(err.Error(), "missing embedding for SHA-256") {
+			return nil, fmt.Errorf("index quality corpus: %w (likely cause: corpus root %s is not the root the cache was generated from, %s by default; a stale cache gives the same error)", err, cfg.CorpusRoot, benchmarks.CheckoutDir)
+		}
 		return nil, fmt.Errorf("index quality corpus: %w", err)
 	}
 	storage, err := semantic.NewSQLiteStorage(cfg.DBPath, cache.Dimensions)

@@ -118,14 +118,17 @@ func (e *ChunkingVersionError) Unwrap() error { return ErrChunkingVersionMismatc
 
 // CheckChunkingVersion reports whether storage can be updated in place by a binary
 // chunking with version current. It returns nil when the recorded version matches,
-// when the index is empty and records nothing, or when the backend cannot record a
-// version; a *ChunkingVersionError when the index holds chunks of another version
-// (an index with chunks and no version is LegacyChunkingVersion); and the read error
-// when the record or the index contents cannot be read. It writes nothing.
+// or when the index is empty and records nothing; a *ChunkingVersionError when the
+// index holds chunks of another version (an index with chunks and no version is
+// LegacyChunkingVersion); an error wrapping ErrLastIndexUnsupported when the backend
+// cannot record a version, which is unknown, not a match; and the read error when
+// the record or the index contents cannot be read. It writes nothing.
 func CheckChunkingVersion(ctx context.Context, storage Storage, current int) error {
 	last, err := storage.GetLastIndex(ctx)
 	if errors.Is(err, ErrLastIndexUnsupported) {
-		return nil
+		return fmt.Errorf("the index's chunking version is unknown, so updating it in place "+
+			"could mix old and new chunks, and nothing was written. "+
+			"Rebuild it with: llm-semantic index --force: %w", err)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to read the index's chunking version: %w", err)

@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "corpora": [
+    {
+      "language": "go",
+      "repo_url": "https://github.com/samestrin/llm-semantic-axi",
+      "commit": "798ed5b69e50c98e812d3d2eadc1ef2223c01879",
+      "root": "."
+    },
+    {
+      "language": "python",
+      "repo_url": "https://github.com/psf/requests",
+      "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+      "root": "."
+    },
+    {
+      "language": "javascript",
+      "repo_url": "https://github.com/lodash/lodash",
+      "commit": "2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8",
+      "root": "."
+    },
+    {
+      "language": "typescript",
+      "repo_url": "https://github.com/vuejs/core",
+      "commit": "5cef53d1a8de26cde91e4d2ee0ac26104875679e",
+      "root": "."
+    },
+    {
+      "language": "rust",
+      "repo_url": "https://github.com/BurntSushi/ripgrep",
+      "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "root": "."
+    },
+    {
+      "language": "java",
+      "repo_url": "https://github.com/apache/commons-lang",
+      "commit": "a8825dd8d5303a5688ea529a68effc150c438e5b",
+      "root": "."
+    },
+    {
+      "language": "csharp",
+      "repo_url": "https://github.com/dotnet/roslyn",
+      "commit": "9e54302186ddb53a71d6cddd7f41ce359f8eb14e",
+      "root": "."
+    },
+    {
+      "language": "kotlin",
+      "repo_url": "https://github.com/JetBrains/kotlin",
+      "commit": "bca01b3bc6d10c90c42c8a0d6040b3a89e4a4bb8",
+      "root": "."
+    },
+    {
+      "language": "php",
+      "repo_url": "https://github.com/composer/composer",
+      "commit": "0dfa8b4c744906792f76e045b803b8587b55972f",
+      "root": "."
+    },
+    {
+      "language": "ruby",
+      "repo_url": "https://github.com/rails/rails",
+      "commit": "66057cce35d947954d0c6dd24cc55584c5053334",
+      "root": "."
+    },
+    {
+      "language": "c",
+      "repo_url": "https://github.com/curl/curl",
+      "commit": "f16af7b4c69880c158d7f7226db1230d001c3404",
+      "root": "."
+    },
+    {
+      "language": "cpp",
+      "repo_url": "https://github.com/nlohmann/json",
+      "commit": "0d64be771432e05b25eca119918c666cf8e9aa0e",
+      "root": "."
+    }
+  ]
+}
