@@ -713,3 +713,48 @@ func TestCSharpRefs_RoslynFixMethodReturnTypeCallers(t *testing.T) {
 	}
 	t.Fatal("same-file FixMethodReturnType chunk was not indexed")
 }
+
+// Defends the no-guessing boundary of same-type C# resolution: overloads are
+// multiple eligible methods in the caller's type, so restoring a direct call
+// must not pick one by chunk ID or declaration order.
+func TestCSharpRefs_SameTypeOverloadsStayUnresolved(t *testing.T) {
+	storage, mgr, dir := newRefIndex(t, "cs")
+	writePython(t, dir, "overloads.cs", `class C
+{
+    void Run()
+    {
+        F(1);
+    }
+
+    void F(int value) { }
+    void F(string value) { }
+}
+`)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if edges := csharpStoredRefs(t, storage)["method Run"]; len(edges) != 1 || edges[0] != "calls:F" {
+		t.Fatalf("Run edges = %v, want its raw F call", edges)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	overloads := 0
+	for _, ch := range chunks {
+		if ch.Name != "F" {
+			continue
+		}
+		overloads++
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 0 {
+			t.Errorf("overload %s resolved callers %+v, want none while the call is ambiguous", ch.ID, callers)
+		}
+	}
+	if overloads != 2 {
+		t.Fatalf("indexed %d F overloads, want both fixture declarations", overloads)
+	}
+}

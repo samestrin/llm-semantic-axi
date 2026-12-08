@@ -443,3 +443,19 @@ func TestResolveRefs_ImportsNeverResolve(t *testing.T) {
 		})
 	}
 }
+
+// Defends the failure contract of the scoped resolution pass: a database error
+// in any scoped query must be returned, never ignored while the index reports
+// that reference resolution succeeded.
+func TestResolveRefs_ScopedFailureIsReturned(t *testing.T) {
+	storage, cleanup := createTestSQLiteStorage(t)
+	defer cleanup()
+
+	original := scopedRefResolutionSQL
+	scopedRefResolutionSQL = []string{"this is not SQL"}
+	t.Cleanup(func() { scopedRefResolutionSQL = original })
+
+	if err := storage.ResolveRefs(context.Background()); err == nil {
+		t.Fatal("ResolveRefs returned nil after the scoped query failed")
+	}
+}

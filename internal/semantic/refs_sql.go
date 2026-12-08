@@ -260,10 +260,8 @@ func symbolLanguagesSQL(ctx context.Context, db *sql.DB, name string) ([]SymbolL
 	return langs, rows.Err()
 }
 
-// refTargetEligibleSQL is the predicate a candidate chunk c must satisfy to be
-// the target of the reference row chunk_refs. It is the one place resolution
-// rules beyond the name match live, so later rules extend it rather than the
-// UPDATE below.
+// refTargetEligibleSQL is the predicate a candidate chunk c must satisfy in
+// the global resolution pass to be the target of the reference row chunk_refs.
 //
 // Today the rule is: the target is in the calling chunk's language family.
 // Without it a Python run() links to the only chunk named run in the index, a
@@ -306,7 +304,9 @@ func languageFamilySQL(expr string) string {
 // written before this rule is unlinked too. A reference resolves only among
 // chunks of the calling chunk's language family (refTargetEligibleSQL). A
 // reference whose name matches more than one chunk is left unresolved, because
-// a confidently wrong edge is worse than a missing one.
+// a confidently wrong edge is worse than a missing one. A second pass applies
+// only the syntactic scopes in scopedRefResolutionSQL, and only when exactly
+// one candidate remains inside that scope.
 func resolveRefsSQL(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, `
 		UPDATE chunk_refs
@@ -330,5 +330,89 @@ func resolveRefsSQL(ctx context.Context, db *sql.DB) error {
 		WHERE ref_target_id IS NULL
 		  AND ref_type <> '`+string(RefImports)+`'
 	`)
-	return err
+	if err != nil {
+		return err
+	}
+
+	for _, query := range scopedRefResolutionSQL {
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scopedRefResolutionSQL resolves only references the global unique-name pass
+// left open. Each rule retains the no-guessing rule inside its narrower scope:
+// no eligible target or more than one leaves the reference unresolved.
+var scopedRefResolutionSQL = []string{
+	// A Python bare call names a function or class in its own module, never a
+	// method of an unrelated class that happens to share the name.
+	`UPDATE chunk_refs
+	 SET ref_target_id = (
+		SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id) END
+		FROM chunks c
+		JOIN chunks caller ON caller.id = chunk_refs.chunk_id
+		WHERE c.name = chunk_refs.ref_base_name
+		  AND c.file_path = caller.file_path
+		  AND c.type IN ('function', 'struct')
+	 )
+	 WHERE ref_target_id IS NULL
+	   AND ref_type = 'calls'
+	   AND instr(ref_name, '.') = 0
+	   AND EXISTS (
+		SELECT 1 FROM chunks caller
+		WHERE caller.id = chunk_refs.chunk_id AND caller.language = 'py'
+	   )`,
+	// A C# bare method call stays in the type that holds its caller. Overloads
+	// still produce more than one candidate and remain unresolved.
+	`UPDATE chunk_refs
+	 SET ref_target_id = (
+		SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id) END
+		FROM chunks c
+		JOIN chunks caller ON caller.id = chunk_refs.chunk_id
+		WHERE c.name = chunk_refs.ref_base_name
+		  AND c.file_path = caller.file_path
+		  AND c.type = 'method'
+		  AND EXISTS (
+			SELECT 1 FROM chunks cls
+			WHERE cls.file_path = caller.file_path
+			  AND cls.type IN ('struct', 'interface')
+			  AND cls.start_line <= caller.start_line AND caller.end_line <= cls.end_line
+			  AND cls.start_line <= c.start_line AND c.end_line <= cls.end_line
+		  )
+	 )
+	 WHERE ref_target_id IS NULL
+	   AND ref_type = 'calls'
+	   AND instr(ref_name, '.') = 0
+	   AND EXISTS (
+		SELECT 1 FROM chunks caller
+		WHERE caller.id = chunk_refs.chunk_id AND caller.language = 'cs'
+	   )`,
+	// Rust self.f() names a method in the same impl or trait, not a free fn f
+	// in that file or a method f in another container. Bare f() does not use
+	// this rule, so a free helper and a same-named method stay ambiguous.
+	`UPDATE chunk_refs
+	 SET ref_target_id = (
+		SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id) END
+		FROM chunks c
+		JOIN chunks caller ON caller.id = chunk_refs.chunk_id
+		WHERE c.name = chunk_refs.ref_base_name
+		  AND c.file_path = caller.file_path
+		  AND c.type = 'method'
+		  AND EXISTS (
+			SELECT 1 FROM chunks cls
+			WHERE cls.file_path = caller.file_path
+			  AND cls.type IN ('struct', 'interface')
+			  AND cls.start_line <= caller.start_line AND caller.end_line <= cls.end_line
+			  AND cls.start_line <= c.start_line AND c.end_line <= cls.end_line
+		  )
+	 )
+	 WHERE ref_target_id IS NULL
+	   AND ref_type = 'calls'
+	   AND substr(ref_name, 1, 5) = 'self.'
+	   AND EXISTS (
+		SELECT 1 FROM chunks caller
+		WHERE caller.id = chunk_refs.chunk_id AND caller.language = 'rs'
+	   )`,
 }
