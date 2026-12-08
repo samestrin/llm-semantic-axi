@@ -3,6 +3,7 @@ package treesitter
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -646,5 +647,225 @@ func TestCSharpRefs_UsingDirectives(t *testing.T) {
 	}
 	if got := csharpRefStrings(t, "using System;\n"); len(got) != 0 {
 		t.Errorf("a file of usings alone recorded %v, want none", got)
+	}
+}
+
+// Defends the two same-file Roslyn call edges lost with gotreesitter v0.58.0.
+// These are the pinned declarations and invocations. A same-named method in the
+// asynchronous provider must not make the synchronous class's direct calls
+// ambiguous or capture either resolved edge.
+func TestCSharpRefs_RoslynFixMethodReturnTypeCallers(t *testing.T) {
+	src := `internal sealed class CSharpMakeMethodSynchronousCodeFixProvider() : AbstractMakeMethodSynchronousCodeFixProvider
+{
+    private static SyntaxNode FixMethod(IMethodSymbol methodSymbol, MethodDeclarationSyntax method, KnownTaskTypes knownTypes)
+    {
+        var newReturnType = FixMethodReturnType(methodSymbol, method.ReturnType, knownTypes);
+        return RemoveAsyncModifierHelpers.WithoutAsyncModifier(method, newReturnType);
+    }
+
+    private static SyntaxNode FixLocalFunction(IMethodSymbol methodSymbol, LocalFunctionStatementSyntax localFunction, KnownTaskTypes knownTypes)
+    {
+        var newReturnType = FixMethodReturnType(methodSymbol, localFunction.ReturnType, knownTypes);
+        return RemoveAsyncModifierHelpers.WithoutAsyncModifier(localFunction, newReturnType);
+    }
+
+    private static TypeSyntax FixMethodReturnType(IMethodSymbol methodSymbol, TypeSyntax returnTypeSyntax, KnownTaskTypes knownTypes)
+    {
+        return returnTypeSyntax;
+    }
+}
+`
+	got := strings.Join(csharpRefStrings(t, src), ",")
+	want := "FixLocalFunction calls:FixMethodReturnType,FixMethod calls:FixMethodReturnType"
+	if got != want {
+		t.Errorf("refs = %q, want %q", got, want)
+	}
+
+	storage, mgr, dir := newRefIndex(t, "cs")
+	writePython(t, dir, "sync.cs", src)
+	writePython(t, dir, "async.cs", `internal sealed class CSharpMakeMethodAsynchronousCodeFixProvider
+{
+    private static TypeSyntax FixMethodReturnType(IMethodSymbol methodSymbol, TypeSyntax returnTypeSyntax, KnownTaskTypes knownTypes)
+    {
+        return returnTypeSyntax;
+    }
+}
+`)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, ch := range chunks {
+		if ch.Name != "FixMethodReturnType" || filepath.Base(ch.FilePath) != "sync.cs" {
+			continue
+		}
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 2 {
+			t.Errorf("FixMethodReturnType has %d resolved callers, want FixMethod and FixLocalFunction: %+v", len(callers), callers)
+		}
+		return
+	}
+	t.Fatal("same-file FixMethodReturnType chunk was not indexed")
+}
+
+// Defends the no-guessing boundary of same-type C# resolution: overloads are
+// multiple eligible methods in the caller's type, so restoring a direct call
+// must not pick one by chunk ID or declaration order.
+func TestCSharpRefs_SameTypeOverloadsStayUnresolved(t *testing.T) {
+	storage, mgr, dir := newRefIndex(t, "cs")
+	writePython(t, dir, "overloads.cs", `class C
+{
+    void Run()
+    {
+        F(1);
+    }
+
+    void F(int value) { }
+    void F(string value) { }
+}
+`)
+	if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if edges := csharpStoredRefs(t, storage)["method Run"]; len(edges) != 1 || edges[0] != "calls:F" {
+		t.Fatalf("Run edges = %v, want its raw F call", edges)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	overloads := 0
+	for _, ch := range chunks {
+		if ch.Name != "F" {
+			continue
+		}
+		overloads++
+		callers, err := storage.GetCallers(context.Background(), ch.ID)
+		if err != nil {
+			t.Fatalf("GetCallers: %v", err)
+		}
+		if len(callers) != 0 {
+			t.Errorf("overload %s resolved callers %+v, want none while the call is ambiguous", ch.ID, callers)
+		}
+	}
+	if overloads != 2 {
+		t.Fatalf("indexed %d F overloads, want both fixture declarations", overloads)
+	}
+}
+
+// Defends C# lexical type scope in all directions: an outer method cannot call
+// a nested or sibling type's method by its bare name, a nested method cannot
+// call its outer type's method that way, and a nested constructor is not a bare
+// method target. An external same-named method keeps global resolution ambiguous
+// so these cases exercise the scoped fallback rather than the original pass.
+func TestCSharpRefs_CallsDoNotCrossTypeNesting(t *testing.T) {
+	cases := map[string]struct {
+		src, other, caller string
+		edges, targets     []string
+	}{
+		"outer to nested and constructor": {
+			src: `class Outer
+{
+    void Run()
+    {
+        F();
+        C();
+    }
+
+    class Nested
+    {
+        void F() { }
+    }
+
+    class C
+    {
+        C() { }
+    }
+}
+`,
+			other:   "class Elsewhere { void F() { } void C() { } }\n",
+			caller:  "Run",
+			edges:   []string{"calls:C", "calls:F"},
+			targets: []string{"F", "C"},
+		},
+		"nested to outer": {
+			src: `class Outer
+{
+    void H() { }
+
+    class Nested
+    {
+        void Go()
+        {
+            H();
+        }
+    }
+}
+`,
+			other:   "class Elsewhere { void H() { } }\n",
+			caller:  "Go",
+			edges:   []string{"calls:H"},
+			targets: []string{"H"},
+		},
+		"sibling nested types": {
+			src: `class Outer
+{
+    class Left
+    {
+        void Go()
+        {
+            F();
+        }
+    }
+
+    class Right
+    {
+        void F() { }
+    }
+}
+`,
+			other:   "class Elsewhere { void F() { } }\n",
+			caller:  "Go",
+			edges:   []string{"calls:F"},
+			targets: []string{"F"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			storage, mgr, dir := newRefIndex(t, "cs")
+			writePython(t, dir, "a.cs", tc.src)
+			writePython(t, dir, "other.cs", tc.other)
+			if _, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{}); err != nil {
+				t.Fatalf("Index: %v", err)
+			}
+			got := csharpStoredRefs(t, storage)["method "+tc.caller]
+			if strings.Join(got, ",") != strings.Join(tc.edges, ",") {
+				t.Fatalf("%s edges = %v, want raw calls %v", tc.caller, got, tc.edges)
+			}
+			chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			for _, ch := range chunks {
+				for _, target := range tc.targets {
+					if ch.Name != target {
+						continue
+					}
+					callers, err := storage.GetCallers(context.Background(), ch.ID)
+					if err != nil {
+						t.Fatalf("GetCallers: %v", err)
+					}
+					if len(callers) != 0 {
+						t.Errorf("%s at %s:%d resolved callers %+v, want none across type scopes", ch.Name, ch.FilePath, ch.StartLine, callers)
+					}
+				}
+			}
+		})
 	}
 }

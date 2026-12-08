@@ -24,8 +24,8 @@ func callersCmd() *cobra.Command {
 		Long: `List the functions and methods that call a symbol.
 
 Answers come from the call graph recorded while indexing, so the index has to be
-current. A call is only attributed when exactly one indexed symbol carries the
-name, because a confidently wrong answer is worse than none.
+current. A call is attributed only when its name and syntactic scope identify
+exactly one indexed symbol, because a confidently wrong answer is worse than none.
 
 Example:
   llm-semantic callers ResolveRefs`,
