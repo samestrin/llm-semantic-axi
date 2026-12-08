@@ -45,12 +45,13 @@ type CorpusFile struct {
 }
 
 type SelectionMetadata struct {
-	Source          string `json:"source"`
-	ResolvedCallees int    `json:"resolved_callees"`
-	EvenNames       int    `json:"even_names"`
-	CallerIdentity  string `json:"caller_identity"`
-	EvenPositions   string `json:"even_positions"`
-	Deduplication   string `json:"deduplication"`
+	Source          string   `json:"source"`
+	ResolvedCallees int      `json:"resolved_callees"`
+	EvenNames       int      `json:"even_names"`
+	CallerIdentity  string   `json:"caller_identity"`
+	EvenPositions   string   `json:"even_positions"`
+	Deduplication   string   `json:"deduplication"`
+	Limitations     []string `json:"limitations,omitempty"`
 }
 
 type QuerySet struct {
@@ -197,6 +198,7 @@ func runSelectCommand(args []string, stdout io.Writer) error {
 	corporaPath := fs.String("corpora", "", "corpus JSON file")
 	language := fs.String("language", "", "corpus language to select")
 	output := fs.String("output", "", "write the generated query set here, or - for stdout")
+	limitation := fs.String("limitation", "", "record a corpus or old-index selection limitation")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -214,6 +216,9 @@ func runSelectCommand(args []string, stdout io.Writer) error {
 	queries, err := selectQuerySet(context.Background(), *oldDir, corpus)
 	if err != nil {
 		return err
+	}
+	if *limitation != "" {
+		queries.Selection.Limitations = []string{*limitation}
 	}
 	if *output == "-" {
 		return writeJSON(stdout, queries)
