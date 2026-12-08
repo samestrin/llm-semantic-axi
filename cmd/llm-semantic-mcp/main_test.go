@@ -50,11 +50,26 @@ func TestMain(m *testing.M) {
 // and points mcpserver.BinaryPath at it for the duration of the test.
 func fakeCLI(t *testing.T, payload string) {
 	t.Helper()
+	installFakeCLI(t, "printf '%s' '"+payload+"'\n")
+}
+
+// failingFakeCLI writes a stand-in for llm-semantic that prints message to
+// stderr and exits with code, so a test can induce the exec failure that
+// ExecuteHandler reports.
+func failingFakeCLI(t *testing.T, message string, code int) {
+	t.Helper()
+	installFakeCLI(t, fmt.Sprintf("printf '%%s' '%s' >&2\nexit %d\n", message, code))
+}
+
+// installFakeCLI writes body as a POSIX shell script and points
+// mcpserver.BinaryPath at it for the duration of the test.
+func installFakeCLI(t *testing.T, body string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake CLI is a POSIX shell script")
 	}
 	script := filepath.Join(t.TempDir(), "llm-semantic")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' '"+payload+"'\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 		t.Fatalf("write fake CLI: %v", err)
 	}
 	original := mcpserver.BinaryPath
@@ -207,8 +222,8 @@ func TestServer_ToolCallReturnsTheCLIOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
-	if res.IsError {
-		t.Fatalf("tool call reported an error: %+v", res.Content)
+	if msg := toolCallFailure(res); msg != "" {
+		t.Fatal(msg)
 	}
 	if len(res.Content) != 1 {
 		t.Fatalf("got %d content blocks, want 1: %+v", len(res.Content), res.Content)
@@ -219,6 +234,65 @@ func TestServer_ToolCallReturnsTheCLIOutput(t *testing.T) {
 	}
 	if text.Text != payload {
 		t.Errorf("tool output = %q, want the CLI's stdout %q", text.Text, payload)
+	}
+}
+
+// toolCallFailure is the failure message for a tool call that reported an
+// error, or "" when it did not. It carries the content text, which is where
+// the server puts ExecuteHandler's exec error: formatting res.Content with %+v
+// prints only the content pointers, so a one-off failure said that the call
+// failed but never why.
+func toolCallFailure(res *mcp.CallToolResult) string {
+	if !res.IsError {
+		return ""
+	}
+	texts := make([]string, 0, len(res.Content))
+	for _, c := range res.Content {
+		if text, ok := c.(*mcp.TextContent); ok {
+			texts = append(texts, text.Text)
+		} else {
+			texts = append(texts, fmt.Sprintf("%T %+v", c, c))
+		}
+	}
+	return "tool call reported an error: " + strings.Join(texts, "\n")
+}
+
+func TestToolCallFailure_CarriesTheExecErrorText(t *testing.T) {
+	// When TestServer_ToolCallReturnsTheCLIOutput failed once, its message
+	// named only the fact of IsError, so the exec error that caused it was
+	// lost. An induced exec failure must put the CLI's own error text and the
+	// exit status into the message the test fails with.
+	const cliError = "index database is locked"
+	failingFakeCLI(t, cliError, 3)
+	session := startServer(t).session
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      mcpserver.ToolPrefix + "index_status",
+		Arguments: map[string]any{"storage": "sqlite"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	msg := toolCallFailure(res)
+	if msg == "" {
+		t.Fatalf("a CLI that exited 3 was not reported as a failure: %+v", res)
+	}
+	for _, want := range []string{cliError, "exit status 3", `command "index_status" failed`} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("failure message %q does not contain %q", msg, want)
+		}
+	}
+}
+
+func TestToolCallFailure_IsEmptyForASuccessfulCall(t *testing.T) {
+	// A successful result must not produce a failure message, or the check in
+	// TestServer_ToolCallReturnsTheCLIOutput would fail every call.
+	res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "{}"}}}
+	if msg := toolCallFailure(res); msg != "" {
+		t.Errorf("toolCallFailure on a successful result = %q, want empty", msg)
 	}
 }
 
