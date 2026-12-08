@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"syscall"
 	"testing"
@@ -358,6 +359,7 @@ func TestSelectIndexFilesFollowsTheParseErrorsRule(t *testing.T) {
 		}
 		return err
 	})
+	sort.Strings(copied)
 	if !reflect.DeepEqual(copied, got) {
 		t.Errorf("copied %v, selected %v", copied, got)
 	}
