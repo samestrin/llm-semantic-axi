@@ -17,17 +17,20 @@ import (
 )
 
 // renderStubBin writes the given stub scripts into a fresh directory and
-// returns it as a PATH. Real `grep` is linked in because the script pipes
-// fc-list through it, and it is a pure read-only filter.
+// returns it as a PATH. Real `grep` and `dirname` are linked in because the
+// script pipes fc-list through grep and resolves its path with dirname, and
+// both are pure read-only coreutils.
 func renderStubBin(t *testing.T, tools map[string]string) string {
 	t.Helper()
 	bin := t.TempDir()
-	grep, err := exec.LookPath("grep")
-	if err != nil {
-		t.Skipf("grep not on PATH: %v", err)
-	}
-	if err := os.Symlink(grep, filepath.Join(bin, "grep")); err != nil {
-		t.Fatal(err)
+	for _, tool := range []string{"grep", "dirname"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("%s not on PATH: %v", tool, err)
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for name, body := range tools {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
@@ -194,9 +197,9 @@ func TestRenderShBuildsThenRunsVhsFromRepoRoot(t *testing.T) {
 	var makeLine, vhsLine string
 	for _, line := range lines {
 		switch {
-		case strings.HasSuffix(line, "make") || strings.Contains(line, " make "):
+		case strings.Contains(line, "/make "):
 			makeLine = line
-		case strings.Contains(line, "vhs"):
+		case strings.Contains(line, "/vhs "):
 			vhsLine = line
 		}
 	}
