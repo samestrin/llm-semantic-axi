@@ -311,10 +311,11 @@ func TestIndexManager_UpdateGitReadFailureIsReported(t *testing.T) {
 	}
 }
 
-// TestIndexManager_LastIndexUnsupportedIsNotAFailure defends backends that cannot store
-// the record (Qdrant): indexing still succeeds, and the record stays unreadable rather
-// than faked, so the staleness check can say it does not know.
-func TestIndexManager_LastIndexUnsupportedIsNotAFailure(t *testing.T) {
+// TestIndexManager_LastIndexUnsupported defends backends that cannot store the record.
+// A forced index still succeeds, and the record stays unreadable rather than faked, so
+// the staleness check can say it does not know. An in-place update is refused and
+// writes nothing: with no recorded chunking version it could mix chunks of two versions.
+func TestIndexManager_LastIndexUnsupported(t *testing.T) {
 	repo := t.TempDir()
 	gitRun(t, repo, "init")
 	commitGoFile(t, repo, "one.go", "One")
@@ -324,14 +325,40 @@ func TestIndexManager_LastIndexUnsupportedIsNotAFailure(t *testing.T) {
 	storage := &lastIndexStorage{Storage: newFileStorage(t), getErr: ErrLastIndexUnsupported, setErr: ErrLastIndexUnsupported}
 	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
 
-	if _, err := mgr.Index(ctx, repo, IndexOptions{}); err != nil {
-		t.Errorf("Index() error = %v, want nil when the backend cannot record", err)
+	if _, err := mgr.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
+		t.Fatalf("Index(Force) error = %v, want nil when the backend cannot record", err)
 	}
-	if _, err := mgr.Update(ctx, repo, UpdateOptions{Domain: "code"}); err != nil {
-		t.Errorf("Update() error = %v, want nil when the backend cannot record", err)
+	indexed, err := storage.ListIndexedFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := mgr.UpdateGit(ctx, repo, "HEAD~1", UpdateOptions{Domain: "code"}); err != nil {
-		t.Errorf("UpdateGit() error = %v, want nil when the backend cannot record", err)
+	if len(indexed) != 2 {
+		t.Fatalf("Index(Force) indexed %d files, want 2", len(indexed))
+	}
+
+	commitGoFile(t, repo, "three.go", "Three")
+	runs := map[string]func() error{
+		"Index": func() error { _, err := mgr.Index(ctx, repo, IndexOptions{}); return err },
+		"Update": func() error {
+			_, err := mgr.Update(ctx, repo, UpdateOptions{Domain: "code"})
+			return err
+		},
+		"UpdateGit": func() error {
+			_, err := mgr.UpdateGit(ctx, repo, "HEAD~1", UpdateOptions{Domain: "code"})
+			return err
+		},
+	}
+	for name, run := range runs {
+		if err := run(); !errors.Is(err, ErrLastIndexUnsupported) {
+			t.Errorf("%s() error = %v, want a refusal wrapping ErrLastIndexUnsupported", name, err)
+		}
+	}
+	indexed, err = storage.ListIndexedFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(indexed) != 2 {
+		t.Errorf("after the refused updates the index holds %d files, want 2: a refusal must write nothing", len(indexed))
 	}
 }
 

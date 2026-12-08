@@ -230,3 +230,57 @@ func TestBenchFailsWithoutACache(t *testing.T) {
 		t.Errorf("error does not name the cache: %s", stderr)
 	}
 }
+
+// Defends `make bench-quality-generate` against an endpoint that is down
+// reading as a regeneration: the run exits 1, names the failure, and leaves no
+// cache behind for a later scoring run to trust.
+func TestGenerateFailsAgainstAClosedServer(t *testing.T) {
+	f := newFixture(t)
+	server := httptest.NewServer(benchmarks.HashEmbedder{Dims: 16})
+	server.Close()
+	stdout, stderr, code := f.run(t, "-generate", "-api-url", server.URL, "-model", "fake-real-model")
+	if code != 1 {
+		t.Fatalf("generate against a closed server exited %d, want 1:\n%s", code, stdout)
+	}
+	if !strings.Contains(stderr, "quality:") {
+		t.Errorf("failure is not reported: %s", stderr)
+	}
+	if strings.Contains(stdout, "wrote") {
+		t.Errorf("a failed generate claimed to write: %s", stdout)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "quality", quality.CacheFile)); !os.IsNotExist(err) {
+		t.Errorf("a cache was written: %v", err)
+	}
+}
+
+// Defends `make bench-quality-write` against a baseline it could not write
+// passing as rewritten. The results path is a directory, so the write fails
+// for root too, and the report beside it must not be written either: a report
+// with no JSON under it would describe a baseline that does not exist.
+func TestWriteFailsOnAnUnwritablePath(t *testing.T) {
+	t.Setenv("LLM_SEMANTIC_RERANKER_API_URL", "")
+	f := newFixture(t)
+	if _, stderr, code := f.generate(t, "fake-real-model"); code != 0 {
+		t.Fatalf("generate exit %d: %s", code, stderr)
+	}
+	results := filepath.Join(f.dir, quality.ResultsFile)
+	if err := os.Mkdir(results, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := f.run(t, "-write")
+	if code != 1 {
+		t.Fatalf("write to an unwritable path exited %d, want 1:\n%s", code, stdout)
+	}
+	if !strings.Contains(stderr, quality.ResultsFile) {
+		t.Errorf("error does not name the path it could not write: %s", stderr)
+	}
+	if strings.Contains(stdout, "wrote") {
+		t.Errorf("a failed write claimed to write: %s", stdout)
+	}
+	if info, err := os.Stat(results); err != nil || !info.IsDir() {
+		t.Errorf("%s was replaced: %v", results, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, quality.ReportFile)); !os.IsNotExist(err) {
+		t.Errorf("a report was written with no baseline under it: %v", err)
+	}
+}
