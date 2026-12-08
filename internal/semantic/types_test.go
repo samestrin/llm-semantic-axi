@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -77,6 +78,30 @@ func TestChunk_JSON(t *testing.T) {
 	}
 }
 
+// Defends search JSON against advertising a start column that storage does not
+// persist: StartCol exists to derive IDs before the write, not as result data.
+func TestChunk_StoredJSONOmitsStartCol(t *testing.T) {
+	storage := newFileStorage(t)
+	in := Chunk{ID: "col", FilePath: "A.java", Type: ChunkMethod, Name: "f", Content: "void f() {}", StartLine: 2, StartCol: 4}
+	if err := storage.Create(context.Background(), in, []float32{1, 0, 0, 0}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	chunks, err := storage.List(context.Background(), ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(chunks) != 1 || chunks[0].StartCol != 0 {
+		t.Fatalf("stored chunks = %+v, want one row whose unpersisted StartCol is zero", chunks)
+	}
+	data, err := json.Marshal(SearchResult{Chunk: chunks[0], Score: 1})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(data), "start_col") {
+		t.Errorf("stored chunk JSON = %s, want no start_col key", data)
+	}
+}
+
 func TestChunk_GenerateID(t *testing.T) {
 	chunk := Chunk{
 		FilePath:  "/path/to/file.go",
@@ -100,6 +125,17 @@ func TestChunk_GenerateID(t *testing.T) {
 	id3 := chunk.GenerateID()
 	if id == id3 {
 		t.Error("GenerateID() should produce different IDs for different inputs")
+	}
+}
+
+// Defends the column input to chunk IDs: declarations with the same path,
+// name and start line still need distinct IDs when their columns differ.
+func TestChunk_GenerateIDDistinguishesColumns(t *testing.T) {
+	a := Chunk{FilePath: "A.java", Name: "f", StartLine: 1, StartCol: 10}
+	b := a
+	b.StartCol = 27
+	if a.GenerateID() == b.GenerateID() {
+		t.Errorf("GenerateID() = %q for start columns 10 and 27", a.GenerateID())
 	}
 }
 

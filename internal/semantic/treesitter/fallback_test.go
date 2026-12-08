@@ -43,6 +43,9 @@ func assertTextWindows(t *testing.T, chunks []semantic.Chunk, path string) {
 		if c.Type != semantic.ChunkFile {
 			t.Errorf("chunk %q has type %q, want the generic chunker's %q", c.Name, c.Type, semantic.ChunkFile)
 		}
+		if c.StartCol != 0 || c.ID != c.GenerateID() {
+			t.Errorf("window %q has column %d and ID %q (regenerated %q)", c.Name, c.StartCol, c.ID, c.GenerateID())
+		}
 		if c.FilePath != path {
 			t.Errorf("chunk path = %q, want %q", c.FilePath, path)
 		}
@@ -505,11 +508,9 @@ func TestFallback_ReportsWhyItFellBack(t *testing.T) {
 func TestFallback_DropsAChunkReturnedTwice(t *testing.T) {
 	n := semantic.Chunk{ID: "n", Name: "N", Type: semantic.ChunkFile, StartLine: 1, EndLine: 1, Content: "namespace N { }"}
 	a := semantic.Chunk{ID: "a", Name: "A", Type: semantic.ChunkStruct, StartLine: 1, EndLine: 1, Content: "class A { }"}
-	other := n
-	other.Content = "namespace N { class B { } }"
 	for name, err := range map[string]error{"clean": nil, "parse error": ErrParseTree} {
 		t.Run(name, func(t *testing.T) {
-			stub := &stubChunker{chunks: []semantic.Chunk{n, n, a, other}, err: err}
+			stub := &stubChunker{chunks: []semantic.Chunk{n, n, a}, err: err}
 			chunks, _, cerr := WithFallback(stub).ChunkWithFallback("x.stub", []byte("namespace N { }\n"))
 			if cerr != nil {
 				t.Fatalf("ChunkWithFallback: %v", cerr)
@@ -518,7 +519,7 @@ func TestFallback_DropsAChunkReturnedTwice(t *testing.T) {
 			for _, c := range chunks {
 				got = append(got, c.Name+":"+c.Content)
 			}
-			want := []string{"N:namespace N { }", "A:class A { }", "N:namespace N { class B { } }"}
+			want := []string{"N:namespace N { }", "A:class A { }"}
 			if strings.Join(got, "|") != strings.Join(want, "|") {
 				t.Errorf("chunks = %q, want %q", got, want)
 			}

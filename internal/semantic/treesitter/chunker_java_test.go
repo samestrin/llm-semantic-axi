@@ -60,6 +60,56 @@ record Point(int x, int y) {
 @interface Marker {}
 `
 
+// Defends same-line overloads against sharing a chunk ID: both declarations
+// must survive the real index write as separate sqlite rows.
+func TestJavaIndex_SameLineOverloadsGetDistinctChunks(t *testing.T) {
+	storage, mgr, dir := newRefIndex(t, "java")
+	writePython(t, dir, "A.java", "class A { void f(int x) {} void f(String s) {} }\n")
+
+	result, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{})
+	if err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("Index reported errors: %v", result.Errors)
+	}
+	chunks, err := storage.List(context.Background(), semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	got := map[string]string{}
+	for _, c := range chunks {
+		if c.Type == semantic.ChunkMethod && c.Name == "f" {
+			got[c.Content] = c.ID
+		}
+	}
+	if len(got) != 2 || got["void f(int x) {}"] == "" || got["void f(String s) {}"] == "" {
+		t.Fatalf("stored overload rows = %+v, want both method bodies; all rows: %+v", got, chunks)
+	}
+	if got["void f(int x) {}"] == got["void f(String s) {}"] {
+		t.Errorf("same-line overloads share ID %q", got["void f(int x) {}"])
+	}
+}
+
+// Defends NodeToChunk's column mapping with two declarations on one line:
+// tree-sitter columns are zero-based and must survive into the chunks.
+func TestJavaChunker_SameLineOverloadsRecordStartColumns(t *testing.T) {
+	src := "class A { void f(int x) {} void f(String s) {} }\n"
+	chunks, err := NewJavaChunker().Chunk("A.java", []byte(src))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	got := map[string]int{}
+	for _, c := range chunks {
+		if c.Type == semantic.ChunkMethod && c.Name == "f" {
+			got[c.Content] = c.StartCol
+		}
+	}
+	if len(got) != 2 || got["void f(int x) {}"] != 10 || got["void f(String s) {}"] != 27 {
+		t.Errorf("overload start columns = %+v, want int at 10 and String at 27", got)
+	}
+}
+
 func TestJavaChunker_Extensions(t *testing.T) {
 	// The extension is the dispatcher's registry key; "java" only.
 	got := NewJavaChunker().SupportedExtensions()

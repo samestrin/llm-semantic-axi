@@ -76,7 +76,7 @@ type LastIndex struct {
 // changes whenever chunk IDs, ranges or types change for unchanged source (a parser
 // upgrade, for one), because an incremental update skips unchanged files and would
 // otherwise leave old chunks beside new ones.
-const CurrentChunkingVersion = 2
+const CurrentChunkingVersion = 3
 
 // LegacyChunkingVersion is the version of an index that holds chunks but records no
 // chunking version: every index written before the version was recorded.

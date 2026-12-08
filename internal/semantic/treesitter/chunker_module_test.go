@@ -33,7 +33,8 @@ func moduleChunks(chunks []semantic.Chunk) []semantic.Chunk {
 // top-level statements and no function produced no chunk at all, so its code
 // could not be searched and a module-level call had no chunk to belong to.
 // The `<module>` chunk spans the whole file, and its ID is derived from path,
-// name and start line like every other chunk's, so a re-index finds it again.
+// name, start line and start column like every other chunk's, so a re-index
+// finds it again.
 func TestJSTSChunker_PlainScriptGetsOneModuleChunk(t *testing.T) {
 	src := "const PORT = 8080;\ninit();\nconsole.log(PORT);\n"
 	for _, path := range []string{"a.js", "a.jsx", "a.mjs", "a.cjs", "a.ts", "a.tsx", "a.mts", "a.cts"} {
@@ -54,9 +55,9 @@ func TestJSTSChunker_PlainScriptGetsOneModuleChunk(t *testing.T) {
 		if m.Content != src || m.FilePath != path || m.Language != semantic.LanguageFromExtension(path) {
 			t.Errorf("%s: <module> = %+v, want the whole file's content, its path and language", path, m)
 		}
-		sum := sha256.Sum256([]byte(path + ":<module>:1"))
+		sum := sha256.Sum256([]byte(path + ":<module>:1:0"))
 		if want := fmt.Sprintf("%x", sum[:8]); m.ID != want {
-			t.Errorf("%s: <module> ID = %q, want %q (path:name:start line)", path, m.ID, want)
+			t.Errorf("%s: <module> ID = %q, want %q (path:name:start line:start column)", path, m.ID, want)
 		}
 		again, _ := chunkJSOrTS(path, []byte(src))
 		if again[0].ID != m.ID {
@@ -68,12 +69,13 @@ func TestJSTSChunker_PlainScriptGetsOneModuleChunk(t *testing.T) {
 // Defends every existing chunk staying where it was: the declaration chunks'
 // IDs are what stored edges and a re-index key on, so the module chunk must be
 // added beside them, never by moving or renaming one. The IDs below were taken
-// from main before the module chunk existed.
+// from main before the module chunk existed, then advanced at chunking version
+// 3 when StartCol became part of every ID.
 func TestJSTSChunker_ModuleChunkLeavesDeclarationIDsUnchanged(t *testing.T) {
 	src := "import { readFile } from \"./io\";\n\nfunction helper() {\n  return 1;\n}\n\nconst run = () => helper();\n\nclass Service {\n  start() {\n    return this.stop();\n  }\n}\n\nhelper();\n"
 	cases := map[string][]string{
-		"a.js": {"helper c15cf5852396a658 3 5", "run b1eb63e8c62b1df2 7 7", "Service 2ec3eb85e9293fa3 9 13", "start 7b2d0d8752094e85 10 12"},
-		"a.ts": {"helper 8fc38a24b53f4558 3 5", "run 9d904324fa6f87fd 7 7", "Service 1f9c822e10994799 9 13", "start 6600a5493abe2393 10 12"},
+		"a.js": {"helper d14b6b03e3385d43 3 5", "run cfac4c925a8cabf1 7 7", "Service f1e98dbaabffa179 9 13", "start 02107d57b6708dd9 10 12"},
+		"a.ts": {"helper 3d6e752e6999639a 3 5", "run 2f7ee81754ef0faa 7 7", "Service 38f21904ec23470f 9 13", "start 1e31afdb0f778cb4 10 12"},
 	}
 	for path, want := range cases {
 		chunks, err := chunkJSOrTS(path, []byte(src))

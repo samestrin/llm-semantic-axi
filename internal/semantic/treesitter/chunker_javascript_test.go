@@ -35,6 +35,11 @@ func TestJSChunker_ChunksExportedDefaultClasses(t *testing.T) {
 			{"Foo", semantic.ChunkStruct, 1, 3},
 			{"bar", semantic.ChunkMethod, 2, 2},
 		})
+		for _, c := range chunks {
+			if c.ID != c.GenerateID() || (c.Name == moduleChunkName && c.StartCol != 0) {
+				t.Errorf("%s has ID %q (regenerated %q) and start column %d", c.Name, c.ID, c.GenerateID(), c.StartCol)
+			}
+		}
 	}
 }
 

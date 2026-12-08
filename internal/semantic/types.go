@@ -83,6 +83,7 @@ type Chunk struct {
 	Signature   string    `json:"signature,omitempty"`
 	Content     string    `json:"content"`
 	StartLine   int       `json:"start_line"`
+	StartCol    int       `json:"-"`
 	EndLine     int       `json:"end_line"`
 	Language    string    `json:"language"`
 	Domain      string    `json:"domain,omitempty"`       // Source profile/collection (e.g., "code", "docs") - set during indexing based on profile
@@ -91,9 +92,9 @@ type Chunk struct {
 	ContentHash string    `json:"content_hash,omitempty"` // SHA256 of Content for diff-based re-indexing
 }
 
-// GenerateID creates a deterministic ID for the chunk based on its content
+// GenerateID creates a deterministic ID from the chunk's file, name and start position.
 func (c *Chunk) GenerateID() string {
-	data := fmt.Sprintf("%s:%s:%d", c.FilePath, c.Name, c.StartLine)
+	data := fmt.Sprintf("%s:%s:%d:%d", c.FilePath, c.Name, c.StartLine, c.StartCol)
 	hash := sha256.Sum256([]byte(data))
 	return fmt.Sprintf("%x", hash[:8])
 }

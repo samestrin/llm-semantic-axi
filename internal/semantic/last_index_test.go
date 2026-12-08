@@ -511,8 +511,8 @@ func TestIndexManager_UnreadableFileLeavesLastIndex(t *testing.T) {
 
 // TestIndexManager_ForcedFailureRecordsIncompleteLastIndex defends the version
 // record's survival across a failed forced rebuild. A version-1 index cleared by
-// version 2 gets an incomplete version-2 record immediately, and only a complete
-// full-scan Update or Index replaces it with a commit-bearing record.
+// the current version gets an incomplete current-version record immediately, and
+// only a complete full-scan Update or Index replaces it with a commit-bearing record.
 func TestIndexManager_ForcedFailureRecordsIncompleteLastIndex(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read a file with no permissions")
@@ -546,7 +546,7 @@ func TestIndexManager_ForcedFailureRecordsIncompleteLastIndex(t *testing.T) {
 	}
 	got := mustLastIndex(t, storage)
 	if got.ChunkingVersion != CurrentChunkingVersion || !got.Incomplete || got.Commit != "" {
-		t.Errorf("after failed forced rebuild: record = %+v, want incomplete version 2 with empty commit", *got)
+		t.Errorf("after failed forced rebuild: record = %+v, want incomplete current version with empty commit", *got)
 	}
 	if got.ParserVersion != GotreesitterVersion {
 		t.Errorf("ParserVersion = %q, want %q", got.ParserVersion, GotreesitterVersion)

@@ -275,6 +275,7 @@ func (c *KotlinChunker) chunk(node, outer *gotreesitter.Node, content []byte, pa
 	if outer.StartByte() < node.StartByte() {
 		ch.Content = TruncateContent(string(content[outer.StartByte():node.EndByte()]), maxChunkSize)
 		ch.StartLine = int(outer.StartPoint().Row) + 1
+		ch.StartCol = int(outer.StartPoint().Column)
 		ch.ID = ch.GenerateID()
 	}
 	return ch

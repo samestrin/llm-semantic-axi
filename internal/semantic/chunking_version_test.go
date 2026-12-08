@@ -119,8 +119,9 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	}
 	// v0.58.0 changes chunk ranges, types and IDs for unchanged source (Epic 49 T2
 	// ledger), so the upgrade to it raises the chunking version from 1 to 2.
-	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 2 {
-		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 2", GotreesitterVersion, CurrentChunkingVersion)
+	// Including StartCol in IDs raises it again to 3 (Epic 50 T1).
+	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 3 {
+		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 3", GotreesitterVersion, CurrentChunkingVersion)
 	}
 }
 
@@ -159,7 +160,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 					if !errors.Is(err, ErrChunkingVersionMismatch) {
 						t.Fatalf("shipped binary on a version 1 index: error = %v, want ErrChunkingVersionMismatch", err)
 					}
-					for _, want := range []string{"chunking version 1", "version 2 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
+					for _, want := range []string{"chunking version 1", "version 3 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
 						if !strings.Contains(err.Error(), want) {
 							t.Errorf("error %q does not name %q", err, want)
 						}
@@ -172,8 +173,8 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 				if _, err := shipped.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
 					t.Fatalf("Index(--force) error = %v", err)
 				}
-				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 2 || got.ParserVersion != "v0.58.0" {
-					t.Errorf("after --force: record = %+v, want chunking version 2 and parser v0.58.0", *got)
+				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 3 || got.ParserVersion != "v0.58.0" {
+					t.Errorf("after --force: record = %+v, want chunking version 3 and parser v0.58.0", *got)
 				}
 			})
 		}
