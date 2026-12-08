@@ -103,8 +103,9 @@ func TestCSharpChunker_SignatureDropsAttributes(t *testing.T) {
 
 func TestCSharpChunker_ChunkFields(t *testing.T) {
 	// Every chunk must be storable: ID, language tag, path, valid line range.
+	// Regenerating an ID after changing a range must retain its start column.
 	for _, c := range csharpFixture(t) {
-		if c.ID == "" || c.Language != "cs" || c.FilePath != "sample.cs" ||
+		if c.ID == "" || c.ID != c.GenerateID() || c.Language != "cs" || c.FilePath != "sample.cs" ||
 			c.StartLine <= 0 || c.EndLine < c.StartLine || c.Content == "" || c.Signature == "" {
 			t.Errorf("bad chunk: %+v", c)
 		}

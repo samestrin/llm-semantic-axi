@@ -37,6 +37,7 @@ func TestChunk_JSON(t *testing.T) {
 		Signature: "func TestFunction(t *testing.T)",
 		Content:   "func TestFunction(t *testing.T) { ... }",
 		StartLine: 10,
+		StartCol:  4,
 		EndLine:   20,
 		Language:  "go",
 	}
@@ -69,6 +70,9 @@ func TestChunk_JSON(t *testing.T) {
 	if decoded.StartLine != chunk.StartLine {
 		t.Errorf("StartLine mismatch: got %v, want %v", decoded.StartLine, chunk.StartLine)
 	}
+	if decoded.StartCol != chunk.StartCol {
+		t.Errorf("StartCol mismatch: got %v, want %v", decoded.StartCol, chunk.StartCol)
+	}
 	if decoded.EndLine != chunk.EndLine {
 		t.Errorf("EndLine mismatch: got %v, want %v", decoded.EndLine, chunk.EndLine)
 	}
@@ -100,6 +104,17 @@ func TestChunk_GenerateID(t *testing.T) {
 	id3 := chunk.GenerateID()
 	if id == id3 {
 		t.Error("GenerateID() should produce different IDs for different inputs")
+	}
+}
+
+// Defends the column input to chunk IDs: declarations with the same path,
+// name and start line still need distinct IDs when their columns differ.
+func TestChunk_GenerateIDDistinguishesColumns(t *testing.T) {
+	a := Chunk{FilePath: "A.java", Name: "f", StartLine: 1, StartCol: 10}
+	b := a
+	b.StartCol = 27
+	if a.GenerateID() == b.GenerateID() {
+		t.Errorf("GenerateID() = %q for start columns 10 and 27", a.GenerateID())
 	}
 }
 

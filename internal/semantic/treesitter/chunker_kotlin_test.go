@@ -483,6 +483,26 @@ func TestKotlinChunker_AnnotationArgumentsDetachedFromTheAnnotation(t *testing.T
 	}
 }
 
+func TestKotlinChunker_DetachedAnnotationResetsTheStartColumn(t *testing.T) {
+	// Defends ID regeneration when a declaration moves left to its detached
+	// annotation: retaining the declaration's old column changes the ID.
+	c := NewKotlinChunker()
+	symbol := func(name string) gotreesitter.Symbol {
+		s, ok := c.lang.SymbolByName(name)
+		if !ok {
+			t.Fatalf("grammar has no %s symbol", name)
+		}
+		return s
+	}
+	src := []byte("@Foo class A {}")
+	outer := gotreesitter.NewLeafNode(symbol("annotation"), true, 0, 4, gotreesitter.Point{}, gotreesitter.Point{Column: 4})
+	node := gotreesitter.NewLeafNode(symbol("class_declaration"), true, 5, 15, gotreesitter.Point{Column: 5}, gotreesitter.Point{Column: 15})
+	chunk := c.chunk(node, outer, src, "a.kt", semantic.ChunkStruct, "A")
+	if chunk.StartLine != 1 || chunk.StartCol != 0 || chunk.ID != chunk.GenerateID() {
+		t.Errorf("chunk = %+v, regenerated ID = %q; want line 1, column 0 and a matching ID", chunk, chunk.GenerateID())
+	}
+}
+
 func TestKotlinChunker_AnnotationIsNotTheSignature(t *testing.T) {
 	// An annotation inside the modifiers starts the declaration's first line.
 	// The signature is what results display; "@JvmStatic" alone would hide the

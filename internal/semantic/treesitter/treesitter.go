@@ -54,6 +54,7 @@ func NodeToChunk(node *gotreesitter.Node, content []byte, path, language string,
 		Signature: signature,
 		Content:   text,
 		StartLine: int(startPoint.Row) + 1, // Convert 0-based to 1-based
+		StartCol:  int(startPoint.Column),
 		EndLine:   int(endPoint.Row) + 1,
 		Language:  language,
 	}

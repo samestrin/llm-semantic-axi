@@ -1,8 +1,8 @@
 # Roll back gotreesitter to v0.13.4
 
-Use this runbook if the gotreesitter v0.58.0 upgrade must be withdrawn. The rollback restores the v0.13.4 parser and its parser-specific code, but **keeps plan 49's chunking-version guard**. The rolled-back binary chunks with version 1, so it must refuse to update a version-2 index in place.
+Use this runbook if the gotreesitter v0.58.0 upgrade must be withdrawn. The rollback restores the v0.13.4 parser and its parser-specific code, but **keeps plan 49's chunking-version guard**. The rolled-back binary chunks with version 1, so it must refuse to update a version-2 or version-3 index in place.
 
-**Never run a pre-guard release against a version-2 index.** Without the guard, an incremental update skips unchanged files and mixes version-2 chunks with version-1 chunks. Only `llm-semantic index --force` may replace the version-2 index. A successful rebuild is required before search can report the index as fresh.
+**Never run a pre-guard release against a version-2 or version-3 index.** Without the guard, an incremental update skips unchanged files and mixes new version-1 chunks with the index's existing chunks. Only `llm-semantic index --force` may replace that index. A successful rebuild is required before search can report the index as fresh.
 
 ## Build the guarded rollback
 
@@ -35,7 +35,7 @@ internal/semantic/storage.go:84:const GotreesitterVersion = "v0.13.4"
 ok  	github.com/samestrin/llm-semantic-axi/v2/internal/semantic	1.623s
 ```
 
-For a later revision, use its actual parser-upgrade and follow-up commits rather than assuming these hashes still name the right changes. After reviewing the staged revert, verify that `go.mod` pins v0.13.4, `CurrentChunkingVersion` is 1, and `CheckChunkingVersion` is still called before incremental writes. Commit the rollback only after the rehearsal below passes.
+For a later revision, use its actual parser-upgrade and follow-up commits rather than assuming these hashes still name the right changes. A revision that includes start columns in chunk IDs must revert that change too before returning to version 1. After reviewing the staged revert, verify that `go.mod` pins v0.13.4, `CurrentChunkingVersion` is 1, and `CheckChunkingVersion` is still called before incremental writes. Commit the rollback only after the rehearsal below passes.
 
 ## Prepare a disposable index
 
