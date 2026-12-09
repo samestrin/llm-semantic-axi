@@ -25,6 +25,10 @@ const (
 	// FallbackParseFailed means the file's parse tree had an error, so the code
 	// it could not parse became text windows. The file's fault.
 	FallbackParseFailed FallbackReason = "parse_failed"
+	// FallbackParseBudget means the parser hit its per-call time budget, so the
+	// code it could not parse became text windows. The parse was interrupted,
+	// not rejected as invalid syntax.
+	FallbackParseBudget FallbackReason = "parse_budget"
 	// FallbackChunkerFailed means the chunker itself errored or panicked, so the
 	// whole file became text windows. Not the file's fault, and the output must
 	// not blame its syntax.
