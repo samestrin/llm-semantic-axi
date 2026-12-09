@@ -324,3 +324,77 @@ func TestStatusFallbacksWithoutARecordIsNotZero(t *testing.T) {
 		t.Errorf("a status with no fallback record marshals %s, want no fallback keys", raw)
 	}
 }
+
+// TestParseBudgetFallbackIsReportedApart defends the third fallback reason at
+// the command surface: a file whose parser hit its time budget must not be
+// reported as "(parse failed)", which claims the syntax is broken. A resumed
+// index and index-status read the reason recorded with the file's hash, so the
+// test records parse_budget there; both must print a "(parse budget)" group,
+// name the file in fallback_parse_budget_files under --json, and still list it
+// in fallback_files.
+func TestParseBudgetFallbackIsReportedApart(t *testing.T) {
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	writeFile(t, filepath.Join(dir, "good.py"), cleanPySource)
+	writeFile(t, filepath.Join(dir, "broken.py"), brokenPySource)
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+
+	storage, err := semantic.NewSQLiteStorage(filepath.Join(".index", "semantic.db"), 0)
+	if err != nil {
+		t.Fatalf("reopen index: %v", err)
+	}
+	broken := filepath.Join(dir, "broken.py")
+	hash, err := storage.GetFileHash(context.Background(), broken)
+	if err != nil || hash == "" {
+		_ = storage.Close()
+		t.Fatalf("broken.py has no stored hash (%q, %v); the test needs it indexed", hash, err)
+	}
+	if err := storage.SetFileHashWithFallback(context.Background(), broken, hash, semantic.FallbackParseBudget); err != nil {
+		_ = storage.Close()
+		t.Fatalf("record the parse budget: %v", err)
+	}
+	if err := storage.Close(); err != nil {
+		t.Fatalf("close index: %v", err)
+	}
+
+	type fallbackJSON struct {
+		FallbackFiles            []string `json:"fallback_files"`
+		FallbackParseBudgetFiles []string `json:"fallback_parse_budget_files"`
+	}
+	check := func(name, raw string) {
+		t.Helper()
+		var payload fallbackJSON
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatalf("%s --json: %v\n%s", name, err, raw)
+		}
+		if len(payload.FallbackFiles) != 1 || payload.FallbackFiles[0] != broken {
+			t.Errorf("%s --json fallback_files = %v, want [%s]:\n%s", name, payload.FallbackFiles, broken, raw)
+		}
+		if len(payload.FallbackParseBudgetFiles) != 1 || payload.FallbackParseBudgetFiles[0] != broken {
+			t.Errorf("%s --json fallback_parse_budget_files = %v, want [%s]:\n%s", name, payload.FallbackParseBudgetFiles, broken, raw)
+		}
+	}
+
+	plain := runIndexIn(t, ".", indexOpts{skipCalibration: true})
+	if !strings.Contains(plain, "Chunked 1 files as text windows (parse budget):\n  - "+broken+"\n") {
+		t.Errorf("resumed index does not list broken.py under (parse budget):\n%s", plain)
+	}
+	if strings.Contains(plain, "(parse failed)") {
+		t.Errorf("resumed index reports the budgeted file as a parse failure:\n%s", plain)
+	}
+	check("index", runIndexIn(t, ".", indexOpts{skipCalibration: true, jsonOutput: true}))
+
+	status := captureStdout(t, func() {
+		if err := runIndexStatus(context.Background(), false); err != nil {
+			t.Fatalf("index-status: %v", err)
+		}
+	})
+	if !strings.Contains(status, "broken.py (parse budget)") {
+		t.Errorf("index-status does not label broken.py (parse budget):\n%s", status)
+	}
+	check("index-status", captureStdout(t, func() {
+		if err := runIndexStatus(context.Background(), true); err != nil {
+			t.Fatalf("index-status --json: %v", err)
+		}
+	}))
+}

@@ -27,6 +27,7 @@ type indexStatusJSON struct {
 	// never reads as zero.
 	FilesFallback              *int     `json:"files_fallback,omitempty"`
 	FallbackFiles              []string `json:"fallback_files,omitempty"`
+	FallbackParseBudgetFiles   []string `json:"fallback_parse_budget_files,omitempty"`
 	FallbackChunkerFailedFiles []string `json:"fallback_chunker_failed_files,omitempty"`
 	// RebuildRequired is set when the index was built by another chunking version,
 	// which only a forced rebuild replaces. Absent when the versions match.
@@ -245,7 +246,10 @@ func runStatus(ctx context.Context, jsonOutput, home bool) error {
 			result.FilesFallback = &n
 			result.FallbackFiles = fallbackFiles
 			for _, path := range fallbackFiles {
-				if fellBack[path] == semantic.FallbackChunkerFailed {
+				switch fellBack[path] {
+				case semantic.FallbackParseBudget:
+					result.FallbackParseBudgetFiles = append(result.FallbackParseBudgetFiles, path)
+				case semantic.FallbackChunkerFailed:
 					result.FallbackChunkerFailedFiles = append(result.FallbackChunkerFailedFiles, path)
 				}
 			}
@@ -291,7 +295,10 @@ func runStatus(ctx context.Context, jsonOutput, home bool) error {
 		fmt.Printf("Text windows:  %d files\n", len(fallbackFiles))
 		for _, path := range fallbackFiles {
 			why := "parse failed"
-			if fellBack[path] == semantic.FallbackChunkerFailed {
+			switch fellBack[path] {
+			case semantic.FallbackParseBudget:
+				why = "parse budget"
+			case semantic.FallbackChunkerFailed:
 				why = "chunker failed"
 			}
 			fmt.Printf("  %s (%s)\n", path, why)

@@ -468,7 +468,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 		fmt.Printf("Skipped %d files with errors\n", result.FilesSkipped)
 	}
 	printWithheld(result.FilesWithheld)
-	printFallback(result.FilesFallback, result.FallbackFiles, result.FallbackChunkerFailedFiles)
+	printFallback(result.FilesFallback, result.FallbackFiles, result.FallbackParseBudgetFiles, result.FallbackChunkerFailedFiles)
 	if len(result.Errors) > 0 {
 		fmt.Println("Errors:")
 		for _, e := range result.Errors {
@@ -703,34 +703,41 @@ func truncatePath(path string, maxLen int) string {
 }
 
 // printFallback states how many files were chunked as text windows and why, and
-// names them. A parse-tree error and a chunker that errored or panicked both
-// end in text windows, but only the first says anything about the file, so they
-// are counted and labelled apart. A clean run prints nothing.
-func printFallback(count int, files, chunkerFailed []string) {
+// names them. A parse-tree error, a parse stopped by its time budget, and a
+// chunker that errored or panicked all end in text windows, but only the first
+// says anything about the file's syntax, so they are counted and labelled apart.
+// A clean run prints nothing.
+func printFallback(count int, files, parseBudget, chunkerFailed []string) {
 	if count == 0 {
 		return
 	}
-	failed := make(map[string]bool, len(chunkerFailed))
+	other := make(map[string]bool, len(parseBudget)+len(chunkerFailed))
+	for _, f := range parseBudget {
+		other[f] = true
+	}
 	for _, f := range chunkerFailed {
-		failed[f] = true
+		other[f] = true
 	}
 	var parseFailed []string
 	for _, f := range files {
-		if !failed[f] {
+		if !other[f] {
 			parseFailed = append(parseFailed, f)
 		}
 	}
-	if len(parseFailed) > 0 {
-		fmt.Printf("Chunked %d files as text windows (parse failed):\n", len(parseFailed))
-		for _, f := range parseFailed {
-			fmt.Printf("  - %s\n", f)
-		}
+	printFallbackGroup("parse failed", parseFailed)
+	printFallbackGroup("parse budget", parseBudget)
+	printFallbackGroup("chunker failed", chunkerFailed)
+}
+
+// printFallbackGroup prints one reason's count and files, or nothing when it
+// has none.
+func printFallbackGroup(why string, files []string) {
+	if len(files) == 0 {
+		return
 	}
-	if len(chunkerFailed) > 0 {
-		fmt.Printf("Chunked %d files as text windows (chunker failed):\n", len(chunkerFailed))
-		for _, f := range chunkerFailed {
-			fmt.Printf("  - %s\n", f)
-		}
+	fmt.Printf("Chunked %d files as text windows (%s):\n", len(files), why)
+	for _, f := range files {
+		fmt.Printf("  - %s\n", f)
 	}
 }
 
