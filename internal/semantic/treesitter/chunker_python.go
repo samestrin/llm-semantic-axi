@@ -121,8 +121,9 @@ var _ semantic.RefExtractor = (*PythonChunker)(nil)
 //
 // A call is recorded for a bare name (helper()) and for a self. or cls.
 // receiver (self.save()); other receivers name nothing the index can resolve.
-// No edge is attributed to the text windows the fallback puts in place of code
-// the grammar could not parse.
+// A bare call is dropped when an enclosing function binds that name with a
+// nested def or class. No edge is attributed to the text windows the fallback
+// puts in place of code the grammar could not parse.
 func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
 	var owners, windows []semantic.Chunk
 	for _, ch := range chunks {
@@ -143,11 +144,11 @@ func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semant
 	defer tree.Release()
 
 	var refs []semantic.ChunkRef
-	c.walkRefs(tree.RootNode(), content, owners, windows, &refs)
+	c.walkRefs(tree.RootNode(), content, owners, windows, nil, &refs)
 	return refs, nil
 }
 
-func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, refs *[]semantic.ChunkRef) {
+func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, scopes []map[string]struct{}, refs *[]semantic.ChunkRef) {
 	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 		switch nodeType {
 		case "call":
@@ -162,9 +163,21 @@ func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners
 				if name != "" && innermostChunk(windows, nodeLine(child)) == "" {
 					*refs = append(*refs, semantic.ChunkRef{ChunkID: owners[0].ID, RefType: semantic.RefCalls, RefName: name})
 				}
-			} else if name != "" && !isRecursion(owners, id, name) {
+			} else if name != "" && !pythonScopeShadows(scopes, name) && !isRecursion(owners, id, name) {
 				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
 			}
+
+		case "function_definition":
+			body := GetChildByFieldName(child, "body", c.lang)
+			functionScopes := append(scopes, c.pythonLocalDefinitions(child, content))
+			WalkNamedChildren(child, c.lang, func(part *gotreesitter.Node, _ string) {
+				partScopes := scopes
+				if part == body {
+					partScopes = functionScopes
+				}
+				c.walkRefs(part, content, owners, windows, partScopes, refs)
+			})
+			return
 
 		case "import_statement", "import_from_statement":
 			// A top-level import belongs to the file's first chunk, as in
@@ -178,8 +191,57 @@ func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners
 			}
 			return
 		}
-		c.walkRefs(child, content, owners, windows, refs)
+		c.walkRefs(child, content, owners, windows, scopes, refs)
 	})
+}
+
+// pythonLocalDefinitions returns the names a function's nested def and class
+// statements bind in that function. It descends through control flow but not
+// into another function or class, whose definitions belong to a different scope.
+func (c *PythonChunker) pythonLocalDefinitions(fn *gotreesitter.Node, content []byte) map[string]struct{} {
+	names := make(map[string]struct{})
+	body := GetChildByFieldName(fn, "body", c.lang)
+	if body == nil {
+		return names
+	}
+	var walk func(*gotreesitter.Node)
+	walk = func(node *gotreesitter.Node) {
+		WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
+			switch nodeType {
+			case "function_definition", "class_definition":
+				if name := GetNodeText(GetChildByFieldName(child, "name", c.lang), content); name != "" {
+					names[name] = struct{}{}
+				}
+			case "decorated_definition":
+				definition := GetChildByFieldName(child, "definition", c.lang)
+				if definition == nil {
+					return
+				}
+				switch definition.Type(c.lang) {
+				case "function_definition", "class_definition":
+					if name := GetNodeText(GetChildByFieldName(definition, "name", c.lang), content); name != "" {
+						names[name] = struct{}{}
+					}
+				}
+			default:
+				walk(child)
+			}
+		})
+	}
+	walk(body)
+	return names
+}
+
+func pythonScopeShadows(scopes []map[string]struct{}, name string) bool {
+	if strings.IndexByte(name, '.') >= 0 {
+		return false
+	}
+	for _, scope := range scopes {
+		if _, ok := scope[name]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // isRecursion reports whether a call recorded as name, made from the chunk

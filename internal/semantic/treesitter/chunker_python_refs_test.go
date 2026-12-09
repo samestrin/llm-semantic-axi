@@ -346,6 +346,14 @@ def class_g():
     f()
 
 
+def decorated_g():
+    @staticmethod
+    def f():
+        pass
+
+    f()
+
+
 def kept():
     f()
 `
@@ -361,6 +369,16 @@ func TestPythonRefs_LocalDefinitionShadowsModuleFunction(t *testing.T) {
 	}
 }
 
+// Defends the boundary of a function's local scope: default arguments run in
+// the enclosing scope, before the function body binds its nested definitions.
+func TestPythonRefs_LocalDefinitionDoesNotShadowDefaultArgument(t *testing.T) {
+	src := "def f():\n    pass\n\ndef g(arg=f()):\n    def f():\n        pass\n"
+	got := pythonRefStrings(t, src)
+	if strings.Join(got, ",") != "g calls:f" {
+		t.Errorf("refs = %v, want the default argument's unshadowed edge to f", got)
+	}
+}
+
 // Defends the stored refs rows and their resolution: neither locally shadowed
 // call may become an edge to module-level f, while the unshadowed caller still
 // resolves to that chunk through a real sqlite index.
@@ -373,7 +391,7 @@ func TestPythonRefs_LocalDefinitionShadowsModuleFunctionInSQLite(t *testing.T) {
 	}
 
 	got := storedRefs(t, storage)
-	for _, caller := range []string{"g", "class_g"} {
+	for _, caller := range []string{"g", "class_g", "decorated_g"} {
 		if len(got[caller]) != 0 {
 			t.Errorf("%s stored refs = %v, want no edge to its local f", caller, got[caller])
 		}
