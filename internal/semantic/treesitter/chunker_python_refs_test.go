@@ -328,6 +328,85 @@ func pythonRefStrings(t *testing.T, src string) []string {
 	return got
 }
 
+const pythonLocalShadowFixture = `def f():
+    pass
+
+
+def g():
+    def f():
+        pass
+
+    f()
+
+
+def class_g():
+    class f:
+        pass
+
+    f()
+
+
+def kept():
+    f()
+`
+
+// Defends Python's lexical scope: a nested def or class binds its name in the
+// enclosing function, so a bare call to that name is not a call to the
+// module-level chunk of the same name. A caller without that local binding
+// must keep its genuine module-level edge.
+func TestPythonRefs_LocalDefinitionShadowsModuleFunction(t *testing.T) {
+	got := pythonRefStrings(t, pythonLocalShadowFixture)
+	if strings.Join(got, ",") != "kept calls:f" {
+		t.Errorf("refs = %v, want only the unshadowed caller's edge to f", got)
+	}
+}
+
+// Defends the stored refs rows and their resolution: neither locally shadowed
+// call may become an edge to module-level f, while the unshadowed caller still
+// resolves to that chunk through a real sqlite index.
+func TestPythonRefs_LocalDefinitionShadowsModuleFunctionInSQLite(t *testing.T) {
+	storage, mgr, dir := newPythonIndex(t)
+	writePython(t, dir, "shadow.py", pythonLocalShadowFixture)
+	ctx := context.Background()
+	if _, err := mgr.Index(ctx, dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	got := storedRefs(t, storage)
+	for _, caller := range []string{"g", "class_g"} {
+		if len(got[caller]) != 0 {
+			t.Errorf("%s stored refs = %v, want no edge to its local f", caller, got[caller])
+		}
+	}
+	if edges := got["kept"]; len(edges) != 1 || edges[0] != "calls:f" {
+		t.Fatalf("kept stored refs = %v, want [calls:f]", edges)
+	}
+
+	chunks, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var moduleF, keptID string
+	for _, ch := range chunks {
+		switch ch.Name {
+		case "f":
+			moduleF = ch.ID
+		case "kept":
+			keptID = ch.ID
+		}
+	}
+	if moduleF == "" || keptID == "" {
+		t.Fatalf("precondition: module f and kept chunks must be indexed: %+v", chunks)
+	}
+	callers, err := storage.GetCallers(ctx, moduleF)
+	if err != nil {
+		t.Fatalf("GetCallers: %v", err)
+	}
+	if len(callers) != 1 || callers[0].ChunkID != keptID {
+		t.Errorf("module f callers = %+v, want only kept", callers)
+	}
+}
+
 // Defends callers on a script entry point: main() under the __main__ guard lies
 // in no chunk, and used to write no edge, so `callers main` answered empty for
 // a function whose only caller is the script body. It belongs to the first
