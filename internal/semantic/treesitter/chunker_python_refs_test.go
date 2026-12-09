@@ -354,18 +354,28 @@ def decorated_g():
     f()
 
 
+def global_outer():
+    def f():
+        pass
+
+    def nested():
+        global f
+        f()
+
+
 def kept():
     f()
 `
 
 // Defends Python's lexical scope: a nested def or class binds its name in the
 // enclosing function, so a bare call to that name is not a call to the
-// module-level chunk of the same name. A caller without that local binding
-// must keep its genuine module-level edge.
+// module-level chunk of the same name. A caller without that local binding, or
+// a nested caller that explicitly declares the name global, keeps its genuine
+// module-level edge.
 func TestPythonRefs_LocalDefinitionShadowsModuleFunction(t *testing.T) {
 	got := pythonRefStrings(t, pythonLocalShadowFixture)
-	if strings.Join(got, ",") != "kept calls:f" {
-		t.Errorf("refs = %v, want only the unshadowed caller's edge to f", got)
+	if strings.Join(got, ",") != "global_outer calls:f,kept calls:f" {
+		t.Errorf("refs = %v, want only the global and unshadowed callers' edges to f", got)
 	}
 }
 
@@ -380,8 +390,8 @@ func TestPythonRefs_LocalDefinitionDoesNotShadowDefaultArgument(t *testing.T) {
 }
 
 // Defends the stored refs rows and their resolution: neither locally shadowed
-// call may become an edge to module-level f, while the unshadowed caller still
-// resolves to that chunk through a real sqlite index.
+// call may become an edge to module-level f, while global and unshadowed
+// callers still resolve to that chunk through a real sqlite index.
 func TestPythonRefs_LocalDefinitionShadowsModuleFunctionInSQLite(t *testing.T) {
 	storage, mgr, dir := newPythonIndex(t)
 	writePython(t, dir, "shadow.py", pythonLocalShadowFixture)
@@ -396,32 +406,43 @@ func TestPythonRefs_LocalDefinitionShadowsModuleFunctionInSQLite(t *testing.T) {
 			t.Errorf("%s stored refs = %v, want no edge to its local f", caller, got[caller])
 		}
 	}
-	if edges := got["kept"]; len(edges) != 1 || edges[0] != "calls:f" {
-		t.Fatalf("kept stored refs = %v, want [calls:f]", edges)
+	for _, caller := range []string{"global_outer", "kept"} {
+		if edges := got[caller]; len(edges) != 1 || edges[0] != "calls:f" {
+			t.Errorf("%s stored refs = %v, want [calls:f]", caller, edges)
+		}
 	}
 
 	chunks, err := storage.List(ctx, semantic.ListOptions{})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	var moduleF, keptID string
+	var moduleF, globalOuterID, keptID string
 	for _, ch := range chunks {
 		switch ch.Name {
 		case "f":
 			moduleF = ch.ID
+		case "global_outer":
+			globalOuterID = ch.ID
 		case "kept":
 			keptID = ch.ID
 		}
 	}
-	if moduleF == "" || keptID == "" {
-		t.Fatalf("precondition: module f and kept chunks must be indexed: %+v", chunks)
+	if moduleF == "" || globalOuterID == "" || keptID == "" {
+		t.Fatalf("precondition: module f, global_outer and kept chunks must be indexed: %+v", chunks)
 	}
 	callers, err := storage.GetCallers(ctx, moduleF)
 	if err != nil {
 		t.Fatalf("GetCallers: %v", err)
 	}
-	if len(callers) != 1 || callers[0].ChunkID != keptID {
-		t.Errorf("module f callers = %+v, want only kept", callers)
+	gotCallers := make([]string, 0, len(callers))
+	for _, caller := range callers {
+		gotCallers = append(gotCallers, caller.ChunkID)
+	}
+	wantCallers := []string{globalOuterID, keptID}
+	sort.Strings(gotCallers)
+	sort.Strings(wantCallers)
+	if strings.Join(gotCallers, ",") != strings.Join(wantCallers, ",") {
+		t.Errorf("module f caller IDs = %v, want %v (global_outer and kept)", gotCallers, wantCallers)
 	}
 }
 
