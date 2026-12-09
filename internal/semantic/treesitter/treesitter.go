@@ -20,6 +20,11 @@ const maxChunkSize = 4000
 // has an error or missing node, or the parser stopped before the end.
 var ErrParseTree = errors.New("parse tree has errors")
 
+// ErrParseBudget reports a parse stopped by its per-call time budget.
+var ErrParseBudget = errors.New("parse budget exceeded")
+
+var parseTimeoutMicros uint64 = 5_000_000
+
 // ParseSource parses source bytes with the given language and returns the tree.
 // The caller must call tree.Release() when done.
 func ParseSource(content []byte, lang *gotreesitter.Language) (*gotreesitter.Tree, error) {

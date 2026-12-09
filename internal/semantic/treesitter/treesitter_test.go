@@ -1,10 +1,14 @@
 package treesitter
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -174,6 +178,103 @@ func TestRustChunker_ChunkFields(t *testing.T) {
 		if c.Language != "rs" {
 			t.Errorf("Chunk %q has language %q, want 'rs'", c.Name, c.Language)
 		}
+	}
+}
+
+func generatedPHPSource() []byte {
+	return []byte("<?php\n" + strings.Repeat("function generated() { return 1; }\n", 2000))
+}
+
+// Defends the per-call parse bound: a generated source file that would keep
+// parsing must stop at the tiny test budget and be identifiable as a budget
+// stop, not an indistinguishable grammar error.
+func TestParseSource_ParseBudget(t *testing.T) {
+	oldLimit := parseTimeoutMicros
+	parseTimeoutMicros = 1
+	t.Cleanup(func() { parseTimeoutMicros = oldLimit })
+
+	tree, err := ParseSource(generatedPHPSource(), NewPHPChunker().lang)
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	defer tree.Release()
+	if tree.ParseStopReason() != gotreesitter.ParseStopTimeout && tree.RetryStopReason() != gotreesitter.ParseStopTimeout {
+		t.Fatalf("stop = %q, retry stop = %q; the tiny budget did not fire", tree.ParseStopReason(), tree.RetryStopReason())
+	}
+	if err := TreeError(tree); !errors.Is(err, ErrParseBudget) {
+		t.Errorf("TreeError = %v, want ErrParseBudget", err)
+	} else if !errors.Is(err, ErrParseTree) {
+		t.Errorf("TreeError = %v, want the parse-tree fallback to remain available", err)
+	}
+}
+
+// Defends the retry-only timeout signal: gotreesitter can return an accepted
+// first-pass tree while reporting that recovery retries exhausted the budget.
+// Looking only at ParseStoppedEarly would call that partial result successful.
+func TestTreeError_RetryParseBudget(t *testing.T) {
+	parser := gotreesitter.NewParser(NewPythonChunker().lang)
+	parser.SetAdmissionCandidateRoute(false)
+	parser.SetTimeoutMicros(100_000)
+	source := []byte(strings.Repeat("def f(:\n  x = [1,2\n  return )\nclass :\n", 200))
+	tree, err := parser.Parse(source)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	defer tree.Release()
+	if tree.ParseStopReason() == gotreesitter.ParseStopTimeout || tree.RetryStopReason() != gotreesitter.ParseStopTimeout {
+		t.Fatalf("stop = %q, retry stop = %q; want a retry-only timeout", tree.ParseStopReason(), tree.RetryStopReason())
+	}
+	if err := TreeError(tree); !errors.Is(err, ErrParseBudget) {
+		t.Errorf("TreeError = %v, want ErrParseBudget for a retry timeout", err)
+	}
+}
+
+// Defends batch progress and stored side effects: one file that exhausts its
+// budget becomes text windows, while the next file is still parsed and stored.
+func TestParseBudget_IndexContinuesBatch(t *testing.T) {
+	oldLimit := parseTimeoutMicros
+	parseTimeoutMicros = 10_000
+	t.Cleanup(func() { parseTimeoutMicros = oldLimit })
+
+	storage, mgr, dir := newRefIndex(t, "php")
+	slowPath := filepath.Join(dir, "slow.php")
+	goodPath := filepath.Join(dir, "good.php")
+	writePython(t, dir, "slow.php", string(generatedPHPSource()))
+	writePython(t, dir, "good.php", "<?php\nfunction ok() { return 1; }\n")
+
+	result, err := mgr.Index(context.Background(), dir, semantic.IndexOptions{EmbedBatchSize: 10})
+	if err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if result.FilesProcessed != 2 {
+		t.Errorf("FilesProcessed = %d, want both files", result.FilesProcessed)
+	}
+	if result.FilesFallback != 1 {
+		t.Errorf("FilesFallback = %d, want only the budgeted file", result.FilesFallback)
+	}
+
+	good, err := storage.List(context.Background(), semantic.ListOptions{FilePath: goodPath})
+	if err != nil {
+		t.Fatalf("List good.php: %v", err)
+	}
+	if len(good) != 1 || good[0].Name != "ok" || good[0].Type != semantic.ChunkFunction {
+		t.Errorf("stored good.php chunks = %+v, want the named function ok", good)
+	}
+	windows, err := storage.List(context.Background(), semantic.ListOptions{FilePath: slowPath})
+	if err != nil {
+		t.Fatalf("List slow.php: %v", err)
+	}
+	if len(windows) == 0 {
+		t.Fatal("budgeted file stored no chunks; it dropped instead of falling back")
+	}
+	named := 0
+	for _, chunk := range windows {
+		if chunk.Type != semantic.ChunkFile {
+			named++
+		}
+	}
+	if named != 0 {
+		t.Errorf("budgeted file stored %d named chunks after its parse stopped, want only text windows", named)
 	}
 }
 
