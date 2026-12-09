@@ -118,8 +118,10 @@ type IndexResult struct {
 	FilesSkipped   int      `json:"files_skipped"`            // Files skipped due to errors
 	FilesUnchanged int      `json:"files_unchanged"`          // Files skipped because already indexed and unchanged
 	ChunksCreated  int      `json:"chunks_created"`           // Total chunks created
-	FilesFallback  int      `json:"files_fallback"`           // Files chunked as text windows because their parse failed
+	FilesFallback  int      `json:"files_fallback"`           // Files wholly or partly chunked as text windows
 	FallbackFiles  []string `json:"fallback_files,omitempty"` // Paths of those files
+	// FallbackParseBudgetFiles names the subset whose parser hit its time budget.
+	FallbackParseBudgetFiles []string `json:"fallback_parse_budget_files,omitempty"`
 	// FallbackChunkerFailedFiles names the subset of FallbackFiles whose
 	// chunker errored or panicked. The rest fell back on a parse-tree error.
 	FallbackChunkerFailedFiles []string `json:"fallback_chunker_failed_files,omitempty"`
@@ -151,11 +153,13 @@ type UpdateResult struct {
 	Errors        []string `json:"errors"`
 	ChunksCreated int      `json:"chunks_created"`
 	ChunksRemoved int      `json:"chunks_removed"`
-	// FilesFallback counts files chunked as text windows because their parse
-	// failed; FallbackFiles names them, and FallbackChunkerFailedFiles names
-	// the ones whose chunker errored or panicked instead.
+	// FilesFallback counts files wholly or partly chunked as text windows;
+	// FallbackFiles names them, FallbackParseBudgetFiles names the ones whose
+	// parser hit its time budget, and FallbackChunkerFailedFiles names the ones
+	// whose chunker errored or panicked instead.
 	FilesFallback              int      `json:"files_fallback"`
 	FallbackFiles              []string `json:"fallback_files,omitempty"`
+	FallbackParseBudgetFiles   []string `json:"fallback_parse_budget_files,omitempty"`
 	FallbackChunkerFailedFiles []string `json:"fallback_chunker_failed_files,omitempty"`
 	Mode                       string   `json:"mode"` // "git" or "full"
 	// Unreachable: see IndexResult.Unreachable.
@@ -695,6 +699,9 @@ func chunkWithFallback(chunker Chunker, path string, content []byte) ([]Chunk, F
 func (r *IndexResult) addFallback(path string, reason FallbackReason) {
 	r.FilesFallback++
 	r.FallbackFiles = append(r.FallbackFiles, path)
+	if reason == FallbackParseBudget {
+		r.FallbackParseBudgetFiles = append(r.FallbackParseBudgetFiles, path)
+	}
 	if reason == FallbackChunkerFailed {
 		r.FallbackChunkerFailedFiles = append(r.FallbackChunkerFailedFiles, path)
 	}
@@ -704,6 +711,9 @@ func (r *IndexResult) addFallback(path string, reason FallbackReason) {
 func (r *UpdateResult) addFallback(path string, reason FallbackReason) {
 	r.FilesFallback++
 	r.FallbackFiles = append(r.FallbackFiles, path)
+	if reason == FallbackParseBudget {
+		r.FallbackParseBudgetFiles = append(r.FallbackParseBudgetFiles, path)
+	}
 	if reason == FallbackChunkerFailed {
 		r.FallbackChunkerFailedFiles = append(r.FallbackChunkerFailedFiles, path)
 	}
@@ -1036,6 +1046,12 @@ func (m *IndexManager) UpdateGit(ctx context.Context, rootPath string, gitRef st
 			result.ChunksCreated += indexResult.ChunksCreated
 			for _, path := range indexResult.FallbackFiles {
 				reason := FallbackParseFailed
+				for _, budgeted := range indexResult.FallbackParseBudgetFiles {
+					if budgeted == path {
+						reason = FallbackParseBudget
+						break
+					}
+				}
 				for _, failed := range indexResult.FallbackChunkerFailedFiles {
 					if failed == path {
 						reason = FallbackChunkerFailed

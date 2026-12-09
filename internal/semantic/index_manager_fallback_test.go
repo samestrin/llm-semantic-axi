@@ -10,8 +10,8 @@ import (
 )
 
 // fallbackStub stands in for treesitter.Fallback, which this package cannot
-// import: content containing "BROKEN" is reported as a parse failure and
-// content containing "PANIC" as a chunker failure.
+// import: content containing "BROKEN" is reported as a parse failure, "BUDGET"
+// as a parse-budget exhaustion, and "PANIC" as a chunker failure.
 type fallbackStub struct{}
 
 func (fallbackStub) SupportedExtensions() []string { return []string{"fb"} }
@@ -27,6 +27,8 @@ func (fallbackStub) ChunkWithFallback(path string, content []byte) ([]Chunk, Fal
 	switch {
 	case strings.Contains(string(content), "PANIC"):
 		return []Chunk{c}, FallbackChunkerFailed, nil
+	case strings.Contains(string(content), "BUDGET"):
+		return []Chunk{c}, FallbackParseBudget, nil
 	case strings.Contains(string(content), "BROKEN"):
 		return []Chunk{c}, FallbackParseFailed, nil
 	}
@@ -99,6 +101,7 @@ func TestUpdate_CountsFilesThatFellBack(t *testing.T) {
 	dir, mgr := fallbackFixture(t, map[string]string{
 		"good.fb":    "fine",
 		"bad.fb":     "fine too",
+		"budget.fb":  "within budget",
 		"chunker.fb": "fine as well",
 	})
 	ctx := context.Background()
@@ -106,6 +109,9 @@ func TestUpdate_CountsFilesThatFellBack(t *testing.T) {
 		t.Fatalf("Index: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "bad.fb"), []byte("now BROKEN"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "budget.fb"), []byte("now BUDGET"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "chunker.fb"), []byte("now PANIC"), 0644); err != nil {
@@ -116,8 +122,12 @@ func TestUpdate_CountsFilesThatFellBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if result.FilesFallback != 2 {
-		t.Errorf("FilesFallback = %d, want 2", result.FilesFallback)
+	if result.FilesFallback != 3 {
+		t.Errorf("FilesFallback = %d, want 3", result.FilesFallback)
+	}
+	wantBudget := filepath.Join(dir, "budget.fb")
+	if len(result.FallbackParseBudgetFiles) != 1 || result.FallbackParseBudgetFiles[0] != wantBudget {
+		t.Errorf("FallbackParseBudgetFiles = %v, want [%s]", result.FallbackParseBudgetFiles, wantBudget)
 	}
 	wantChunker := filepath.Join(dir, "chunker.fb")
 	if len(result.FallbackChunkerFailedFiles) != 1 || result.FallbackChunkerFailedFiles[0] != wantChunker {
@@ -140,6 +150,7 @@ func TestUpdateGit_CountsFilesThatFellBack(t *testing.T) {
 	dir, mgr := fallbackFixture(t, map[string]string{
 		"good.fb":    "fine",
 		"bad.fb":     "fine too",
+		"budget.fb":  "within budget",
 		"chunker.fb": "fine as well",
 	})
 	gitRun(t, dir, "init")
@@ -152,6 +163,9 @@ func TestUpdateGit_CountsFilesThatFellBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bad.fb"), []byte("now BROKEN"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "budget.fb"), []byte("now BUDGET"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "chunker.fb"), []byte("now PANIC"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -161,8 +175,12 @@ func TestUpdateGit_CountsFilesThatFellBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdateGit: %v", err)
 	}
-	if result.FilesFallback != 2 {
-		t.Errorf("FilesFallback = %d, want 2", result.FilesFallback)
+	if result.FilesFallback != 3 {
+		t.Errorf("FilesFallback = %d, want 3", result.FilesFallback)
+	}
+	wantBudget := filepath.Join(dir, "budget.fb")
+	if len(result.FallbackParseBudgetFiles) != 1 || result.FallbackParseBudgetFiles[0] != wantBudget {
+		t.Errorf("FallbackParseBudgetFiles = %v, want [%s]", result.FallbackParseBudgetFiles, wantBudget)
 	}
 	wantChunker := filepath.Join(dir, "chunker.fb")
 	if len(result.FallbackChunkerFailedFiles) != 1 || result.FallbackChunkerFailedFiles[0] != wantChunker {
@@ -283,6 +301,7 @@ func TestUpdateGit_DeletedFallbackFileLeavesNoStaleRow(t *testing.T) {
 func TestIndex_RecordsWhyEachFileFellBack(t *testing.T) {
 	dir, mgr := fallbackFixture(t, map[string]string{
 		"parse.fb":   "BROKEN",
+		"budget.fb":  "BUDGET",
 		"chunker.fb": "PANIC",
 		"good.fb":    "fine",
 	})
@@ -291,15 +310,19 @@ func TestIndex_RecordsWhyEachFileFellBack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Index: %v", err)
 	}
-	if result.FilesFallback != 2 || len(result.FallbackFiles) != 2 {
-		t.Fatalf("FilesFallback = %d, FallbackFiles = %v, want both files", result.FilesFallback, result.FallbackFiles)
+	if result.FilesFallback != 3 || len(result.FallbackFiles) != 3 {
+		t.Fatalf("FilesFallback = %d, FallbackFiles = %v, want all three files", result.FilesFallback, result.FallbackFiles)
 	}
 	want := filepath.Join(dir, "chunker.fb")
 	if len(result.FallbackChunkerFailedFiles) != 1 || result.FallbackChunkerFailedFiles[0] != want {
 		t.Errorf("FallbackChunkerFailedFiles = %v, want [%s]", result.FallbackChunkerFailedFiles, want)
 	}
-	if len(result.FallbackFiles)-len(result.FallbackChunkerFailedFiles) != 1 {
-		t.Errorf("parse-failure files = %v, want the one file not named as a chunker failure",
+	wantBudget := filepath.Join(dir, "budget.fb")
+	if len(result.FallbackParseBudgetFiles) != 1 || result.FallbackParseBudgetFiles[0] != wantBudget {
+		t.Errorf("FallbackParseBudgetFiles = %v, want [%s]", result.FallbackParseBudgetFiles, wantBudget)
+	}
+	if len(result.FallbackFiles)-len(result.FallbackChunkerFailedFiles)-len(result.FallbackParseBudgetFiles) != 1 {
+		t.Errorf("parse-failure files = %v, want the one file named as neither a chunker failure nor a budget exhaustion",
 			result.FallbackFiles)
 	}
 }

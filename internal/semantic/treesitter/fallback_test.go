@@ -2,6 +2,7 @@ package treesitter
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -473,26 +474,32 @@ func TestFallback_RefExtractionPanicIsAnError(t *testing.T) {
 }
 
 // Defends the reason a file was windowed reaching the caller: a parse-tree
-// error is the file's fault, a chunker error or panic is not, and both used to
-// print the same "(parse failed)" label.
+// error is the file's fault, a parse-budget exhaustion is a limit rather than
+// bad syntax, and a chunker error or panic is not the file's fault. The budget
+// error also wraps ErrParseTree, so classifying the tree error first would
+// misreport it as parse_failed.
 func TestFallback_ReportsWhyItFellBack(t *testing.T) {
 	cases := map[string]struct {
 		stub *stubChunker
 		want semantic.FallbackReason
 	}{
-		"clean":       {&stubChunker{chunks: []semantic.Chunk{{Name: "ok", Type: semantic.ChunkFunction}}}, semantic.FallbackNone},
-		"parse error": {&stubChunker{err: ErrParseTree}, semantic.FallbackParseFailed},
-		"error":       {&stubChunker{err: errors.New("grammar blew up")}, semantic.FallbackChunkerFailed},
-		"panic":       {&stubChunker{panics: true}, semantic.FallbackChunkerFailed},
+		"clean":        {&stubChunker{chunks: []semantic.Chunk{{Name: "ok", Type: semantic.ChunkFunction}}}, semantic.FallbackNone},
+		"parse error":  {&stubChunker{err: ErrParseTree}, semantic.FallbackParseFailed},
+		"parse budget": {&stubChunker{err: fmt.Errorf("%w: %w", ErrParseBudget, ErrParseTree)}, semantic.FallbackParseBudget},
+		"error":        {&stubChunker{err: errors.New("grammar blew up")}, semantic.FallbackChunkerFailed},
+		"panic":        {&stubChunker{panics: true}, semantic.FallbackChunkerFailed},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, reason, err := WithFallback(c.stub).ChunkWithFallback("x.stub", []byte("body\n"))
+			chunks, reason, err := WithFallback(c.stub).ChunkWithFallback("x.stub", []byte("body\n"))
 			if err != nil {
 				t.Fatalf("ChunkWithFallback: %v", err)
 			}
 			if reason != c.want {
 				t.Errorf("reason = %q, want %q", reason, c.want)
+			}
+			if c.want == semantic.FallbackParseBudget {
+				assertTextWindows(t, chunks, "x.stub")
 			}
 		})
 	}
