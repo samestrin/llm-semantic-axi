@@ -27,7 +27,7 @@ func TestCheckStaleness_ChunkerChangedIsNeverFresh(t *testing.T) {
 		wantLegacy bool
 	}{
 		{"older version", &LastIndex{ChunkingVersion: 1, ParserVersion: "v0.13.4"}, 2, 1, false},
-		{"newer version", &LastIndex{ChunkingVersion: 3}, 2, 3, false},
+		{"newer version", &LastIndex{ChunkingVersion: 4}, 2, 4, false},
 		{"record without version", &LastIndex{}, 2, 1, true},
 		{"no record, chunks present", nil, 2, 1, true},
 	}
