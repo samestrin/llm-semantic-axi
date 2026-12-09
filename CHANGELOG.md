@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Python `callers` and `refs` no longer link `f()` to a module-level `f` when an enclosing function defines its own nested `def f` or `class f`; unshadowed calls and calls in default arguments still record their edges. Rebuild existing indexes with `llm-semantic index --force` to refresh stored Python edges; `index-update` does not re-chunk unchanged files.
+- Python `callers` and `refs` no longer link `f()` to a module-level `f` when an enclosing function defines its own nested `def f` or `class f`; unshadowed calls, calls in default arguments, and calls bound by a `global f` declaration still record their edges. Rebuild existing indexes with `llm-semantic index --force` to refresh stored Python edges; `index-update` does not re-chunk unchanged files.
 
 - Tree-sitter declarations that share a path, name and start line now receive distinct chunk IDs through a zero-based `Chunk.StartCol`, so same-line Java overloads both index instead of colliding on sqlite's primary key. `NodeToChunk` records the node's start column, and Kotlin's detached-annotation path resets the column when it moves a chunk's start. The chunking version is now 3: indexes built at version 1 or 2 are refused for in-place updates with the existing rebuild message until `llm-semantic index --force` replaces their old IDs.
 

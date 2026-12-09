@@ -148,7 +148,7 @@ func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semant
 	return refs, nil
 }
 
-func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, scopes []map[string]struct{}, refs *[]semantic.ChunkRef) {
+func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, scopes []pythonScope, refs *[]semantic.ChunkRef) {
 	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 		switch nodeType {
 		case "call":
@@ -169,7 +169,7 @@ func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners
 
 		case "function_definition":
 			body := GetChildByFieldName(child, "body", c.lang)
-			functionScopes := append(scopes, c.pythonLocalDefinitions(child, content))
+			functionScopes := append(scopes, c.pythonFunctionScope(child, content))
 			WalkNamedChildren(child, c.lang, func(part *gotreesitter.Node, _ string) {
 				partScopes := scopes
 				if part == body {
@@ -195,32 +195,33 @@ func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners
 	})
 }
 
-// pythonLocalDefinitions returns the names a function's nested def and class
-// statements bind in that function. It descends through control flow but not
-// into another function or class, whose definitions belong to a different scope.
-func (c *PythonChunker) pythonLocalDefinitions(fn *gotreesitter.Node, content []byte) map[string]struct{} {
-	names := make(map[string]struct{})
-	body := GetChildByFieldName(fn, "body", c.lang)
-	if body == nil {
-		return names
+type pythonScope struct {
+	definitions map[string]struct{}
+	globals     map[string]struct{}
+}
+
+// pythonFunctionScope returns the names a function's nested def and class
+// statements bind locally, and the names its global statements bind at module
+// scope. It descends through control flow but not into another function or
+// class, whose declarations belong to a different scope.
+func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byte) pythonScope {
+	scope := pythonScope{
+		definitions: make(map[string]struct{}),
+		globals:     make(map[string]struct{}),
 	}
+	body := GetChildByFieldName(fn, "body", c.lang)
 	var walk func(*gotreesitter.Node)
 	walk = func(node *gotreesitter.Node) {
 		WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 			switch nodeType {
 			case "function_definition", "class_definition":
 				if name := GetNodeText(GetChildByFieldName(child, "name", c.lang), content); name != "" {
-					names[name] = struct{}{}
+					scope.definitions[name] = struct{}{}
 				}
-			case "decorated_definition":
-				definition := GetChildByFieldName(child, "definition", c.lang)
-				if definition == nil {
-					return
-				}
-				switch definition.Type(c.lang) {
-				case "function_definition", "class_definition":
-					if name := GetNodeText(GetChildByFieldName(definition, "name", c.lang), content); name != "" {
-						names[name] = struct{}{}
+			case "global_statement":
+				for i := 0; i < child.NamedChildCount(); i++ {
+					if name := GetNodeText(child.NamedChild(i), content); name != "" {
+						scope.globals[name] = struct{}{}
 					}
 				}
 			default:
@@ -229,15 +230,18 @@ func (c *PythonChunker) pythonLocalDefinitions(fn *gotreesitter.Node, content []
 		})
 	}
 	walk(body)
-	return names
+	return scope
 }
 
-func pythonScopeShadows(scopes []map[string]struct{}, name string) bool {
+func pythonScopeShadows(scopes []pythonScope, name string) bool {
 	if strings.IndexByte(name, '.') >= 0 {
 		return false
 	}
-	for _, scope := range scopes {
-		if _, ok := scope[name]; ok {
+	for i := len(scopes) - 1; i >= 0; i-- {
+		if _, ok := scopes[i].globals[name]; ok {
+			return false
+		}
+		if _, ok := scopes[i].definitions[name]; ok {
 			return true
 		}
 	}
