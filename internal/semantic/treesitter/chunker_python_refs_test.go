@@ -328,6 +328,124 @@ func pythonRefStrings(t *testing.T, src string) []string {
 	return got
 }
 
+const pythonLocalShadowFixture = `def f():
+    pass
+
+
+def g():
+    def f():
+        pass
+
+    f()
+
+
+def class_g():
+    class f:
+        pass
+
+    f()
+
+
+def decorated_g():
+    @staticmethod
+    def f():
+        pass
+
+    f()
+
+
+def global_outer():
+    def f():
+        pass
+
+    def nested():
+        global f
+        f()
+
+
+def kept():
+    f()
+`
+
+// Defends Python's lexical scope: a nested def or class binds its name in the
+// enclosing function, so a bare call to that name is not a call to the
+// module-level chunk of the same name. A caller without that local binding, or
+// a nested caller that explicitly declares the name global, keeps its genuine
+// module-level edge.
+func TestPythonRefs_LocalDefinitionShadowsModuleFunction(t *testing.T) {
+	got := pythonRefStrings(t, pythonLocalShadowFixture)
+	if strings.Join(got, ",") != "global_outer calls:f,kept calls:f" {
+		t.Errorf("refs = %v, want only the global and unshadowed callers' edges to f", got)
+	}
+}
+
+// Defends the boundary of a function's local scope: default arguments run in
+// the enclosing scope, before the function body binds its nested definitions.
+func TestPythonRefs_LocalDefinitionDoesNotShadowDefaultArgument(t *testing.T) {
+	src := "def f():\n    pass\n\ndef g(arg=f()):\n    def f():\n        pass\n"
+	got := pythonRefStrings(t, src)
+	if strings.Join(got, ",") != "g calls:f" {
+		t.Errorf("refs = %v, want the default argument's unshadowed edge to f", got)
+	}
+}
+
+// Defends the stored refs rows and their resolution: neither locally shadowed
+// call may become an edge to module-level f, while global and unshadowed
+// callers still resolve to that chunk through a real sqlite index.
+func TestPythonRefs_LocalDefinitionShadowsModuleFunctionInSQLite(t *testing.T) {
+	storage, mgr, dir := newPythonIndex(t)
+	writePython(t, dir, "shadow.py", pythonLocalShadowFixture)
+	ctx := context.Background()
+	if _, err := mgr.Index(ctx, dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	got := storedRefs(t, storage)
+	for _, caller := range []string{"g", "class_g", "decorated_g"} {
+		if len(got[caller]) != 0 {
+			t.Errorf("%s stored refs = %v, want no edge to its local f", caller, got[caller])
+		}
+	}
+	for _, caller := range []string{"global_outer", "kept"} {
+		if edges := got[caller]; len(edges) != 1 || edges[0] != "calls:f" {
+			t.Errorf("%s stored refs = %v, want [calls:f]", caller, edges)
+		}
+	}
+
+	chunks, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var moduleF, globalOuterID, keptID string
+	for _, ch := range chunks {
+		switch ch.Name {
+		case "f":
+			moduleF = ch.ID
+		case "global_outer":
+			globalOuterID = ch.ID
+		case "kept":
+			keptID = ch.ID
+		}
+	}
+	if moduleF == "" || globalOuterID == "" || keptID == "" {
+		t.Fatalf("precondition: module f, global_outer and kept chunks must be indexed: %+v", chunks)
+	}
+	callers, err := storage.GetCallers(ctx, moduleF)
+	if err != nil {
+		t.Fatalf("GetCallers: %v", err)
+	}
+	gotCallers := make([]string, 0, len(callers))
+	for _, caller := range callers {
+		gotCallers = append(gotCallers, caller.ChunkID)
+	}
+	wantCallers := []string{globalOuterID, keptID}
+	sort.Strings(gotCallers)
+	sort.Strings(wantCallers)
+	if strings.Join(gotCallers, ",") != strings.Join(wantCallers, ",") {
+		t.Errorf("module f caller IDs = %v, want %v (global_outer and kept)", gotCallers, wantCallers)
+	}
+}
+
 // Defends callers on a script entry point: main() under the __main__ guard lies
 // in no chunk, and used to write no edge, so `callers main` answered empty for
 // a function whose only caller is the script body. It belongs to the first
