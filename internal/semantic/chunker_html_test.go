@@ -1287,11 +1287,11 @@ func TestHTMLChunker_SiblingArticlesGetDistinctIDs(t *testing.T) {
 	}
 	byContent := map[string]string{}
 	for _, chunk := range stored {
-		if chunk.Name == "page.html > article" {
+		if chunk.Name == "page > article" {
 			byContent[chunk.Content] = chunk.ID
 		}
 	}
 	if len(byContent) != 2 || byContent["First article"] == "" || byContent["Second article"] == "" {
-		t.Fatalf("stored chunks named page.html > article = %+v, want both articles", byContent)
+		t.Fatalf("stored chunks named page > article = %+v, want both articles; all rows: %+v", byContent, stored)
 	}
 }

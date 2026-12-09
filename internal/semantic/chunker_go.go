@@ -50,6 +50,7 @@ func (c *GoChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 		return true
 	})
 
+	disambiguateChunkIDs(chunks)
 	return chunks, nil
 }
 
