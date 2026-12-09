@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars"
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
 
@@ -208,17 +210,42 @@ func TestParseSource_ParseBudget(t *testing.T) {
 	}
 }
 
+type sleepOnResetTokenSource struct {
+	inner gotreesitter.TokenSource
+	delay time.Duration
+}
+
+func (s *sleepOnResetTokenSource) Next() gotreesitter.Token { return s.inner.Next() }
+func (s *sleepOnResetTokenSource) SetParserState(state gotreesitter.StateID) {
+	s.inner.(interface{ SetParserState(gotreesitter.StateID) }).SetParserState(state)
+}
+func (s *sleepOnResetTokenSource) SetGLRStates(states []gotreesitter.StateID) {
+	s.inner.(interface{ SetGLRStates([]gotreesitter.StateID) }).SetGLRStates(states)
+}
+func (s *sleepOnResetTokenSource) SkipToByte(offset uint32) gotreesitter.Token {
+	return s.inner.(gotreesitter.ByteSkippableTokenSource).SkipToByte(offset)
+}
+func (s *sleepOnResetTokenSource) Reset(source []byte) {
+	time.Sleep(s.delay)
+	s.inner.(interface{ Reset([]byte) }).Reset(source)
+}
+
 // Defends the retry-only timeout signal: gotreesitter can return an accepted
 // first-pass tree while reporting that recovery retries exhausted the budget.
 // Looking only at ParseStoppedEarly would call that partial result successful.
 func TestTreeError_RetryParseBudget(t *testing.T) {
-	parser := gotreesitter.NewParser(NewPythonChunker().lang)
+	source := []byte("class A { void f( { int a = ; return ) } int x }\n")
+	lang := NewJavaChunker().lang
+	parser := gotreesitter.NewParser(lang)
 	parser.SetAdmissionCandidateRoute(false)
 	parser.SetTimeoutMicros(100_000)
-	source := []byte(strings.Repeat("def f(:\n  x = [1,2\n  return )\nclass :\n", 200))
-	tree, err := parser.Parse(source)
+	tokens := &sleepOnResetTokenSource{
+		inner: grammars.NewJavaTokenSourceOrEOF(source, lang),
+		delay: 150 * time.Millisecond,
+	}
+	tree, err := parser.ParseWithTokenSource(source, tokens)
 	if err != nil {
-		t.Fatalf("Parse: %v", err)
+		t.Fatalf("ParseWithTokenSource: %v", err)
 	}
 	defer tree.Release()
 	if tree.ParseStopReason() == gotreesitter.ParseStopTimeout || tree.RetryStopReason() != gotreesitter.ParseStopTimeout {
@@ -267,14 +294,14 @@ func TestParseBudget_IndexContinuesBatch(t *testing.T) {
 	if len(windows) == 0 {
 		t.Fatal("budgeted file stored no chunks; it dropped instead of falling back")
 	}
-	named := 0
+	windowCount := 0
 	for _, chunk := range windows {
-		if chunk.Type != semantic.ChunkFile {
-			named++
+		if chunk.Type == semantic.ChunkFile {
+			windowCount++
 		}
 	}
-	if named != 0 {
-		t.Errorf("budgeted file stored %d named chunks after its parse stopped, want only text windows", named)
+	if windowCount == 0 {
+		t.Errorf("budgeted file stored %d chunks but no text windows; its partial parse was treated as complete", len(windows))
 	}
 }
 

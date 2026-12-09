@@ -26,17 +26,23 @@ var ErrParseBudget = errors.New("parse budget exceeded")
 var parseTimeoutMicros uint64 = 5_000_000
 
 // ParseSource parses source bytes with the given language and returns the tree.
-// The caller must call tree.Release() when done.
+// Each call has its own synchronous parse budget. The caller must call
+// tree.Release() when done.
 func ParseSource(content []byte, lang *gotreesitter.Language) (*gotreesitter.Tree, error) {
 	parser := gotreesitter.NewParser(lang)
+	parser.SetTimeoutMicros(parseTimeoutMicros)
 	return parser.Parse(content)
 }
 
-// TreeError returns ErrParseTree if the grammar could not parse the tree
+// TreeError returns ErrParseBudget if either the parse or its recovery retries
+// hit the time budget, ErrParseTree if the grammar could not parse the tree
 // cleanly, and nil otherwise. A chunker returns its chunks together with
 // TreeError(tree), so the fallback wrapper can keep what the walk found and
 // window the lines it missed, rather than pass a partial file off as whole.
 func TreeError(tree *gotreesitter.Tree) error {
+	if tree.ParseStopReason() == gotreesitter.ParseStopTimeout || tree.RetryStopReason() == gotreesitter.ParseStopTimeout {
+		return fmt.Errorf("%w: %w (stop reason %v, retry stop reason %v)", ErrParseBudget, ErrParseTree, tree.ParseStopReason(), tree.RetryStopReason())
+	}
 	if tree.RootNode().HasError() || tree.ParseStoppedEarly() {
 		return fmt.Errorf("%w (stop reason %v)", ErrParseTree, tree.ParseStopReason())
 	}
