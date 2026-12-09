@@ -61,9 +61,12 @@ func (f *Fallback) ChunkWithFallback(path string, content []byte) ([]semantic.Ch
 		return chunks, semantic.FallbackNone, nil
 	}
 	reason := semantic.FallbackChunkerFailed
-	if errors.Is(err, ErrParseTree) {
+	switch {
+	case errors.Is(err, ErrParseBudget):
+		reason = semantic.FallbackParseBudget
+	case errors.Is(err, ErrParseTree):
 		reason = semantic.FallbackParseFailed
-	} else {
+	default:
 		chunks = nil
 	}
 	chunks = append(chunks, f.windowUncovered(path, content, chunks)...)

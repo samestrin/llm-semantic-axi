@@ -1,6 +1,10 @@
 package semantic
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -1223,5 +1227,71 @@ func TestFallbackToText(t *testing.T) {
 				t.Error("ID should not be empty")
 			}
 		})
+	}
+}
+
+// Defends sibling articles against sharing an ID: both elements must keep
+// deterministic, distinct IDs and survive as separately searchable sqlite rows.
+func TestHTMLChunker_SiblingArticlesGetDistinctIDs(t *testing.T) {
+	src := []byte(`<html><body><article>First article</article><article>Second article</article></body></html>`)
+	chunker := NewHTMLChunker(4000)
+
+	chunks, err := chunker.Chunk("page.html", src)
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	if len(chunks) != 2 {
+		t.Fatalf("Chunk returned %d chunks, want 2: %+v", len(chunks), chunks)
+	}
+	if chunks[0].ID == chunks[1].ID {
+		t.Fatalf("sibling articles share ID %q", chunks[0].ID)
+	}
+	if chunks[0].ID != chunks[0].GenerateID() {
+		t.Errorf("first occurrence ID = %q, want unchanged generated ID %q", chunks[0].ID, chunks[0].GenerateID())
+	}
+
+	again, err := chunker.Chunk("page.html", src)
+	if err != nil {
+		t.Fatalf("second Chunk: %v", err)
+	}
+	if len(again) != 2 {
+		t.Fatalf("second Chunk returned %d chunks, want 2", len(again))
+	}
+	if !reflect.DeepEqual([]string{chunks[0].ID, chunks[1].ID}, []string{again[0].ID, again[1].ID}) {
+		t.Errorf("re-chunking changed IDs from [%s %s] to [%s %s]", chunks[0].ID, chunks[1].ID, again[0].ID, again[1].ID)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "page.html"), src, 0644); err != nil {
+		t.Fatalf("write page.html: %v", err)
+	}
+	storage, err := NewSQLiteStorage(filepath.Join(t.TempDir(), "semantic.db"), 4)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	t.Cleanup(func() { storage.Close() })
+	factory := NewChunkerFactory()
+	factory.Register("html", chunker)
+	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, factory)
+	result, err := mgr.Index(context.Background(), dir, IndexOptions{})
+	if err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("Index reported errors: %v", result.Errors)
+	}
+
+	stored, err := storage.List(context.Background(), ListOptions{Language: "html"})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	byContent := map[string]string{}
+	for _, chunk := range stored {
+		if chunk.Name == "page > article" {
+			byContent[chunk.Content] = chunk.ID
+		}
+	}
+	if len(byContent) != 2 || byContent["First article"] == "" || byContent["Second article"] == "" {
+		t.Fatalf("stored chunks named page > article = %+v, want both articles; all rows: %+v", byContent, stored)
 	}
 }

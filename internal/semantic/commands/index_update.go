@@ -233,7 +233,7 @@ func reportUpdateResult(result *semantic.UpdateResult, jsonOutput bool) error {
 		fmt.Printf("Skipped %d files with errors\n", result.FilesSkipped)
 	}
 	printWithheld(result.FilesWithheld)
-	printFallback(result.FilesFallback, result.FallbackFiles, result.FallbackChunkerFailedFiles)
+	printFallback(result.FilesFallback, result.FallbackFiles, result.FallbackParseBudgetFiles, result.FallbackChunkerFailedFiles)
 	if len(result.Errors) > 0 {
 		fmt.Println("Errors:")
 		for _, e := range result.Errors {

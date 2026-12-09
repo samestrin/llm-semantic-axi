@@ -117,6 +117,7 @@ func (c *HTMLChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 		}
 	}
 
+	disambiguateChunkIDs(chunks)
 	return chunks, nil
 }
 

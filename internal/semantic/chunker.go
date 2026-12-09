@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +16,17 @@ type Chunker interface {
 	SupportedExtensions() []string
 }
 
+func disambiguateChunkIDs(chunks []Chunk) {
+	occurrences := make(map[string]int)
+	for i := range chunks {
+		id := chunks[i].ID
+		occurrences[id]++
+		if occurrences[id] > 1 {
+			chunks[i].ID = fmt.Sprintf("%s#%d", id, occurrences[id])
+		}
+	}
+}
+
 // FallbackReason says why a chunker stood text windows in for code it could not
 // chunk. The empty value means it did not fall back at all.
 type FallbackReason string
@@ -25,6 +37,10 @@ const (
 	// FallbackParseFailed means the file's parse tree had an error, so the code
 	// it could not parse became text windows. The file's fault.
 	FallbackParseFailed FallbackReason = "parse_failed"
+	// FallbackParseBudget means the parser hit its per-call time budget, so the
+	// code it could not parse became text windows. The parse was interrupted,
+	// not rejected as invalid syntax.
+	FallbackParseBudget FallbackReason = "parse_budget"
 	// FallbackChunkerFailed means the chunker itself errored or panicked, so the
 	// whole file became text windows. Not the file's fault, and the output must
 	// not blame its syntax.

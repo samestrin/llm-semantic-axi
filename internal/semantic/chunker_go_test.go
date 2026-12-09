@@ -1,8 +1,10 @@
 package semantic
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -299,5 +301,83 @@ func TestGoChunker_DocComments(t *testing.T) {
 			// Content should include the function body
 			break
 		}
+	}
+}
+
+// Defends same-line methods against sharing an ID: both declarations must keep
+// deterministic, distinct IDs and survive as separately searchable sqlite rows.
+func TestGoChunker_SameLineMethodsGetDistinctIDs(t *testing.T) {
+	src := []byte(`package sample; type A struct{}; type B struct{}; func (A) F() {}; func (B) F() {}`)
+	chunker := NewGoChunker()
+
+	methodChunks := func(chunks []Chunk) []Chunk {
+		var methods []Chunk
+		for _, chunk := range chunks {
+			if chunk.Type == ChunkMethod && chunk.Name == "F" {
+				methods = append(methods, chunk)
+			}
+		}
+		return methods
+	}
+
+	chunks, err := chunker.Chunk("methods.go", src)
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	methods := methodChunks(chunks)
+	if len(methods) != 2 {
+		t.Fatalf("Chunk returned %d methods named F, want 2: %+v", len(methods), chunks)
+	}
+	if methods[0].ID == methods[1].ID {
+		t.Fatalf("same-line methods share ID %q", methods[0].ID)
+	}
+	if methods[0].ID != methods[0].GenerateID() {
+		t.Errorf("first occurrence ID = %q, want unchanged generated ID %q", methods[0].ID, methods[0].GenerateID())
+	}
+
+	again, err := chunker.Chunk("methods.go", src)
+	if err != nil {
+		t.Fatalf("second Chunk: %v", err)
+	}
+	againMethods := methodChunks(again)
+	if len(againMethods) != 2 {
+		t.Fatalf("second Chunk returned %d methods named F, want 2", len(againMethods))
+	}
+	if !reflect.DeepEqual([]string{methods[0].ID, methods[1].ID}, []string{againMethods[0].ID, againMethods[1].ID}) {
+		t.Errorf("re-chunking changed IDs from [%s %s] to [%s %s]", methods[0].ID, methods[1].ID, againMethods[0].ID, againMethods[1].ID)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "methods.go"), src, 0644); err != nil {
+		t.Fatalf("write methods.go: %v", err)
+	}
+	storage, err := NewSQLiteStorage(filepath.Join(t.TempDir(), "semantic.db"), 4)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	t.Cleanup(func() { storage.Close() })
+	factory := NewChunkerFactory()
+	factory.Register("go", chunker)
+	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, factory)
+	result, err := mgr.Index(context.Background(), dir, IndexOptions{})
+	if err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("Index reported errors: %v", result.Errors)
+	}
+
+	stored, err := storage.List(context.Background(), ListOptions{Type: ChunkMethod.String()})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	byBody := map[string]string{}
+	for _, chunk := range stored {
+		if chunk.Name == "F" {
+			byBody[chunk.Content] = chunk.ID
+		}
+	}
+	if len(byBody) != 2 || byBody["func (A) F() {}"] == "" || byBody["func (B) F() {}"] == "" {
+		t.Fatalf("stored methods named F = %+v, want both declarations", byBody)
 	}
 }

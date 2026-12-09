@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -270,4 +271,35 @@ func (m *mockChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 
 func (m *mockChunker) SupportedExtensions() []string {
 	return []string{m.lang}
+}
+
+// Defends deterministic disambiguation beyond the second occurrence while
+// leaving the first occurrence and every non-colliding ID byte-for-byte intact.
+func TestDisambiguateChunkIDs(t *testing.T) {
+	chunks := []Chunk{
+		{ID: "aaaaaaaaaaaaaaaa"},
+		{ID: "bbbbbbbbbbbbbbbb"},
+		{ID: "bbbbbbbbbbbbbbbb"},
+		{ID: "bbbbbbbbbbbbbbbb"},
+		{ID: "cccccccccccccccc"},
+	}
+	original := append([]Chunk(nil), chunks...)
+
+	disambiguateChunkIDs(chunks)
+	if chunks[0].ID != original[0].ID || chunks[4].ID != original[4].ID {
+		t.Errorf("first or non-colliding ID changed: got %+v, original %+v", chunks, original)
+	}
+	seen := map[string]bool{}
+	for _, chunk := range chunks {
+		if seen[chunk.ID] {
+			t.Errorf("duplicate ID %q remains in %+v", chunk.ID, chunks)
+		}
+		seen[chunk.ID] = true
+	}
+
+	again := append([]Chunk(nil), original...)
+	disambiguateChunkIDs(again)
+	if !reflect.DeepEqual(chunks, again) {
+		t.Errorf("same input produced different IDs: first %+v, second %+v", chunks, again)
+	}
 }
