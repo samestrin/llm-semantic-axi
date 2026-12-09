@@ -19,6 +19,7 @@ func assertFallbackStore(t *testing.T, fs FallbackStore, storage Storage) {
 
 	for path, reason := range map[string]FallbackReason{
 		"/r/parse.py":   FallbackParseFailed,
+		"/r/budget.py":  FallbackParseBudget,
 		"/r/chunker.py": FallbackChunkerFailed,
 		"/r/clean.py":   FallbackNone,
 	} {
@@ -30,13 +31,18 @@ func assertFallbackStore(t *testing.T, fs FallbackStore, storage Storage) {
 	if err != nil {
 		t.Fatalf("ListFallbackFiles: %v", err)
 	}
-	want := map[string]FallbackReason{"/r/parse.py": FallbackParseFailed, "/r/chunker.py": FallbackChunkerFailed}
+	want := map[string]FallbackReason{
+		"/r/parse.py":   FallbackParseFailed,
+		"/r/budget.py":  FallbackParseBudget,
+		"/r/chunker.py": FallbackChunkerFailed,
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ListFallbackFiles = %v, want %v", got, want)
 	}
 	// The per-file read answers for one file without listing the index.
 	for path, want := range map[string]FallbackReason{
 		"/r/parse.py":   FallbackParseFailed,
+		"/r/budget.py":  FallbackParseBudget,
 		"/r/chunker.py": FallbackChunkerFailed,
 		"/r/clean.py":   FallbackNone,
 		"/r/absent.py":  FallbackNone,
@@ -57,8 +63,8 @@ func assertFallbackStore(t *testing.T, fs FallbackStore, storage Storage) {
 	if err != nil {
 		t.Fatalf("ListFallbackFiles: %v", err)
 	}
-	if _, still := got["/r/parse.py"]; still || len(got) != 1 {
-		t.Errorf("ListFallbackFiles after a clean re-hash = %v, want only chunker.py", got)
+	if _, still := got["/r/parse.py"]; still || len(got) != 2 {
+		t.Errorf("ListFallbackFiles after a clean re-hash = %v, want only budget.py and chunker.py", got)
 	}
 	if reason, err := fs.GetFallbackReason(ctx, "/r/parse.py"); err != nil || reason != FallbackNone {
 		t.Errorf("GetFallbackReason after a clean re-hash = %q, %v; want none", reason, err)
@@ -127,6 +133,7 @@ func TestIndex_ResumeReReportsFilesThatFellBack(t *testing.T) {
 			dir, mgr := fallbackFixture(t, map[string]string{
 				"good.fb":    "fine",
 				"bad.fb":     "BROKEN",
+				"budget.fb":  "BUDGET",
 				"chunker.fb": "PANIC",
 			})
 			ctx := context.Background()
@@ -138,15 +145,27 @@ func TestIndex_ResumeReReportsFilesThatFellBack(t *testing.T) {
 			if err != nil {
 				t.Fatalf("resumed Index: %v", err)
 			}
-			if result.FilesUnchanged != 3 {
-				t.Fatalf("resumed Index FilesUnchanged = %d, want 3, so it did resume", result.FilesUnchanged)
+			if result.FilesUnchanged != 4 {
+				t.Fatalf("resumed Index FilesUnchanged = %d, want 4, so it did resume", result.FilesUnchanged)
 			}
-			if result.FilesFallback != 2 || !containsPath(result.FallbackFiles, filepath.Join(dir, "bad.fb")) {
-				t.Errorf("resumed Index FilesFallback = %d, FallbackFiles = %v; want 2 naming bad.fb", result.FilesFallback, result.FallbackFiles)
+			if result.FilesFallback != 3 || !containsPath(result.FallbackFiles, filepath.Join(dir, "bad.fb")) {
+				t.Errorf("resumed Index FilesFallback = %d, FallbackFiles = %v; want 3 naming bad.fb", result.FilesFallback, result.FallbackFiles)
 			}
 			wantChunker := []string{filepath.Join(dir, "chunker.fb")}
 			if !reflect.DeepEqual(result.FallbackChunkerFailedFiles, wantChunker) {
 				t.Errorf("resumed Index FallbackChunkerFailedFiles = %v, want %v", result.FallbackChunkerFailedFiles, wantChunker)
+			}
+			budgetPath := filepath.Join(dir, "budget.fb")
+			wantBudget := []string{budgetPath}
+			if !reflect.DeepEqual(result.FallbackParseBudgetFiles, wantBudget) {
+				t.Errorf("resumed Index FallbackParseBudgetFiles = %v, want %v", result.FallbackParseBudgetFiles, wantBudget)
+			}
+			var stored string
+			if err := mgr.storage.(*SQLiteStorage).db.QueryRow(`SELECT fallback_reason FROM file_hashes WHERE file_path = ?`, budgetPath).Scan(&stored); err != nil {
+				t.Fatalf("read budget.fb fallback_reason from file_hashes: %v", err)
+			}
+			if stored != string(FallbackParseBudget) {
+				t.Errorf("file_hashes fallback_reason = %q, want %q", stored, FallbackParseBudget)
 			}
 		})
 	}
