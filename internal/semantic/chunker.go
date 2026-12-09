@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +14,17 @@ type Chunker interface {
 
 	// SupportedExtensions returns the file extensions this chunker handles
 	SupportedExtensions() []string
+}
+
+func disambiguateChunkIDs(chunks []Chunk) {
+	occurrences := make(map[string]int)
+	for i := range chunks {
+		id := chunks[i].ID
+		occurrences[id]++
+		if occurrences[id] > 1 {
+			chunks[i].ID = fmt.Sprintf("%s#%d", id, occurrences[id])
+		}
+	}
 }
 
 // FallbackReason says why a chunker stood text windows in for code it could not
