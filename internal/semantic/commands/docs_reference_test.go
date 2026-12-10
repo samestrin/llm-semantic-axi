@@ -164,6 +164,45 @@ func TestLanguagesDocStatesDeclarationFileImportName(t *testing.T) {
 	}
 }
 
+// TestLanguagesDocStatesPythonLocalBindings defends the docs side of epic 58
+// (EST-11752): the Python paragraph must list every binding kind
+// pythonFunctionScope treats as a local, so a reader can explain why a bare
+// call to a locally bound name records no edge. The paragraph that still says
+// "a nested def or class" only would understate the rule the T1/T2 tests pin,
+// and a paragraph that drops the rebuild note lets a user wait on
+// index-update for edges that will never arrive.
+func TestLanguagesDocStatesPythonLocalBindings(t *testing.T) {
+	page := readPublicDoc(t, "docs/languages.md")
+	para := paragraphStartingWith(page, "Python records a call")
+	if para == "" {
+		t.Fatal("docs/languages.md lost the paragraph starting `Python records a call`")
+	}
+	for _, want := range []string{
+		// Every binding kind T1 collects.
+		"its parameters",
+		"a nested `def` or `class`",
+		"augmented assignment",
+		"`for`, `with ... as` or `except ... as`",
+		"tuple and list unpacking",
+		"walrus `:=` target",
+		"`match` capture",
+		"`import` or `from ... import`",
+		// The boundaries T2 pinned.
+		"even after the call",
+		"does not enter a nested function, class or lambda",
+		"first iterable",
+		"`global f`",
+		"`nonlocal f`",
+		// The rebuild rule: index-update will not fix an old index.
+		"does not re-extract a file whose hash is unchanged",
+		"llm-semantic index --force",
+	} {
+		if !strings.Contains(para, want) {
+			t.Errorf("docs/languages.md Python paragraph lost %q, so it no longer states the rule the scope walk implements", want)
+		}
+	}
+}
+
 // TestBenchmarksQualityDocNamesTheOneRebaselineCommand defends the docs side
 // of the search-quality work: the page must say how to add a query to the
 // labelled set and how to rebaseline on purpose, and the rebaseline must be
