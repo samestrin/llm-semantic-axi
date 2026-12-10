@@ -549,6 +549,99 @@ func TestPythonRefs_BindingScopeCornerCases(t *testing.T) {
 	}
 }
 
+// Defends a class body's own scope (EST-11775): a name the class body binds
+// shadows a call made directly in the class body, so class C: helper = 1;
+// x = helper() records no edge to the module helper. The class scope reaches
+// no further than the class body's own statements and the parts of a nested
+// def, lambda or comprehension that run there (a default, a first iterable):
+// a method, a lambda body, a comprehension body and a nested class body do not
+// see it, and the call after each class is a genuine module call that keeps its
+// edge. want lists every helper edge, so a dropped edge and a kept false one
+// both fail.
+func TestPythonRefs_ClassBodyScope(t *testing.T) {
+	after := "\n\ndef run():\n    helper()\n"
+	cases := []struct {
+		kind, body string
+		want       []string
+	}{
+		{"assignment",
+			"class C:\n    helper = 1\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"binding after the call",
+			"class C:\n    x = helper()\n    helper = 1\n" + after,
+			[]string{"run calls:helper"}},
+		{"def",
+			"class C:\n    def helper(self):\n        pass\n    x = helper(None)\n" + after,
+			[]string{"run calls:helper"}},
+		{"nested class",
+			"class C:\n    class helper:\n        pass\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"import",
+			"class C:\n    import helper\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"from import as",
+			"class C:\n    from m import x as helper\n    y = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"for target",
+			"class C:\n    for helper in xs:\n        helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"with target",
+			"class C:\n    with make() as helper:\n        helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"walrus",
+			"class C:\n    x = (helper := make())\n    y = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"method default argument",
+			"class C:\n    helper = 1\n\n    def m(self, x=helper()):\n        pass\n" + after,
+			[]string{"run calls:helper"}},
+		{"comprehension first iterable",
+			"class C:\n    helper = 1\n    xs = [x for x in helper()]\n" + after,
+			[]string{"run calls:helper"}},
+		{"global in the class body",
+			"class C:\n    global helper\n    helper = 1\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"unbound in the class body",
+			"class C:\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"base class runs outside",
+			"class C(helper()):\n    helper = 1\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"method does not see it",
+			"class C:\n    helper = 1\n\n    def m(self):\n        helper()\n" + after,
+			[]string{"m calls:helper", "run calls:helper"}},
+		{"lambda body does not see it",
+			"class C:\n    helper = 1\n    f = lambda: helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"comprehension body does not see it",
+			"class C:\n    helper = 1\n    xs = [helper() for _ in ys]\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"nested class body does not see it",
+			"class C:\n    helper = 1\n\n    class D:\n        x = helper()\n" + after,
+			[]string{"D calls:helper", "run calls:helper"}},
+		{"module call after the class",
+			"class C:\n    helper = 1\n\n\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"class in a function sees the function",
+			"def run():\n    helper = 1\n\n    class C:\n        x = helper()\n\n        def m(self):\n            helper()\n",
+			nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			var helperEdges []string
+			for _, r := range got {
+				if strings.HasSuffix(r, " calls:helper") {
+					helperEdges = append(helperEdges, r)
+				}
+			}
+			sort.Strings(helperEdges)
+			if strings.Join(helperEdges, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("helper edges = %v, want %v (all refs %v)", helperEdges, tc.want, got)
+			}
+		})
+	}
+}
+
 // Defends module-level calls against the comprehension and lambda scopes they
 // sit in (EST-11773): a module-level call belongs to the file's first chunk,
 // here helper itself, but [helper() for helper in xs] and lambda helper:
