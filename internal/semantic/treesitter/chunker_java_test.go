@@ -459,6 +459,10 @@ func TestJavaRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		// anonymous class's this.fetch() is not Repo's. The lambda's is.
 		"method get":   {"calls:helper", "calls:this.fetch", "calls:this.fetch"},
 		"method fetch": {},
+		// The clean-parse text window holding the file's top-level lines
+		// (Epic 57 T2) is stored and owns no edge: its imports stay on the
+		// first named chunk.
+		"file Repo": {},
 	}
 	for name, edges := range want {
 		if strings.Join(got[name], ",") != strings.Join(edges, ",") {
