@@ -121,9 +121,10 @@ var _ semantic.RefExtractor = (*PythonChunker)(nil)
 //
 // A call is recorded for a bare name (helper()) and for a self. or cls.
 // receiver (self.save()); other receivers name nothing the index can resolve.
-// A bare call is dropped when an enclosing function binds that name with a
-// nested def or class. No edge is attributed to the text windows the fallback
-// puts in place of code the grammar could not parse.
+// A bare call is dropped when an enclosing function or lambda binds that name
+// (see pythonFunctionScope), unless a global statement keeps it module-bound.
+// No edge is attributed to the text windows the fallback puts in place of code
+// the grammar could not parse.
 func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
 	var owners, windows []semantic.Chunk
 	for _, ch := range chunks {
@@ -149,50 +150,63 @@ func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semant
 }
 
 func (c *PythonChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, scopes []pythonScope, refs *[]semantic.ChunkRef) {
-	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
-		switch nodeType {
-		case "call":
-			id := innermostChunk(owners, nodeLine(child))
-			name := c.callName(child, content)
-			if id == "" {
-				// A module-level call (main() under the __main__ guard)
-				// belongs to the file's first chunk, as imports do. It is
-				// not recursion, so the own-name filter does not apply.
-				// One inside a fallback text window is code the grammar
-				// could not parse, so it gets no edge.
-				if name != "" && innermostChunk(windows, nodeLine(child)) == "" {
-					*refs = append(*refs, semantic.ChunkRef{ChunkID: owners[0].ID, RefType: semantic.RefCalls, RefName: name})
-				}
-			} else if name != "" && !pythonScopeShadows(scopes, name) && !isRecursion(owners, id, name) {
-				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
-			}
-
-		case "function_definition":
-			body := GetChildByFieldName(child, "body", c.lang)
-			functionScopes := append(scopes, c.pythonFunctionScope(child, content))
-			WalkNamedChildren(child, c.lang, func(part *gotreesitter.Node, _ string) {
-				partScopes := scopes
-				if part == body {
-					partScopes = functionScopes
-				}
-				c.walkRefs(part, content, owners, windows, partScopes, refs)
-			})
-			return
-
-		case "import_statement", "import_from_statement":
-			// A top-level import belongs to the file's first chunk, as in
-			// GoChunker; one inside a function belongs to that function.
-			id := innermostChunk(owners, nodeLine(child))
-			if id == "" {
-				id = owners[0].ID
-			}
-			for _, name := range c.importNames(child, content) {
-				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefImports, RefName: name})
-			}
-			return
-		}
-		c.walkRefs(child, content, owners, windows, scopes, refs)
+	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, _ string) {
+		c.visitRefs(child, content, owners, windows, scopes, refs)
 	})
+}
+
+// visitRefs records the refs in node itself and everything under it.
+func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, scopes []pythonScope, refs *[]semantic.ChunkRef) {
+	switch node.Type(c.lang) {
+	case "call":
+		id := innermostChunk(owners, nodeLine(node))
+		name := c.callName(node, content)
+		if id == "" {
+			// A module-level call (main() under the __main__ guard)
+			// belongs to the file's first chunk, as imports do. It is
+			// not recursion, so the own-name filter does not apply.
+			// One inside a fallback text window is code the grammar
+			// could not parse, so it gets no edge.
+			if name != "" && innermostChunk(windows, nodeLine(node)) == "" {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: owners[0].ID, RefType: semantic.RefCalls, RefName: name})
+			}
+		} else if name != "" && !pythonScopeShadows(scopes, name) && !isRecursion(owners, id, name) {
+			*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+		}
+
+	case "function_definition", "lambda":
+		// Parameters bind only in the body; defaults, decorators and
+		// annotations run in the enclosing scope.
+		body := GetChildByFieldName(node, "body", c.lang)
+		var scope pythonScope
+		if node.Type(c.lang) == "lambda" {
+			scope = c.pythonLambdaScope(node, content)
+		} else {
+			scope = c.pythonFunctionScope(node, content)
+		}
+		bodyScopes := append(scopes, scope)
+		WalkNamedChildren(node, c.lang, func(part *gotreesitter.Node, _ string) {
+			partScopes := scopes
+			if part == body {
+				partScopes = bodyScopes
+			}
+			c.visitRefs(part, content, owners, windows, partScopes, refs)
+		})
+		return
+
+	case "import_statement", "import_from_statement":
+		// A top-level import belongs to the file's first chunk, as in
+		// GoChunker; one inside a function belongs to that function.
+		id := innermostChunk(owners, nodeLine(node))
+		if id == "" {
+			id = owners[0].ID
+		}
+		for _, name := range c.importNames(node, content) {
+			*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefImports, RefName: name})
+		}
+		return
+	}
+	c.walkRefs(node, content, owners, windows, scopes, refs)
 }
 
 type pythonScope struct {
@@ -200,37 +214,162 @@ type pythonScope struct {
 	globals     map[string]struct{}
 }
 
-// pythonFunctionScope returns the names a function's nested def and class
-// statements bind locally, and the names its global statements bind at module
-// scope. It descends through control flow but not into another function or
-// class, whose declarations belong to a different scope.
-func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byte) pythonScope {
-	scope := pythonScope{
+func newPythonScope() pythonScope {
+	return pythonScope{
 		definitions: make(map[string]struct{}),
 		globals:     make(map[string]struct{}),
 	}
-	body := GetChildByFieldName(fn, "body", c.lang)
+}
+
+func (s pythonScope) bind(name string) {
+	if name != "" {
+		s.definitions[name] = struct{}{}
+	}
+}
+
+// pythonFunctionScope returns the names a function binds locally, and the
+// names its global statements bind at module scope. A local binding is a
+// parameter (not the names in its default), a nested def or class, an
+// assignment, augmented-assignment, for, with or except target, a walrus
+// target, a match capture, or an import. It descends through control flow and
+// comprehensions, whose walrus targets bind in the function, but not into
+// another function, class or lambda, whose bindings belong to a different
+// scope. A nonlocal name binds in an enclosing function, so it is not local
+// here and the lookup goes on outward.
+func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byte) pythonScope {
+	scope := newPythonScope()
+	c.bindPythonParameters(scope, GetChildByFieldName(fn, "parameters", c.lang), content)
+	nonlocals := make(map[string]struct{})
 	var walk func(*gotreesitter.Node)
 	walk = func(node *gotreesitter.Node) {
 		WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 			switch nodeType {
 			case "function_definition", "class_definition":
-				if name := GetNodeText(GetChildByFieldName(child, "name", c.lang), content); name != "" {
-					scope.definitions[name] = struct{}{}
+				scope.bind(GetNodeText(GetChildByFieldName(child, "name", c.lang), content))
+				return
+			case "lambda":
+				return
+			case "global_statement", "nonlocal_statement":
+				names := scope.globals
+				if nodeType == "nonlocal_statement" {
+					names = nonlocals
 				}
-			case "global_statement":
 				for i := 0; i < child.NamedChildCount(); i++ {
 					if name := GetNodeText(child.NamedChild(i), content); name != "" {
-						scope.globals[name] = struct{}{}
+						names[name] = struct{}{}
 					}
 				}
-			default:
-				walk(child)
+				return
+			case "assignment", "augmented_assignment", "for_statement":
+				c.bindPythonTarget(scope, GetChildByFieldName(child, "left", c.lang), content)
+			case "as_pattern_target":
+				for i := 0; i < child.NamedChildCount(); i++ {
+					c.bindPythonTarget(scope, child.NamedChild(i), content)
+				}
+			case "named_expression":
+				scope.bind(GetNodeText(GetChildByFieldName(child, "name", c.lang), content))
+			case "case_pattern":
+				c.bindPythonPattern(scope, child, content)
+				return
+			case "import_statement", "import_from_statement":
+				c.bindPythonImports(scope, child, content)
+				return
 			}
+			walk(child)
 		})
 	}
-	walk(body)
+	walk(GetChildByFieldName(fn, "body", c.lang))
+	for name := range nonlocals {
+		delete(scope.definitions, name)
+	}
 	return scope
+}
+
+// pythonLambdaScope returns the names a lambda's parameters bind in its body.
+func (c *PythonChunker) pythonLambdaScope(lambda *gotreesitter.Node, content []byte) pythonScope {
+	scope := newPythonScope()
+	c.bindPythonParameters(scope, GetChildByFieldName(lambda, "parameters", c.lang), content)
+	return scope
+}
+
+// bindPythonParameters binds each parameter's name: plain, typed, defaulted,
+// *args, **kw and keyword-only alike. A default's value binds nothing.
+func (c *PythonChunker) bindPythonParameters(scope pythonScope, params *gotreesitter.Node, content []byte) {
+	if params == nil {
+		return
+	}
+	WalkNamedChildren(params, c.lang, func(param *gotreesitter.Node, nodeType string) {
+		switch nodeType {
+		case "identifier":
+			scope.bind(GetNodeText(param, content))
+		case "default_parameter", "typed_default_parameter":
+			scope.bind(GetNodeText(GetChildByFieldName(param, "name", c.lang), content))
+		case "typed_parameter", "list_splat_pattern", "dictionary_splat_pattern":
+			// The name is the first named child, itself a splat pattern in
+			// a typed *args or **kw.
+			if param.NamedChildCount() > 0 {
+				c.bindPythonParameters(scope, param, content)
+			}
+		}
+	})
+}
+
+// bindPythonTarget binds the names an assignment, for or as target assigns,
+// through tuple and list unpacking and starred names. An attribute or
+// subscript target assigns into an object and binds nothing.
+func (c *PythonChunker) bindPythonTarget(scope pythonScope, target *gotreesitter.Node, content []byte) {
+	if target == nil {
+		return
+	}
+	switch target.Type(c.lang) {
+	case "identifier":
+		scope.bind(GetNodeText(target, content))
+	case "pattern_list", "tuple_pattern", "list_pattern", "tuple", "list",
+		"list_splat_pattern", "list_splat", "parenthesized_expression":
+		for i := 0; i < target.NamedChildCount(); i++ {
+			c.bindPythonTarget(scope, target.NamedChild(i), content)
+		}
+	}
+}
+
+// bindPythonPattern binds a match pattern's captures: a bare name (case f:),
+// an as name, a starred name and a keyword pattern's value. A class pattern's
+// class, a keyword's attribute and a dotted value pattern bind nothing.
+func (c *PythonChunker) bindPythonPattern(scope pythonScope, pattern *gotreesitter.Node, content []byte) {
+	WalkNamedChildren(pattern, c.lang, func(child *gotreesitter.Node, nodeType string) {
+		parent := pattern.Type(c.lang)
+		switch nodeType {
+		case "dotted_name":
+			if child.NamedChildCount() == 1 && (parent == "case_pattern" || parent == "keyword_pattern") {
+				scope.bind(GetNodeText(child, content))
+			}
+		case "identifier":
+			if parent == "as_pattern" || parent == "splat_pattern" {
+				scope.bind(GetNodeText(child, content))
+			}
+		default:
+			c.bindPythonPattern(scope, child, content)
+		}
+	})
+}
+
+// bindPythonImports binds the name each import brings into scope: the alias
+// if there is one, else the first segment of an import statement's module
+// (import a.b binds a) or the name a from import imports.
+func (c *PythonChunker) bindPythonImports(scope pythonScope, stmt *gotreesitter.Node, content []byte) {
+	for i := 0; i < stmt.ChildCount(); i++ {
+		if stmt.FieldNameForChild(i, c.lang) != "name" {
+			continue
+		}
+		target := stmt.Child(i)
+		if target.Type(c.lang) == "aliased_import" {
+			scope.bind(GetNodeText(GetChildByFieldName(target, "alias", c.lang), content))
+			continue
+		}
+		if target.Type(c.lang) == "dotted_name" && target.NamedChildCount() > 0 {
+			scope.bind(GetNodeText(target.NamedChild(0), content))
+		}
+	}
 }
 
 func pythonScopeShadows(scopes []pythonScope, name string) bool {
