@@ -284,8 +284,11 @@ func TestParseBudget_IndexContinuesBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List good.php: %v", err)
 	}
-	if len(good) != 1 || good[0].Name != "ok" || good[0].Type != semantic.ChunkFunction {
-		t.Errorf("stored good.php chunks = %+v, want the named function ok", good)
+	// good.php parsed, so its `<?php` line is a clean-parse text window
+	// (Epic 57 T2) beside the named function ok.
+	if len(good) != 2 || good[0].Type != semantic.ChunkFile || good[0].Content != "<?php" ||
+		good[1].Name != "ok" || good[1].Type != semantic.ChunkFunction {
+		t.Errorf("stored good.php chunks = %+v, want the `<?php` window and the named function ok", good)
 	}
 	windows, err := storage.List(context.Background(), semantic.ListOptions{FilePath: slowPath})
 	if err != nil {

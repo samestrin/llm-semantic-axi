@@ -476,6 +476,9 @@ func TestCSharpRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		"method Load":    {"calls:Fetch", "calls:Helper", "calls:Local", "calls:this.Save", "calls:this.Save"},
 		"function Local": {"calls:Deep", "calls:this.Save"},
 		"method Save":    {},
+		// The clean-parse text window holding the usings above the namespace
+		// (Epic 57 T2) is stored and owns no edge: they stay on Repo.
+		"file repo": {},
 	}
 	for name, edges := range want {
 		if strings.Join(got[name], ",") != strings.Join(edges, ",") {

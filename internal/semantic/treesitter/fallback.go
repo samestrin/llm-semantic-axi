@@ -14,12 +14,15 @@ import (
 // the two cannot drift apart.
 const fallbackMaxChunkSize = semantic.GenericMaxChunkSize
 
-// Fallback wraps a tree-sitter chunker. When the parse tree has an error, it
-// keeps the chunks the inner chunker still found and chunks every non-blank
-// run of lines they do not cover into text windows with
-// semantic.GenericChunker. When the inner chunker fails any other way (a
-// parser error or a panic), the whole file becomes text windows. Either way
-// the file is reported as a fallback, so it is neither dropped nor counted as
+// Fallback wraps a tree-sitter chunker. It keeps the chunks the inner chunker
+// found and chunks every non-blank run of lines they do not cover into text
+// windows with semantic.GenericChunker, so no line is left out of the index.
+// On a clean parse those runs are top-level lines outside every named chunk
+// (`#include`, `using`, `namespace`, imports) and the file is not a fallback.
+// When the parse tree has an error, the runs include the code the grammar
+// could not parse. When the inner chunker fails any other way (a parser error
+// or a panic), the whole file becomes text windows. In both failure cases the
+// file is reported as a fallback, so it is neither dropped nor counted as
 // parsed.
 //
 // The wrapper forwards semantic.RefExtractor to the inner chunker, and hides
@@ -57,16 +60,15 @@ func (f *Fallback) Chunk(path string, content []byte) ([]semantic.Chunk, error) 
 func (f *Fallback) ChunkWithFallback(path string, content []byte) ([]semantic.Chunk, semantic.FallbackReason, error) {
 	chunks, err := f.chunkInner(path, content)
 	chunks = dropCopies(chunks)
-	if err == nil {
-		return chunks, semantic.FallbackNone, nil
-	}
-	reason := semantic.FallbackChunkerFailed
+	reason := semantic.FallbackNone
 	switch {
+	case err == nil:
 	case errors.Is(err, ErrParseBudget):
 		reason = semantic.FallbackParseBudget
 	case errors.Is(err, ErrParseTree):
 		reason = semantic.FallbackParseFailed
 	default:
+		reason = semantic.FallbackChunkerFailed
 		chunks = nil
 	}
 	chunks = append(chunks, f.windowUncovered(path, content, chunks)...)
@@ -133,6 +135,13 @@ func (f *Fallback) windowUncovered(path string, content []byte, chunks []semanti
 
 // ExtractRefs returns the inner chunker's references, or none if it extracts
 // none. A panic becomes an error, as it does in Chunk.
+//
+// The inner extractors read a text window as code the grammar could not
+// parse, and write no edge inside one. On a clean parse the windows hold
+// parsed imports and top-level calls instead, so they are taken out and the
+// inner extractor sees the chunks it made itself: the edges are the ones the
+// file had before clean-parse windows existed. Telling the two cases apart
+// chunks the file once more with the inner chunker.
 func (f *Fallback) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) (refs []semantic.ChunkRef, err error) {
 	re, ok := f.inner.(semantic.RefExtractor)
 	if !ok {
@@ -143,7 +152,35 @@ func (f *Fallback) ExtractRefs(path string, content []byte, chunks []semantic.Ch
 			refs, err = nil, fmt.Errorf("ref extraction panicked: %v", r)
 		}
 	}()
-	return re.ExtractRefs(path, content, chunks)
+	return re.ExtractRefs(path, content, f.withoutCleanWindows(path, content, chunks))
+}
+
+// withoutCleanWindows drops the text windows a clean parse added to chunks:
+// each window the inner chunker did not make itself. A file whose parse
+// failed keeps its windows, so no edge is read from code that did not parse.
+func (f *Fallback) withoutCleanWindows(path string, content []byte, chunks []semantic.Chunk) []semantic.Chunk {
+	hasWindow := false
+	for _, c := range chunks {
+		hasWindow = hasWindow || c.Type == semantic.ChunkFile
+	}
+	if !hasWindow {
+		return chunks
+	}
+	inner, err := f.chunkInner(path, content)
+	if err != nil {
+		return chunks
+	}
+	own := make(map[string]bool, len(inner))
+	for _, c := range inner {
+		own[c.ID] = true
+	}
+	kept := make([]semantic.Chunk, 0, len(inner))
+	for _, c := range chunks {
+		if c.Type != semantic.ChunkFile || own[c.ID] {
+			kept = append(kept, c)
+		}
+	}
+	return kept
 }
 
 // chunkInner runs the inner chunker, turning a panic into an error so one

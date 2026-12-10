@@ -138,6 +138,10 @@ func TestPythonRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		"make":      {"calls:cls.build"},
 		// A call to itself is not an edge, as in GoChunker.
 		"helper": {},
+		// The clean-parse text window holding the file's top-level lines
+		// (Epic 57 T2) is stored and owns no edge: its imports stay on the
+		// first named chunk.
+		"repo": {},
 	}
 	for name, edges := range want {
 		if strings.Join(got[name], ",") != strings.Join(edges, ",") {

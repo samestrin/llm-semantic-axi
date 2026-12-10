@@ -42,6 +42,9 @@ func TestRunIndexStoresRubyClassesModulesAndMethodsWithTheirLines(t *testing.T) 
 		"initialize method 9-11",
 		"main function 51-53",
 		"paid? method 17-19",
+		// The clean-parse text window holding the lines before the first
+		// definition, which no named chunk covers (Epic 57 T2).
+		"sample file 1-2",
 		"total method 13-15",
 	}
 	if got := storedRows(storedChunks(t)["sample.rb"]); strings.Join(got, "\n") != strings.Join(want, "\n") {

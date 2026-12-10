@@ -74,7 +74,11 @@ func TestRustRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		// wildcard names nothing.
 		"Config": {"imports:HashMap", "imports:load", "imports:save", "imports:store"},
 		"Repo":   {},
-		"get":    {"calls:helper", "calls:self.fetch"},
+		// The clean-parse text window holding the file's top-level lines
+		// (Epic 57 T2) is stored and owns no edge: its imports stay on the
+		// first named chunk.
+		"repo": {},
+		"get":  {"calls:helper", "calls:self.fetch"},
 		// self.fetch() inside fetch is recursion, so no edge.
 		"fetch": {},
 		// A use inside a function belongs to it; helper() is recursion.
