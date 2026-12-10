@@ -763,3 +763,44 @@ func TestFallback_CleanParseWindowsKeepTheEdgesTheBareChunkerGives(t *testing.T)
 		}
 	}
 }
+
+// Defends `callers` against the clean-parse windows: a window is named after
+// its file, and the resolver links a call only when one chunk of the caller's
+// language has that name. main.py's import line becomes a window named main
+// beside the function main, so app.py's call to main() would stop resolving
+// and `callers main` would lose it with nothing said. A text window is never
+// the target of a call.
+func TestFallback_CleanParseWindowIsNotACallTarget(t *testing.T) {
+	storage, mgr, dir := newPythonIndex(t)
+	writePython(t, dir, "main.py", "import os\n\ndef main():\n    return os.sep\n")
+	writePython(t, dir, "app.py", "from main import main\n\ndef run():\n    main()\n")
+	ctx := context.Background()
+	if _, err := mgr.Index(ctx, dir, semantic.IndexOptions{}); err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+
+	all, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var mainFn string
+	windows := 0
+	for _, c := range all {
+		switch {
+		case c.Name == "main" && c.Type == semantic.ChunkFunction:
+			mainFn = c.ID
+		case c.Name == "main" && c.Type == semantic.ChunkFile:
+			windows++
+		}
+	}
+	if mainFn == "" || windows == 0 {
+		t.Fatalf("precondition: want the function main and a window named main in main.py, got %+v", all)
+	}
+	callers, err := storage.GetCallersByName(ctx, "main")
+	if err != nil {
+		t.Fatalf("GetCallersByName: %v", err)
+	}
+	if len(callers) != 1 || callers[0].Name != "run" || callers[0].RefTargetID != mainFn {
+		t.Errorf("callers of main = %+v, want run's call, resolved to the function main (%s)", callers, mainFn)
+	}
+}
