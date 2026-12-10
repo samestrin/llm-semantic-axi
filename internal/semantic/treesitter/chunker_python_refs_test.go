@@ -423,6 +423,7 @@ var pythonLocalBindingCases = []struct{ kind, body string }{
 	{"import as", "def run():\n    import m as helper\n    helper()\n    other()\n"},
 	{"from import", "def run():\n    from m import helper\n    helper()\n    other()\n"},
 	{"from import as", "def run():\n    from m import x as helper\n    helper()\n    other()\n"},
+	{"type alias", "def run():\n    type helper = int\n    helper()\n    other()\n"},
 	{"nonlocal", "def run():\n    helper = make()\n    def inner():\n        nonlocal helper\n        helper()\n        other()\n"},
 }
 
@@ -551,7 +552,12 @@ func TestPythonRefs_BindingScopeCornerCases(t *testing.T) {
 
 // Defends a class body's own scope (EST-11775): a name the class body binds
 // shadows a call made directly in the class body, so class C: helper = 1;
-// x = helper() records no edge to the module helper. The class scope reaches
+// x = helper() records no edge to the module helper. A class body runs in
+// order and an unbound name falls through to the module, so only a binding
+// that has already run shadows: a call before the binding, or in the value
+// being assigned, keeps its edge, and a bare annotation binds nothing. A
+// class nested in a function that binds the name later still reads the module,
+// not the function. The class scope reaches
 // no further than the class body's own statements and the parts of a nested
 // def, lambda or comprehension that run there (a default, a first iterable):
 // a method, a lambda body, a comprehension body and a nested class body do not
@@ -569,7 +575,28 @@ func TestPythonRefs_ClassBodyScope(t *testing.T) {
 			[]string{"run calls:helper"}},
 		{"binding after the call",
 			"class C:\n    x = helper()\n    helper = 1\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"value of its own assignment",
+			"class C:\n    helper = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"annotated assignment",
+			"class C:\n    helper: int = 1\n    x = helper()\n" + after,
 			[]string{"run calls:helper"}},
+		{"bare annotation binds nothing",
+			"class C:\n    helper: int\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"type alias",
+			"class C:\n    type helper = int\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"conditional binding before the call",
+			"class C:\n    if flag:\n        helper = 1\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"walrus earlier in the statement",
+			"class C:\n    x = (helper := make()) and helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"for iterable runs before the target",
+			"class C:\n    for helper in helper():\n        pass\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
 		{"def",
 			"class C:\n    def helper(self):\n        pass\n    x = helper(None)\n" + after,
 			[]string{"run calls:helper"}},
@@ -624,6 +651,9 @@ func TestPythonRefs_ClassBodyScope(t *testing.T) {
 		{"class in a function sees the function",
 			"def run():\n    helper = 1\n\n    class C:\n        x = helper()\n\n        def m(self):\n            helper()\n",
 			nil},
+		{"class binding later in a function reads the module",
+			"def run():\n    helper = 1\n\n    class C:\n        x = helper()\n        helper = 2\n",
+			[]string{"run calls:helper"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.kind, func(t *testing.T) {
