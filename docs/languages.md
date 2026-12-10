@@ -26,6 +26,8 @@ Every extension `RegisterAllChunkers` registers, and what indexes it. A test (`T
 | HTML | `.html` `.htm` | HTML | no |
 | Other text | `.adoc` `.bash` `.cfg` `.conf` `.csv` `.diff` `.fish` `.ini` `.json` `.log` `.patch` `.rst` `.sh` `.text` `.toml` `.txt` `.xml` `.yaml` `.yml` `.zsh` | generic text windows | no |
 
+In a tree-sitter language, a non-blank line outside every function, method and type chunk (an `#include`, `using`, `namespace` or import line, a macro, a top-level statement) is indexed in a text window named after the file, even when the file parses cleanly; such a file is not reported as a fallback. The windows own no call or import edge, and a call never resolves to one: a top-level import still belongs to the file's first named chunk. Go is the exception: `go/ast` chunks only functions, methods and types, so a Go file's `package`, `import`, `const` and `var` lines are in no chunk ([measured](clean-parse-uncovered-lines.md)).
+
 ## Known limit: call edges exist for Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin only
 
 `callers` and `refs` read call edges from the index, and only the Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin chunkers emit them (see the table above). **An empty `callers` result in a C, C++, PHP, Ruby or any other file whose row says `no` means "not indexed for edges", not "no callers."** Do not read it as proof.

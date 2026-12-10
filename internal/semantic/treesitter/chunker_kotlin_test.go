@@ -439,7 +439,9 @@ func TestKotlinChunker_AnnotatedExpressionsAreNotParseErrors(t *testing.T) {
 	if reason != semantic.FallbackNone {
 		t.Errorf("reason = %q, want a clean parse", reason)
 	}
-	assertKotlinChunks(t, chunks, []ktChunk{{"f", semantic.ChunkFunction, 1, 1}})
+	// The script's top-level statements are in no named chunk, so a clean
+	// parse windows them (Epic 57 T2) rather than leaving them unindexed.
+	assertKotlinChunks(t, chunks, []ktChunk{{"f", semantic.ChunkFunction, 1, 1}, {"s", semantic.ChunkFile, 2, 29}})
 }
 
 func TestKotlinChunker_AnnotationArgumentsDetachedFromTheAnnotation(t *testing.T) {
