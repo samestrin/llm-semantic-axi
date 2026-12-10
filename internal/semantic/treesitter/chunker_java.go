@@ -28,6 +28,10 @@ func (c *JavaChunker) SupportedExtensions() []string {
 	return []string{"java"}
 }
 
+// language is the language JavaChunker stores on every chunk, whatever the
+// file's extension.
+func (c *JavaChunker) language(string) string { return "java" }
+
 func (c *JavaChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

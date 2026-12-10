@@ -34,6 +34,14 @@ type Fallback struct {
 
 var _ semantic.RefExtractor = (*Fallback)(nil)
 
+// languager is a chunker that names the language it stores on a chunk of a
+// path. Every tree-sitter chunker is one, so a text window says `kotlin` beside
+// the file's named chunks rather than the generic chunker's `kt`, and a search
+// filtered by language finds both.
+type languager interface {
+	language(path string) string
+}
+
 // WithFallback wraps a chunker in the parse-error fallback.
 func WithFallback(inner semantic.Chunker) *Fallback {
 	return &Fallback{
@@ -94,13 +102,18 @@ func dropCopies(chunks []semantic.Chunk) []semantic.Chunk {
 }
 
 // windowUncovered chunks each run of lines that no chunk covers into text
-// windows, numbered by their lines in the file. Runs holding only whitespace
+// windows, numbered by their lines in the file and carrying the inner
+// chunker's language when it names one. Runs holding only whitespace
 // are skipped: they are the gaps between definitions, not dropped code.
 //
 // It returns no error because the generic chunker cannot fail: it splits text
 // by size and never rejects it. The error returns this used to have were
 // unreachable.
 func (f *Fallback) windowUncovered(path string, content []byte, chunks []semantic.Chunk) []semantic.Chunk {
+	lang := ""
+	if l, ok := f.inner.(languager); ok {
+		lang = l.language(path)
+	}
 	lines := strings.Split(string(content), "\n")
 	covered := make([]bool, len(lines)+1) // 1-based
 	for _, c := range chunks {
@@ -125,6 +138,9 @@ func (f *Fallback) windowUncovered(path string, content []byte, chunks []semanti
 				w.StartLine += start - 1
 				w.EndLine += start - 1
 				w.ID = w.GenerateID()
+				if lang != "" {
+					w.Language = lang
+				}
 				windows = append(windows, w)
 			}
 		}

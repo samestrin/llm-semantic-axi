@@ -26,6 +26,10 @@ func (c *CChunker) SupportedExtensions() []string {
 	return []string{"c"}
 }
 
+// language is the language CChunker stores on every chunk, whatever the
+// file's extension.
+func (c *CChunker) language(string) string { return "c" }
+
 func (c *CChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

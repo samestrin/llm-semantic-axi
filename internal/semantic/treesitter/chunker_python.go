@@ -28,6 +28,10 @@ func (c *PythonChunker) SupportedExtensions() []string {
 	return []string{"py", "pyw", "pyi"}
 }
 
+// language is the language PythonChunker stores on every chunk, whatever the
+// file's extension.
+func (c *PythonChunker) language(string) string { return "py" }
+
 func (c *PythonChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

@@ -34,6 +34,10 @@ func (c *JSChunker) SupportedExtensions() []string {
 	return []string{"js", "jsx", "mjs", "cjs"}
 }
 
+// language is the language JSChunker stores on a chunk of path: its
+// extension.
+func (c *JSChunker) language(path string) string { return semantic.LanguageFromExtension(path) }
+
 func (c *JSChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	ext := semantic.LanguageFromExtension(path)
 	lang := c.jsLang

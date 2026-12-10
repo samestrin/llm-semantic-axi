@@ -26,6 +26,10 @@ func (c *PHPChunker) SupportedExtensions() []string {
 	return []string{"php", "phtml", "php5", "php7"}
 }
 
+// language is the language PHPChunker stores on every chunk, whatever the
+// file's extension.
+func (c *PHPChunker) language(string) string { return "php" }
+
 func (c *PHPChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {
