@@ -125,8 +125,9 @@ var _ semantic.RefExtractor = (*PythonChunker)(nil)
 //
 // A call is recorded for a bare name (helper()) and for a self. or cls.
 // receiver (self.save()); other receivers name nothing the index can resolve.
-// A bare call is dropped when an enclosing function, lambda or comprehension
-// binds that name (see pythonFunctionScope), unless a global statement keeps
+// A bare call is dropped when an enclosing function, lambda or comprehension,
+// or the class body the call sits directly in, binds that name (see
+// pythonFunctionScope and pythonClassScope), unless a global statement keeps
 // it module-bound.
 // No edge is attributed to the text windows the fallback puts in place of code
 // the grammar could not parse.
@@ -201,6 +202,21 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 		})
 		return
 
+	case "class_definition":
+		// The class body's own bindings shadow only its direct statements;
+		// the bases and keyword arguments run in the enclosing scope.
+		body := GetChildByFieldName(node, "body", c.lang)
+		scope := c.pythonClassScope(node, content)
+		bodyScopes := append(scopes, scope)
+		WalkNamedChildren(node, c.lang, func(part *gotreesitter.Node, _ string) {
+			partScopes := scopes
+			if part == body {
+				partScopes = bodyScopes
+			}
+			c.visitRefs(part, content, owners, windows, partScopes, refs)
+		})
+		return
+
 	case "list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression":
 		// Iteration variables bind only inside the comprehension. Its
 		// first iterable runs in the enclosing scope; every later part,
@@ -250,6 +266,8 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 type pythonScope struct {
 	definitions map[string]struct{}
 	globals     map[string]struct{}
+	// class marks a class body's scope, which only its own statements see.
+	class bool
 }
 
 func newPythonScope() pythonScope {
@@ -278,6 +296,26 @@ func (s pythonScope) bind(name string) {
 func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byte) pythonScope {
 	scope := newPythonScope()
 	c.bindPythonParameters(scope, GetChildByFieldName(fn, "parameters", c.lang), content)
+	c.bindPythonBlock(scope, GetChildByFieldName(fn, "body", c.lang), content)
+	return scope
+}
+
+// pythonClassScope returns the names a class body binds, by the same rules as
+// a function body without parameters. Python looks a name up in a class scope
+// only from the class body's own statements, so the scope is marked and
+// pythonScopeShadows consults it only when it is the innermost scope: a
+// method, lambda body, comprehension body or nested class body pushes its own
+// scope on top and looks past it.
+func (c *PythonChunker) pythonClassScope(class *gotreesitter.Node, content []byte) pythonScope {
+	scope := newPythonScope()
+	scope.class = true
+	c.bindPythonBlock(scope, GetChildByFieldName(class, "body", c.lang), content)
+	return scope
+}
+
+// bindPythonBlock binds into scope the names a function or class body binds,
+// as pythonFunctionScope describes.
+func (c *PythonChunker) bindPythonBlock(scope pythonScope, body *gotreesitter.Node, content []byte) {
 	nonlocals := make(map[string]struct{})
 	var walk func(*gotreesitter.Node)
 	walk = func(node *gotreesitter.Node) {
@@ -317,11 +355,10 @@ func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byt
 			walk(child)
 		})
 	}
-	walk(GetChildByFieldName(fn, "body", c.lang))
+	walk(body)
 	for name := range nonlocals {
 		delete(scope.definitions, name)
 	}
-	return scope
 }
 
 // pythonLambdaScope returns the names a lambda binds in its body: its
@@ -433,6 +470,9 @@ func pythonScopeShadows(scopes []pythonScope, name string) bool {
 		return false
 	}
 	for i := len(scopes) - 1; i >= 0; i-- {
+		if scopes[i].class && i != len(scopes)-1 {
+			continue
+		}
 		if _, ok := scopes[i].globals[name]; ok {
 			return false
 		}
