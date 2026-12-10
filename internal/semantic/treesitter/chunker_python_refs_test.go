@@ -389,6 +389,83 @@ func TestPythonRefs_LocalDefinitionDoesNotShadowDefaultArgument(t *testing.T) {
 	}
 }
 
+// pythonLocalBindingCases bind helper in run's scope one way each. Every run
+// also calls other(), which nothing binds, so its edge proves the body was
+// walked and a missing helper edge is the shadowing, not a skipped function.
+var pythonLocalBindingCases = []struct{ kind, body string }{
+	{"parameter", "def run(helper):\n    helper()\n    other()\n"},
+	{"typed parameter", "def run(helper: int):\n    helper()\n    other()\n"},
+	{"default parameter", "def run(helper=1):\n    helper()\n    other()\n"},
+	{"typed default parameter", "def run(helper: int = 1):\n    helper()\n    other()\n"},
+	{"*args", "def run(*helper):\n    helper()\n    other()\n"},
+	{"**kw", "def run(**helper):\n    helper()\n    other()\n"},
+	{"keyword-only parameter", "def run(*, helper):\n    helper()\n    other()\n"},
+	{"assignment", "def run():\n    helper = make()\n    helper()\n    other()\n"},
+	{"chained assignment", "def run():\n    x = helper = make()\n    helper()\n    other()\n"},
+	{"unpacking assignment", "def run():\n    a, (b, *helper) = make()\n    helper()\n    other()\n"},
+	{"annotated assignment", "def run():\n    helper: int\n    helper()\n    other()\n"},
+	{"augmented assignment", "def run():\n    helper += 1\n    helper()\n    other()\n"},
+	{"for target", "def run():\n    for i, helper in make():\n        helper()\n    other()\n"},
+	{"with target", "def run():\n    with make() as helper:\n        helper()\n    other()\n"},
+	{"except target", "def run():\n    try:\n        pass\n    except E as helper:\n        helper()\n    other()\n"},
+	{"walrus", "def run():\n    if (helper := make()):\n        helper()\n    other()\n"},
+	{"walrus in comprehension", "def run():\n    [(helper := x) for x in make()]\n    helper()\n    other()\n"},
+	{"lambda parameter", "def run():\n    return (lambda helper: helper())(other())\n"},
+	{"match capture", "def run(x):\n    match x:\n        case helper:\n            pass\n    helper()\n    other()\n"},
+	{"match as capture", "def run(x):\n    match x:\n        case [1, 2] as helper:\n            pass\n    helper()\n    other()\n"},
+	{"match keyword capture", "def run(x):\n    match x:\n        case P(attr=helper):\n            pass\n    helper()\n    other()\n"},
+	{"match splat capture", "def run(x):\n    match x:\n        case [1, *helper]:\n            pass\n    helper()\n    other()\n"},
+	{"import", "def run():\n    import helper\n    helper()\n    other()\n"},
+	{"import as", "def run():\n    import m as helper\n    helper()\n    other()\n"},
+	{"from import", "def run():\n    from m import helper\n    helper()\n    other()\n"},
+	{"from import as", "def run():\n    from m import x as helper\n    helper()\n    other()\n"},
+	{"nonlocal", "def run():\n    helper = make()\n    def inner():\n        nonlocal helper\n        helper()\n        other()\n"},
+}
+
+// Defends Python's local scope beyond nested definitions: a name a function
+// binds as a parameter, target, walrus, match capture or import is local for
+// that function, so a bare call to it is not a call to the module-level
+// helper and must write no edge that callers would resolve to helper.
+func TestPythonRefs_LocalBindingShadowsModuleFunction(t *testing.T) {
+	for _, tc := range pythonLocalBindingCases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			joined := "," + strings.Join(got, ",") + ","
+			if strings.Contains(joined, " calls:helper,") {
+				t.Errorf("refs = %v, want no edge to the locally bound helper", got)
+			}
+			if !strings.Contains(joined, " calls:other,") {
+				t.Errorf("refs = %v, want the unbound other() edge kept", got)
+			}
+		})
+	}
+}
+
+// Defends against over-shadowing: these names are not bound in the calling
+// scope, so the call to helper is the module function and keeps its edge.
+func TestPythonRefs_NonBindingKeepsModuleEdge(t *testing.T) {
+	cases := []struct{ kind, body string }{
+		{"unbound", "def run():\n    helper()\n"},
+		{"name in a default value", "def run(x=helper):\n    helper()\n"},
+		{"lambda parameter outside its body", "def run():\n    f = lambda helper: 0\n    helper()\n"},
+		{"walrus in a lambda body", "def run():\n    f = lambda: (helper := 1)\n    helper()\n"},
+		{"comprehension variable outside it", "def run():\n    [helper for helper in xs]\n    helper()\n"},
+		{"attribute target", "def run(self):\n    self.helper = 1\n    helper()\n"},
+		{"subscript target", "def run(d):\n    d[helper] = 1\n    helper()\n"},
+		{"match class name", "def run(x):\n    match x:\n        case helper():\n            pass\n    helper()\n"},
+		{"match value pattern", "def run(x):\n    match x:\n        case m.helper:\n            pass\n    helper()\n"},
+		{"global over assignment", "def run():\n    global helper\n    helper = 1\n    helper()\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			if !strings.Contains(","+strings.Join(got, ",")+",", ",run calls:helper,") {
+				t.Errorf("refs = %v, want run's edge to module helper kept", got)
+			}
+		})
+	}
+}
+
 // Defends the stored refs rows and their resolution: neither locally shadowed
 // call may become an edge to module-level f, while global and unshadowed
 // callers still resolve to that chunk through a real sqlite index.
