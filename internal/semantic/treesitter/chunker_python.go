@@ -125,10 +125,10 @@ var _ semantic.RefExtractor = (*PythonChunker)(nil)
 //
 // A call is recorded for a bare name (helper()) and for a self. or cls.
 // receiver (self.save()); other receivers name nothing the index can resolve.
-// A bare call is dropped when an enclosing function, lambda or comprehension,
-// or the class body the call sits directly in, binds that name (see
-// pythonFunctionScope and pythonClassScope), unless a global statement keeps
-// it module-bound.
+// A bare call is dropped when an enclosing function, lambda or comprehension
+// binds that name, or the class body the call sits directly in has bound it
+// before the call (see pythonFunctionScope and pythonClassScope), unless a
+// global statement keeps it module-bound.
 // No edge is attributed to the text windows the fallback puts in place of code
 // the grammar could not parse.
 func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
@@ -175,10 +175,10 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 			// comprehensions, and their bindings still shadow it.
 			// One inside a fallback text window is code the grammar
 			// could not parse, so it gets no edge.
-			if name != "" && !pythonScopeShadows(scopes, name) && innermostChunk(windows, nodeLine(node)) == "" {
+			if name != "" && !pythonScopeShadows(scopes, name, node.StartByte()) && innermostChunk(windows, nodeLine(node)) == "" {
 				*refs = append(*refs, semantic.ChunkRef{ChunkID: owners[0].ID, RefType: semantic.RefCalls, RefName: name})
 			}
-		} else if name != "" && !pythonScopeShadows(scopes, name) && !isRecursion(owners, id, name) {
+		} else if name != "" && !pythonScopeShadows(scopes, name, node.StartByte()) && !isRecursion(owners, id, name) {
 			*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
 		}
 
@@ -264,7 +264,10 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 }
 
 type pythonScope struct {
-	definitions map[string]struct{}
+	// definitions maps each bound name to the byte offset from which the
+	// binding holds. Only a class scope reads the offset: a function's
+	// names are local for the whole body, so its bindings hold from 0.
+	definitions map[string]uint32
 	globals     map[string]struct{}
 	// class marks a class body's scope, which only its own statements see.
 	class bool
@@ -272,14 +275,22 @@ type pythonScope struct {
 
 func newPythonScope() pythonScope {
 	return pythonScope{
-		definitions: make(map[string]struct{}),
+		definitions: make(map[string]uint32),
 		globals:     make(map[string]struct{}),
 	}
 }
 
 func (s pythonScope) bind(name string) {
-	if name != "" {
-		s.definitions[name] = struct{}{}
+	s.bindAt(name, 0)
+}
+
+// bindAt binds name from byte offset at, keeping the earliest binding.
+func (s pythonScope) bindAt(name string, at uint32) {
+	if name == "" {
+		return
+	}
+	if prev, ok := s.definitions[name]; !ok || at < prev {
+		s.definitions[name] = at
 	}
 }
 
@@ -287,7 +298,7 @@ func (s pythonScope) bind(name string) {
 // names its global statements bind at module scope. A local binding is a
 // parameter (not the names in its default), a nested def or class, an
 // assignment, augmented-assignment, for, with or except target, a walrus
-// target, a match capture, or an import. It descends through control flow and
+// target, a match capture, an import, or a type alias. It descends through control flow and
 // comprehensions, whose walrus targets bind in the function (their iteration
 // variables bind only inside the comprehension, in visitRefs), but not into
 // another function, class or lambda, whose bindings belong to a different
@@ -301,11 +312,15 @@ func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byt
 }
 
 // pythonClassScope returns the names a class body binds, by the same rules as
-// a function body without parameters. Python looks a name up in a class scope
-// only from the class body's own statements, so the scope is marked and
-// pythonScopeShadows consults it only when it is the innermost scope: a
-// method, lambda body, comprehension body or nested class body pushes its own
-// scope on top and looks past it.
+// a function body without parameters, except that a bare annotation (x: int)
+// binds nothing there. A class body runs in order and a name it has not bound
+// yet is read from the module, so each binding holds only from the offset
+// where it has run: after a whole assignment, def, class, import or type
+// alias, after a walrus, with, except or match target, and at the start of a
+// for body. Python looks a name up in a class scope only from the class body's
+// own statements, so the scope is marked and pythonScopeShadows consults it
+// only when it is the innermost scope: a method, lambda body, comprehension
+// body or nested class body pushes its own scope on top and looks past it.
 func (c *PythonChunker) pythonClassScope(class *gotreesitter.Node, content []byte) pythonScope {
 	scope := newPythonScope()
 	scope.class = true
@@ -314,15 +329,23 @@ func (c *PythonChunker) pythonClassScope(class *gotreesitter.Node, content []byt
 }
 
 // bindPythonBlock binds into scope the names a function or class body binds,
-// as pythonFunctionScope describes.
+// as pythonFunctionScope and pythonClassScope describe.
 func (c *PythonChunker) bindPythonBlock(scope pythonScope, body *gotreesitter.Node, content []byte) {
 	nonlocals := make(map[string]struct{})
+	// bindAt runs bind into a fresh scope and binds what it bound from at.
+	bindAt := func(at uint32, bind func(pythonScope)) {
+		names := newPythonScope()
+		bind(names)
+		for name := range names.definitions {
+			scope.bindAt(name, at)
+		}
+	}
 	var walk func(*gotreesitter.Node)
 	walk = func(node *gotreesitter.Node) {
 		WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 			switch nodeType {
 			case "function_definition", "class_definition":
-				scope.bind(GetNodeText(GetChildByFieldName(child, "name", c.lang), content))
+				scope.bindAt(GetNodeText(GetChildByFieldName(child, "name", c.lang), content), child.EndByte())
 				return
 			case "lambda":
 				return
@@ -338,18 +361,40 @@ func (c *PythonChunker) bindPythonBlock(scope pythonScope, body *gotreesitter.No
 				}
 				return
 			case "assignment", "augmented_assignment", "for_statement":
-				c.bindPythonTarget(scope, GetChildByFieldName(child, "left", c.lang), content)
-			case "as_pattern_target":
-				for i := 0; i < child.NamedChildCount(); i++ {
-					c.bindPythonTarget(scope, child.NamedChild(i), content)
+				if scope.class && nodeType == "assignment" && GetChildByFieldName(child, "right", c.lang) == nil {
+					break // a bare annotation binds nothing in a class body
 				}
+				at := child.EndByte()
+				if body := GetChildByFieldName(child, "body", c.lang); nodeType == "for_statement" && body != nil {
+					at = body.StartByte()
+				}
+				bindAt(at, func(s pythonScope) {
+					c.bindPythonTarget(s, GetChildByFieldName(child, "left", c.lang), content)
+				})
+			case "as_pattern_target":
+				bindAt(child.EndByte(), func(s pythonScope) {
+					for i := 0; i < child.NamedChildCount(); i++ {
+						c.bindPythonTarget(s, child.NamedChild(i), content)
+					}
+				})
 			case "named_expression":
-				scope.bind(GetNodeText(GetChildByFieldName(child, "name", c.lang), content))
+				scope.bindAt(GetNodeText(GetChildByFieldName(child, "name", c.lang), content), child.EndByte())
 			case "case_pattern":
-				c.bindPythonPattern(scope, child, content)
+				bindAt(child.EndByte(), func(s pythonScope) { c.bindPythonPattern(s, child, content) })
 				return
 			case "import_statement", "import_from_statement":
-				c.bindPythonImports(scope, child, content)
+				bindAt(child.EndByte(), func(s pythonScope) { c.bindPythonImports(s, child, content) })
+				return
+			case "type_alias_statement":
+				// type helper = int, or type helper[T] = list[T]: the
+				// alias is the left side's first identifier.
+				name := GetChildByFieldName(child, "left", c.lang)
+				for name != nil && name.Type(c.lang) != "identifier" && name.NamedChildCount() > 0 {
+					name = name.NamedChild(0)
+				}
+				if name != nil && name.Type(c.lang) == "identifier" {
+					scope.bindAt(GetNodeText(name, content), child.EndByte())
+				}
 				return
 			}
 			walk(child)
@@ -473,7 +518,11 @@ func pushPythonScope(scopes []pythonScope, scope pythonScope) []pythonScope {
 	return append(scopes[:len(scopes):len(scopes)], scope)
 }
 
-func pythonScopeShadows(scopes []pythonScope, name string) bool {
+// pythonScopeShadows reports whether a bare call to name at byte offset at
+// reaches a local binding rather than the module. A class scope shadows only
+// from where its binding has run; before that, Python reads the name from the
+// module, not from an enclosing function.
+func pythonScopeShadows(scopes []pythonScope, name string, at uint32) bool {
 	if strings.IndexByte(name, '.') >= 0 {
 		return false
 	}
@@ -484,8 +533,8 @@ func pythonScopeShadows(scopes []pythonScope, name string) bool {
 		if _, ok := scopes[i].globals[name]; ok {
 			return false
 		}
-		if _, ok := scopes[i].definitions[name]; ok {
-			return true
+		if from, ok := scopes[i].definitions[name]; ok {
+			return !scopes[i].class || from <= at
 		}
 	}
 	return false
