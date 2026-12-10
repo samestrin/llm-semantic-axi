@@ -324,10 +324,27 @@ func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byt
 	return scope
 }
 
-// pythonLambdaScope returns the names a lambda's parameters bind in its body.
+// pythonLambdaScope returns the names a lambda binds in its body: its
+// parameters and the walrus targets in the body, including those in a
+// comprehension there, but not in a nested lambda, whose bindings are its own.
 func (c *PythonChunker) pythonLambdaScope(lambda *gotreesitter.Node, content []byte) pythonScope {
 	scope := newPythonScope()
 	c.bindPythonParameters(scope, GetChildByFieldName(lambda, "parameters", c.lang), content)
+	var walk func(*gotreesitter.Node)
+	walk = func(node *gotreesitter.Node) {
+		switch node.Type(c.lang) {
+		case "lambda":
+			return
+		case "named_expression":
+			scope.bind(GetNodeText(GetChildByFieldName(node, "name", c.lang), content))
+		}
+		WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, _ string) {
+			walk(child)
+		})
+	}
+	if body := GetChildByFieldName(lambda, "body", c.lang); body != nil {
+		walk(body)
+	}
 	return scope
 }
 

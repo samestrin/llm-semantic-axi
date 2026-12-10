@@ -515,6 +515,22 @@ func TestPythonRefs_BindingScopeCornerCases(t *testing.T) {
 		{"first iterable runs outside",
 			"def run():\n    [x for helper in helper()]\n    helper()\n",
 			[]string{"run calls:helper", "run calls:helper"}},
+		// A walrus in a lambda body binds in the lambda (EST-11774), as
+		// does one in a comprehension inside it; one in a nested lambda
+		// binds only there, and a lambda that only reads helper calls the
+		// module function.
+		{"walrus in a lambda",
+			"def run():\n    f = lambda: ((helper := 1), helper())\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"walrus in a comprehension in a lambda",
+			"def run():\n    f = lambda: ([(helper := x) for x in xs], helper())\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"walrus in a nested lambda",
+			"def run():\n    f = lambda: (lambda: (helper := 1), helper())\n    helper()\n",
+			[]string{"run calls:helper", "run calls:helper"}},
+		{"lambda reading an outer name",
+			"def run():\n    f = lambda: helper()\n    helper()\n",
+			[]string{"run calls:helper", "run calls:helper"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.kind, func(t *testing.T) {
@@ -561,6 +577,9 @@ func TestPythonRefs_ModuleLevelComprehensionAndLambdaScopes(t *testing.T) {
 			[]string{"helper calls:helper", "helper calls:helper"}},
 		{"lambda parameter",
 			"f = lambda helper: helper()\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"walrus in a lambda",
+			"f = lambda: ((helper := 1), helper())\nhelper()\n",
 			[]string{"helper calls:helper"}},
 	}
 	for _, tc := range cases {
