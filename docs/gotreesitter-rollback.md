@@ -20,6 +20,15 @@ git -C "$REH/rollback-src" revert --no-commit \
   ee43418 af5329a 798ed5b 68a5f60 e1e28c2 7fc62c3
 
 cd "$REH/rollback-src"
+# Keep the published runbook when reverting af5329a conflicts with it.
+git checkout HEAD -- docs/gotreesitter-rollback.md
+GIT_EDITOR=true git revert --continue
+# Keep the later incomplete field; restore only the old parser example.
+git checkout HEAD -- docs/storage-contract.md
+perl -0pi -e 's/such as `v0\.58\.0`/such as `v0.13.4`/' docs/storage-contract.md
+git add docs/storage-contract.md
+GIT_EDITOR=true git revert --continue
+
 git revert --no-commit 09da464 dd4a43a 9c12002
 git revert --no-commit dba2ad4 f5bb53c
 grep -n 'gotreesitter' go.mod
@@ -37,7 +46,7 @@ internal/semantic/storage.go:87:const GotreesitterVersion = "v0.13.4"
 ok  	github.com/samestrin/llm-semantic-axi/v2/internal/semantic	2.456s
 ```
 
-This rehearsal kept later CHANGELOG entries when the reverts touched the same section. Its one content conflict in `docs/storage-contract.md` retained the later `incomplete` field while restoring the `v0.13.4` parser example. For a later revision, use its actual parser-upgrade, parser follow-up and chunk-ID commits rather than assuming these hashes still name the right changes. After reviewing the staged revert, verify that `go.mod` pins v0.13.4, `CurrentChunkingVersion` is 1, and `CheckChunkingVersion` is still called before incremental writes. Commit the rollback only after the rehearsal below passes.
+This rehearsal kept later CHANGELOG entries when the reverts touched the same section. It had two content conflicts. Reverting `af5329a` conflicted with this runbook; the commands above restore the published runbook from `HEAD`. Reverting `7fc62c3` conflicted in `docs/storage-contract.md`; the commands above retain the later `incomplete` field while restoring the `v0.13.4` parser example. For a later revision, use its actual parser-upgrade, parser follow-up and chunk-ID commits rather than assuming these hashes still name the right changes. After reviewing the staged revert, verify that `go.mod` pins v0.13.4, `CurrentChunkingVersion` is 1, and `CheckChunkingVersion` is still called before incremental writes. Commit the rollback only after the rehearsal below passes.
 
 ## Prepare a disposable index
 
