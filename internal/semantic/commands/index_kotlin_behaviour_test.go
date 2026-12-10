@@ -77,10 +77,10 @@ func TestRunIndexStoresKotlinChunksWithNamesAndLines(t *testing.T) {
 	} {
 		got := map[string]row{}
 		for _, c := range stored[file] {
-			// A text window takes the generic chunker's language, the file
-			// extension, as it does on a failed parse; filed as debt in
-			// EST-11707. Every named row must say kotlin.
-			if c.Type != semantic.ChunkFile && c.Language != "kotlin" {
+			// Every row says kotlin, text windows included: a window that
+			// said the extension (`kt`, `kts`) was missed by `search --lang
+			// kotlin` (EST-11754).
+			if c.Language != "kotlin" {
 				t.Errorf("%s row %q has language %q, want kotlin", file, c.Name, c.Language)
 			}
 			got[c.Name+"/"+c.Type.String()+"/"+strconv.Itoa(c.StartLine)] = row{c.Type, c.StartLine, c.EndLine}
