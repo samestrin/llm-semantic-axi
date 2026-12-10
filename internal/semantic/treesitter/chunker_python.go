@@ -264,18 +264,24 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 }
 
 type pythonScope struct {
-	// definitions maps each bound name to the byte offset from which the
-	// binding holds. Only a class scope reads the offset: a function's
-	// names are local for the whole body, so its bindings hold from 0.
-	definitions map[string]uint32
+	// definitions maps each bound name to the byte offsets where it is bound
+	// or unbound. Only a class scope reads the offsets: a function's names
+	// are local for the whole body, so its bindings hold from 0.
+	definitions map[string][]pythonBinding
 	globals     map[string]struct{}
 	// class marks a class body's scope, which only its own statements see.
 	class bool
 }
 
+// pythonBinding is a name being bound, or unbound, from byte offset at.
+type pythonBinding struct {
+	at    uint32
+	bound bool
+}
+
 func newPythonScope() pythonScope {
 	return pythonScope{
-		definitions: make(map[string]uint32),
+		definitions: make(map[string][]pythonBinding),
 		globals:     make(map[string]struct{}),
 	}
 }
@@ -284,14 +290,30 @@ func (s pythonScope) bind(name string) {
 	s.bindAt(name, 0)
 }
 
-// bindAt binds name from byte offset at, keeping the earliest binding.
+// bindAt binds name from byte offset at.
 func (s pythonScope) bindAt(name string, at uint32) {
-	if name == "" {
-		return
+	if name != "" {
+		s.definitions[name] = append(s.definitions[name], pythonBinding{at: at, bound: true})
 	}
-	if prev, ok := s.definitions[name]; !ok || at < prev {
-		s.definitions[name] = at
+}
+
+// unbindAt unbinds name from byte offset at.
+func (s pythonScope) unbindAt(name string, at uint32) {
+	if name != "" {
+		s.definitions[name] = append(s.definitions[name], pythonBinding{at: at})
 	}
+}
+
+// boundAt reports whether the latest of bindings at or before offset at
+// binds the name.
+func boundAt(bindings []pythonBinding, at uint32) bool {
+	var latest *pythonBinding
+	for i := range bindings {
+		if b := &bindings[i]; b.at <= at && (latest == nil || b.at >= latest.at) {
+			latest = b
+		}
+	}
+	return latest != nil && latest.bound
 }
 
 // pythonFunctionScope returns the names a function binds locally, and the
@@ -317,7 +339,9 @@ func (c *PythonChunker) pythonFunctionScope(fn *gotreesitter.Node, content []byt
 // yet is read from the module, so each binding holds only from the offset
 // where it has run: after a whole assignment, def, class, import or type
 // alias, after a walrus, with, except or match target, and at the start of a
-// for body. Python looks a name up in a class scope only from the class body's
+// for body. A del unbinds a name again after it, and so does the end of an
+// except handler, which deletes its as target. Python looks a name up in a
+// class scope only from the class body's
 // own statements, so the scope is marked and pythonScopeShadows consults it
 // only when it is the innermost scope: a method, lambda body, comprehension
 // body or nested class body pushes its own scope on top and looks past it.
@@ -332,12 +356,21 @@ func (c *PythonChunker) pythonClassScope(class *gotreesitter.Node, content []byt
 // as pythonFunctionScope and pythonClassScope describe.
 func (c *PythonChunker) bindPythonBlock(scope pythonScope, body *gotreesitter.Node, content []byte) {
 	nonlocals := make(map[string]struct{})
-	// bindAt runs bind into a fresh scope and binds what it bound from at.
-	bindAt := func(at uint32, bind func(pythonScope)) {
+	// bindAt runs bind into a fresh scope and binds what it bound from at;
+	// unbindAt unbinds it from at instead.
+	collect := func(bind func(pythonScope)) map[string][]pythonBinding {
 		names := newPythonScope()
 		bind(names)
-		for name := range names.definitions {
+		return names.definitions
+	}
+	bindAt := func(at uint32, bind func(pythonScope)) {
+		for name := range collect(bind) {
 			scope.bindAt(name, at)
+		}
+	}
+	unbindAt := func(at uint32, bind func(pythonScope)) {
+		for name := range collect(bind) {
+			scope.unbindAt(name, at)
 		}
 	}
 	var walk func(*gotreesitter.Node)
@@ -377,6 +410,34 @@ func (c *PythonChunker) bindPythonBlock(scope pythonScope, body *gotreesitter.No
 						c.bindPythonTarget(s, child.NamedChild(i), content)
 					}
 				})
+			case "except_clause":
+				walk(child)
+				if !scope.class {
+					return
+				}
+				// The handler deletes its as target when it ends.
+				WalkNamedChildren(child, c.lang, func(as *gotreesitter.Node, asType string) {
+					if asType != "as_pattern" {
+						return
+					}
+					WalkNamedChildren(as, c.lang, func(target *gotreesitter.Node, targetType string) {
+						if targetType == "as_pattern_target" {
+							unbindAt(child.EndByte(), func(s pythonScope) {
+								c.bindPythonTarget(s, target.NamedChild(0), content)
+							})
+						}
+					})
+				})
+				return
+			case "delete_statement":
+				if scope.class {
+					unbindAt(child.EndByte(), func(s pythonScope) {
+						for i := 0; i < child.NamedChildCount(); i++ {
+							c.bindPythonTarget(s, child.NamedChild(i), content)
+						}
+					})
+				}
+				return
 			case "named_expression":
 				scope.bindAt(GetNodeText(GetChildByFieldName(child, "name", c.lang), content), child.EndByte())
 			case "case_pattern":
@@ -462,7 +523,7 @@ func (c *PythonChunker) bindPythonTarget(scope pythonScope, target *gotreesitter
 	switch target.Type(c.lang) {
 	case "identifier":
 		scope.bind(GetNodeText(target, content))
-	case "pattern_list", "tuple_pattern", "list_pattern", "tuple", "list",
+	case "pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "expression_list",
 		"list_splat_pattern", "list_splat", "parenthesized_expression":
 		for i := 0; i < target.NamedChildCount(); i++ {
 			c.bindPythonTarget(scope, target.NamedChild(i), content)
@@ -533,8 +594,8 @@ func pythonScopeShadows(scopes []pythonScope, name string, at uint32) bool {
 		if _, ok := scopes[i].globals[name]; ok {
 			return false
 		}
-		if from, ok := scopes[i].definitions[name]; ok {
-			return !scopes[i].class || from <= at
+		if bindings, ok := scopes[i].definitions[name]; ok {
+			return !scopes[i].class || boundAt(bindings, at)
 		}
 	}
 	return false
