@@ -1,8 +1,10 @@
 package treesitter
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -541,5 +543,223 @@ func TestFallback_WindowSizeIsTheGenericChunkerSize(t *testing.T) {
 	if fallbackMaxChunkSize != semantic.GenericMaxChunkSize {
 		t.Errorf("fallbackMaxChunkSize = %d, want semantic.GenericMaxChunkSize (%d)",
 			fallbackMaxChunkSize, semantic.GenericMaxChunkSize)
+	}
+}
+
+// cleanCpp parses cleanly, and its `#include` and `using` lines sit outside
+// the one named chunk, `main`: the shape of nlohmann/json's array.cpp that
+// row 4c2b4a55134878c4 reports.
+const cleanCpp = "#include <iostream>\n#include <nlohmann/json.hpp>\n\nusing nlohmann::json;\n\nint main()\n{\n    json j = {1, 2};\n    std::cout << j << '\\n';\n}\n"
+
+// cleanGo has a package clause and imports outside its one function. Go is
+// chunked by GoChunker, which the fallback does not wrap.
+const cleanGo = "package demo\n\nimport (\n\t\"fmt\"\n)\n\nfunc Hello() {\n\tfmt.Println(\"hi\")\n}\n"
+
+// Defends Epic 57 T2: on a clean parse, top-level lines outside every named
+// chunk (C++ `#include` and `using`) were in no chunk at all, so the index
+// never saw them and a search for them found nothing, with nothing saying
+// why. They must be stored as text windows, without the file being reported
+// as a fallback (it parsed), without moving the named chunk's ID, and
+// without changing what the unwrapped Go chunker yields.
+func TestFallback_CleanParseIndexesLinesOutsideNamedChunks(t *testing.T) {
+	storage, err := semantic.NewSQLiteStorage(filepath.Join(t.TempDir(), "semantic.db"), 4)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	t.Cleanup(func() { storage.Close() })
+	// The factory the CLI builds: GoChunker bare, tree-sitter chunkers wrapped.
+	factory := semantic.NewChunkerFactory()
+	MustRegister(factory, semantic.NewGoChunker())
+	RegisterAll(factory)
+	if c, _ := factory.GetChunker("cpp"); c == nil {
+		t.Fatal("no chunker registered for .cpp")
+	} else if _, wrapped := c.(*Fallback); !wrapped {
+		t.Fatalf("registered .cpp chunker is %T, want the *Fallback the index uses", c)
+	}
+	if c, _ := factory.GetChunker("go"); c == nil {
+		t.Fatal("no chunker registered for .go")
+	} else if _, wrapped := c.(*Fallback); wrapped {
+		t.Fatal("the .go chunker is wrapped in the fallback; this test assumes GoChunker is not")
+	}
+
+	dir := t.TempDir()
+	cppPath, goPath := filepath.Join(dir, "array.cpp"), filepath.Join(dir, "demo.go")
+	writePython(t, dir, "array.cpp", cleanCpp)
+	writePython(t, dir, "demo.go", cleanGo)
+	ctx := context.Background()
+	result, err := semantic.NewIndexManager(storage, fakeEmbedder{}, factory).Index(ctx, dir, semantic.IndexOptions{})
+	if err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if len(result.FallbackFiles) != 0 || result.FilesFallback != 0 {
+		t.Errorf("Index reported fallback files %v (%d); a clean parse is not a fallback", result.FallbackFiles, result.FilesFallback)
+	}
+	if fallbacks, err := storage.ListFallbackFiles(ctx); err != nil || len(fallbacks) != 0 {
+		t.Errorf("ListFallbackFiles = %v, %v; want none: both files parsed", fallbacks, err)
+	}
+
+	stored := map[string][]semantic.Chunk{}
+	all, err := storage.List(ctx, semantic.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, c := range all {
+		stored[c.FilePath] = append(stored[c.FilePath], c)
+	}
+
+	// Every non-blank line of the C++ file is in a stored chunk, and the
+	// include and using lines are held by one whose text has them.
+	lines := strings.Split(cleanCpp, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		held := false
+		for _, c := range stored[cppPath] {
+			if c.StartLine <= i+1 && i+1 <= c.EndLine && strings.Contains(c.Content, line) {
+				held = true
+			}
+		}
+		if !held {
+			t.Errorf("line %d %q is in no stored chunk of %s: %+v", i+1, line, cppPath, stored[cppPath])
+		}
+	}
+
+	// The named chunk keeps the ID the bare chunker gives it.
+	bare, err := NewCppChunker().Chunk(cppPath, []byte(cleanCpp))
+	if err != nil {
+		t.Fatalf("bare CppChunker: %v", err)
+	}
+	ids := map[string]bool{}
+	for _, c := range stored[cppPath] {
+		ids[c.ID] = true
+	}
+	for _, b := range bare {
+		if !ids[b.ID] {
+			t.Errorf("named chunk %s (%s) is not stored under its old ID", b.Name, b.ID)
+		}
+	}
+
+	// GoChunker is not wrapped, so the Go file yields what it does unwrapped:
+	// the package clause and imports stay outside every chunk.
+	goBare, err := semantic.NewGoChunker().Chunk(goPath, []byte(cleanGo))
+	if err != nil {
+		t.Fatalf("GoChunker: %v", err)
+	}
+	if got := stored[goPath]; len(got) != len(goBare) {
+		t.Errorf("Go file stored %d chunks, want the %d GoChunker gives: %+v", len(got), len(goBare), got)
+	} else {
+		for i := range got {
+			if got[i].ID != goBare[i].ID || got[i].StartLine != goBare[i].StartLine || got[i].EndLine != goBare[i].EndLine || got[i].Type != goBare[i].Type {
+				t.Errorf("Go chunk %d = %+v, want %+v", i, got[i], goBare[i])
+			}
+		}
+	}
+}
+
+// Defends chunk IDs on the clean-parse path: two chunks with one ID fail the
+// index run on the chunks table's primary key, and a moved named-chunk ID
+// orphans the edges stored against it.
+func TestFallback_CleanParseWindowsKeepNamedIDsAndCollideWithNone(t *testing.T) {
+	sources := map[string]string{
+		"a.cpp":  cleanCpp,
+		"a.py":   partlyCleanPython,
+		"A.java": "package p;\n\nimport java.util.List;\n\nclass A {\n    void f() {}\n}\n",
+	}
+	for path, src := range sources {
+		fc := registeredFallback(t, path)
+		chunks, reason, err := fc.ChunkWithFallback(path, []byte(src))
+		if err != nil || reason != semantic.FallbackNone {
+			t.Fatalf("%s: ChunkWithFallback reason=%q err=%v; want a clean parse", path, reason, err)
+		}
+		bare, err := fc.Unwrap().Chunk(path, []byte(src))
+		if err != nil {
+			t.Fatalf("%s: bare chunker: %v", path, err)
+		}
+		seen := map[string]bool{}
+		windows := 0
+		for _, ch := range chunks {
+			if seen[ch.ID] {
+				t.Errorf("%s: chunk ID %s appears twice", path, ch.ID)
+			}
+			seen[ch.ID] = true
+			if ch.ID != ch.GenerateID() {
+				t.Errorf("%s: chunk %q has ID %s, regenerated %s", path, ch.Name, ch.ID, ch.GenerateID())
+			}
+			if ch.Type == semantic.ChunkFile {
+				windows++
+			}
+		}
+		if windows == 0 {
+			t.Errorf("%s: no text window for its top-level lines: %+v", path, chunks)
+		}
+		for _, b := range bare {
+			if !seen[b.ID] {
+				t.Errorf("%s: named chunk %s lost its ID %s", path, b.Name, b.ID)
+			}
+		}
+	}
+}
+
+// partlyCleanPython parses, and its import and module-level call sit outside
+// both named chunks.
+const partlyCleanPython = "import os\n\ndef main():\n    helper()\n\ndef helper():\n    return os.sep\n\nmain()\n"
+
+// registeredFallback returns the *Fallback the registry wraps path's chunker in.
+func registeredFallback(t *testing.T, path string) *Fallback {
+	t.Helper()
+	factory := semantic.NewChunkerFactory()
+	RegisterAll(factory)
+	c, ok := factory.GetByExtension(path)
+	if !ok {
+		t.Fatalf("no chunker registered for %s", path)
+	}
+	fc, ok := c.(*Fallback)
+	if !ok {
+		t.Fatalf("chunker for %s is %T, want *Fallback", path, c)
+	}
+	return fc
+}
+
+// Defends call and import edges on a clean parse: the ref extractors treat a
+// text window as code the grammar could not parse and write no edge inside
+// it. The windows a clean parse adds hold parsed imports and module-level
+// calls, so they must not cost those edges: each file below must yield the
+// same edges as its bare chunker's chunks do.
+func TestFallback_CleanParseWindowsKeepTheEdgesTheBareChunkerGives(t *testing.T) {
+	sources := map[string]string{
+		"m.py":   partlyCleanPython,
+		"A.java": "package p;\n\nimport java.util.List;\n\nclass A {\n    List<String> f() { return g(); }\n    List<String> g() { return null; }\n}\n",
+		"M.kt":   "import a.b.C\n\nfun ok() {\n    good()\n}\n\nfun good() {}\n",
+		"lib.rs": "use std::fmt;\n\nfn a() {\n    b();\n}\n\nfn b() {}\n",
+		"P.cs":   "using System.Text;\n\nclass P {\n    void A() { B(); }\n    void B() {}\n}\n",
+	}
+	for path, src := range sources {
+		fc := registeredFallback(t, path)
+		chunks, reason, err := fc.ChunkWithFallback(path, []byte(src))
+		if err != nil || reason != semantic.FallbackNone {
+			t.Fatalf("%s: ChunkWithFallback reason=%q err=%v; want a clean parse", path, reason, err)
+		}
+		bareChunks, err := fc.Unwrap().Chunk(path, []byte(src))
+		if err != nil {
+			t.Fatalf("%s: bare chunker: %v", path, err)
+		}
+		if len(chunks) == len(bareChunks) {
+			t.Errorf("%s: precondition: the fallback added no window, so this proves nothing: %+v", path, chunks)
+		}
+		got, err := fc.ExtractRefs(path, []byte(src), chunks)
+		if err != nil {
+			t.Fatalf("%s: ExtractRefs: %v", path, err)
+		}
+		want, err := fc.Unwrap().(semantic.RefExtractor).ExtractRefs(path, []byte(src), bareChunks)
+		if err != nil {
+			t.Fatalf("%s: bare ExtractRefs: %v", path, err)
+		}
+		if len(want) == 0 {
+			t.Errorf("%s: precondition: the bare chunker writes no edge", path)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: edges through the fallback = %+v, want the bare chunker's %+v", path, got, want)
+		}
 	}
 }
