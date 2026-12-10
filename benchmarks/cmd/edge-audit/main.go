@@ -316,6 +316,9 @@ func runAudit(ctx context.Context, oldDir, newDir string, queries QuerySet) (Rep
 	}
 	defer newStorage.Close()
 
+	// Each catalog is built on the first query that needs it, so an audit with
+	// no edge queries loads nothing and a load error names that first query.
+	var oldCatalog, newCatalog map[string]semantic.Chunk
 	report := Report{Version: querySetVersion, Corpus: queries.Corpus, Selection: queries.Selection}
 	for _, language := range queries.Languages {
 		languageReport := LanguageReport{Language: language.Language, Status: "ok"}
@@ -325,11 +328,21 @@ func runAudit(ctx context.Context, oldDir, newDir string, queries QuerySet) (Rep
 			continue
 		}
 		for _, name := range language.Queries {
-			oldCapture, err := captureQuery(ctx, oldStorage, name)
+			if oldCatalog == nil {
+				if oldCatalog, err = loadChunkCatalog(ctx, oldStorage); err != nil {
+					return Report{}, fmt.Errorf("old %s query %q: %w", language.Language, name, err)
+				}
+			}
+			oldCapture, err := captureQuery(ctx, oldStorage, oldCatalog, name)
 			if err != nil {
 				return Report{}, fmt.Errorf("old %s query %q: %w", language.Language, name, err)
 			}
-			newCapture, err := captureQuery(ctx, newStorage, name)
+			if newCatalog == nil {
+				if newCatalog, err = loadChunkCatalog(ctx, newStorage); err != nil {
+					return Report{}, fmt.Errorf("new %s query %q: %w", language.Language, name, err)
+				}
+			}
+			newCapture, err := captureQuery(ctx, newStorage, newCatalog, name)
 			if err != nil {
 				return Report{}, fmt.Errorf("new %s query %q: %w", language.Language, name, err)
 			}
@@ -377,11 +390,10 @@ func chunkCatalog(ctx context.Context, storage *semantic.SQLiteStorage) (map[str
 	return catalog, nil
 }
 
-func captureQuery(ctx context.Context, storage *semantic.SQLiteStorage, name string) (Capture, error) {
-	catalog, err := chunkCatalog(ctx, storage)
-	if err != nil {
-		return Capture{}, err
-	}
+// loadChunkCatalog is a variable so tests can count full chunk loads.
+var loadChunkCatalog = chunkCatalog
+
+func captureQuery(ctx context.Context, storage *semantic.SQLiteStorage, catalog map[string]semantic.Chunk, name string) (Capture, error) {
 	rawCallers, err := storage.GetCallersByName(ctx, name)
 	if err != nil {
 		return Capture{}, err

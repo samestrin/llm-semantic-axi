@@ -296,6 +296,49 @@ func TestOrderNamedChunksBreaksNameTiesByPathAndID(t *testing.T) {
 	}
 }
 
+// Defends against the per-query catalog reload (TD 30d32ceab3604222): every
+// query used to list every chunk again, so N queries cost 2N full loads. The
+// catalog must be built once per index however many queries and languages run.
+func TestAuditLoadsChunkCatalogOncePerIndex(t *testing.T) {
+	chunks := []fixtureChunk{
+		{id: "caller", path: "a.go", name: "Caller", language: "go"},
+		{id: "target", path: "target.go", name: "Target", language: "go"},
+	}
+	refs := []semantic.ChunkRef{{ChunkID: "caller", RefType: semantic.RefCalls, RefName: "Target"}}
+	oldDir := writeIndex(t, chunks, refs, true)
+	newDir := writeIndex(t, chunks, refs, true)
+
+	loads := make(map[*semantic.SQLiteStorage]int)
+	original := loadChunkCatalog
+	t.Cleanup(func() { loadChunkCatalog = original })
+	loadChunkCatalog = func(ctx context.Context, storage *semantic.SQLiteStorage) (map[string]semantic.Chunk, error) {
+		loads[storage]++
+		return original(ctx, storage)
+	}
+
+	report, err := runAudit(context.Background(), oldDir, newDir, QuerySet{
+		Version: querySetVersion,
+		Languages: []LanguageQueries{
+			{Language: "go", Queries: []string{"Caller", "Target", "Missing"}},
+			{Language: "python", Queries: []string{"Caller"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("runAudit: %v", err)
+	}
+	if got := len(report.Languages[0].Queries) + len(report.Languages[1].Queries); got != 4 {
+		t.Fatalf("audited %d queries, want 4", got)
+	}
+	if len(loads) != 2 {
+		t.Errorf("catalog loaded for %d indexes, want 2 (old and new)", len(loads))
+	}
+	for storage, n := range loads {
+		if n != 1 {
+			t.Errorf("catalog loaded %d times for index %p, want 1", n, storage)
+		}
+	}
+}
+
 // Defends the empty-answer distinction for a language with no edge chunker:
 // the report says not indexed instead of presenting zero edges as evidence.
 func TestAuditReportsNoEdgeLanguageNotIndexed(t *testing.T) {
