@@ -121,8 +121,9 @@ var _ semantic.RefExtractor = (*PythonChunker)(nil)
 //
 // A call is recorded for a bare name (helper()) and for a self. or cls.
 // receiver (self.save()); other receivers name nothing the index can resolve.
-// A bare call is dropped when an enclosing function or lambda binds that name
-// (see pythonFunctionScope), unless a global statement keeps it module-bound.
+// A bare call is dropped when an enclosing function, lambda or comprehension
+// binds that name (see pythonFunctionScope), unless a global statement keeps
+// it module-bound.
 // No edge is attributed to the text windows the fallback puts in place of code
 // the grammar could not parse.
 func (c *PythonChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
@@ -194,6 +195,37 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 		})
 		return
 
+	case "list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression":
+		// Iteration variables bind only inside the comprehension. Its
+		// first iterable runs in the enclosing scope; every later part,
+		// including later iterables and conditions, runs inside.
+		scope := newPythonScope()
+		var first *gotreesitter.Node
+		WalkNamedChildren(node, c.lang, func(part *gotreesitter.Node, nodeType string) {
+			if nodeType == "for_in_clause" {
+				c.bindPythonTarget(scope, GetChildByFieldName(part, "left", c.lang), content)
+				if first == nil {
+					first = GetChildByFieldName(part, "right", c.lang)
+				}
+			}
+		})
+		innerScopes := append(scopes, scope)
+		var walk func(*gotreesitter.Node)
+		walk = func(n *gotreesitter.Node) {
+			WalkNamedChildren(n, c.lang, func(part *gotreesitter.Node, nodeType string) {
+				switch {
+				case part == first:
+					c.visitRefs(part, content, owners, windows, scopes, refs)
+				case nodeType == "for_in_clause":
+					walk(part)
+				default:
+					c.visitRefs(part, content, owners, windows, innerScopes, refs)
+				}
+			})
+		}
+		walk(node)
+		return
+
 	case "import_statement", "import_from_statement":
 		// A top-level import belongs to the file's first chunk, as in
 		// GoChunker; one inside a function belongs to that function.
@@ -232,7 +264,8 @@ func (s pythonScope) bind(name string) {
 // parameter (not the names in its default), a nested def or class, an
 // assignment, augmented-assignment, for, with or except target, a walrus
 // target, a match capture, or an import. It descends through control flow and
-// comprehensions, whose walrus targets bind in the function, but not into
+// comprehensions, whose walrus targets bind in the function (their iteration
+// variables bind only inside the comprehension, in visitRefs), but not into
 // another function, class or lambda, whose bindings belong to a different
 // scope. A nonlocal name binds in an enclosing function, so it is not local
 // here and the lookup goes on outward.
