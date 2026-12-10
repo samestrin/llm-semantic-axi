@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `docs/demo/render.sh` renders the demo GIF through VHS and refuses to start when JetBrains Mono is not installed (VHS silently falls back to a serif font, which once shipped a wrong-font GIF) or when `vhs`, `ttyd` or `ffmpeg` is missing from PATH; a test with a stubbed `fc-list` proves a missing font stops the render before `vhs` runs. `docs/demo/README.md` and `docs/release-checklist.md` now say to run the script instead of `vhs` directly.
 
-- `docs/gotreesitter-rollback.md` records a guarded rollback to gotreesitter v0.13.4 and chunking version 1, with a real SQLite rehearsal showing that incremental indexing of a version-2 index is refused before `llm-semantic index --force` rebuilds it and search reports `state: fresh`.
+- `docs/gotreesitter-rollback.md` records a guarded rollback to gotreesitter v0.13.4 and chunking version 1, with a real SQLite rehearsal at `09da464` showing that incremental indexing of a version-4 index is refused before `llm-semantic index --force` rebuilds it and search reports `state: fresh`.
 
 - `benchmarks/cmd/edge-audit` compares raw `callers` and `refs` edges between two SQLite indexes using repository-relative logical edge identities rather than chunk IDs or totals. It retains duplicate occurrences and chunk diagnostics, reports lost and gained callers/refs separately, and flags resolved references that become unresolved even when another edge is gained. Committed corpus pins and old-index-generated frozen queries cover the eight edge languages; PHP, Ruby, C and C++ report `not indexed for edges`. `docs/edge-audit.md` documents selection, regeneration and the report schema.
 
