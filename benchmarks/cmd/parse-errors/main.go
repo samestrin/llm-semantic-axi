@@ -264,13 +264,6 @@ func treeErrored(hasError, stoppedEarly bool) bool {
 	return hasError || stoppedEarly
 }
 
-// countParseErrors parses each selected file with the grammar the chunker uses
-// for its extension and returns how many produced an error tree.
-func countParseErrors(root string, paths []string, spec languageSpec) (int, error) {
-	errored, err := erroredFiles(root, paths, spec)
-	return len(errored), err
-}
-
 // erroredFiles parses each selected file with the grammar the chunker uses for
 // its extension and returns the paths that produced an error tree, in the order
 // given.
