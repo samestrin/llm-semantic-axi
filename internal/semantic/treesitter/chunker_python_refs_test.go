@@ -642,6 +642,36 @@ func TestPythonRefs_ClassBodyScope(t *testing.T) {
 	}
 }
 
+// Defends each scope push against slice aliasing (EST-11775 review): deep
+// enough in nested functions the scope slice has spare capacity, and a lambda
+// in a class's bases or keywords, a function's default or a comprehension's
+// first iterable pushed its own scope into the same slot the class, function
+// or comprehension scope sat in, before that scope's body was walked. The body
+// then lost its own bindings and recorded a false edge.
+func TestPythonRefs_ScopePushDoesNotAlias(t *testing.T) {
+	nest := "def a():\n    def b():\n        def run():\n"
+	cases := []struct{ kind, body string }{
+		{"class with a lambda base",
+			nest + "            class C((lambda: object)()):\n                helper = 1\n                x = helper()\n"},
+		{"class with a lambda keyword",
+			nest + "            class C(metaclass=(lambda: type)()):\n                helper = 1\n                x = helper()\n"},
+		{"function with a lambda default",
+			nest + "            def inner(x=lambda: 0):\n                helper = 1\n                helper()\n"},
+		{"comprehension with a lambda first iterable",
+			nest + "            [x for helper in (lambda: xs)() if helper()]\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			for _, r := range got {
+				if strings.HasSuffix(r, " calls:helper") {
+					t.Errorf("refs = %v, want no edge to the locally bound helper", got)
+				}
+			}
+		})
+	}
+}
+
 // Defends module-level calls against the comprehension and lambda scopes they
 // sit in (EST-11773): a module-level call belongs to the file's first chunk,
 // here helper itself, but [helper() for helper in xs] and lambda helper:
