@@ -170,9 +170,11 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 			// A module-level call (main() under the __main__ guard)
 			// belongs to the file's first chunk, as imports do. It is
 			// not recursion, so the own-name filter does not apply.
+			// The only scopes here are module-level lambdas and
+			// comprehensions, and their bindings still shadow it.
 			// One inside a fallback text window is code the grammar
 			// could not parse, so it gets no edge.
-			if name != "" && innermostChunk(windows, nodeLine(node)) == "" {
+			if name != "" && !pythonScopeShadows(scopes, name) && innermostChunk(windows, nodeLine(node)) == "" {
 				*refs = append(*refs, semantic.ChunkRef{ChunkID: owners[0].ID, RefType: semantic.RefCalls, RefName: name})
 			}
 		} else if name != "" && !pythonScopeShadows(scopes, name) && !isRecursion(owners, id, name) {

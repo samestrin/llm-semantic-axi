@@ -533,6 +533,52 @@ func TestPythonRefs_BindingScopeCornerCases(t *testing.T) {
 	}
 }
 
+// Defends module-level calls against the comprehension and lambda scopes they
+// sit in (EST-11773): a module-level call belongs to the file's first chunk,
+// here helper itself, but [helper() for helper in xs] and lambda helper:
+// helper() call the comprehension variable or lambda parameter, not the module
+// function. The plain helper() after each construct is a genuine module call
+// and must keep its edge, as must a first iterable, which runs at module scope.
+func TestPythonRefs_ModuleLevelComprehensionAndLambdaScopes(t *testing.T) {
+	cases := []struct {
+		kind, body string
+		want       []string
+	}{
+		{"list comprehension variable",
+			"[helper() for helper in xs]\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"set comprehension variable",
+			"{helper() for helper in xs}\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"dict comprehension variable",
+			"{k: helper() for k, helper in xs}\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"generator variable",
+			"list(helper() for helper in xs)\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"first iterable runs at module scope",
+			"[x for helper in helper()]\nhelper()\n",
+			[]string{"helper calls:helper", "helper calls:helper"}},
+		{"lambda parameter",
+			"f = lambda helper: helper()\nhelper()\n",
+			[]string{"helper calls:helper"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			var helperEdges []string
+			for _, r := range got {
+				if strings.HasSuffix(r, " calls:helper") {
+					helperEdges = append(helperEdges, r)
+				}
+			}
+			if strings.Join(helperEdges, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("helper edges = %v, want %v (all refs %v)", helperEdges, tc.want, got)
+			}
+		})
+	}
+}
+
 // Defends the stored refs rows and their resolution: neither locally shadowed
 // call may become an edge to module-level f, while global and unshadowed
 // callers still resolve to that chunk through a real sqlite index.
