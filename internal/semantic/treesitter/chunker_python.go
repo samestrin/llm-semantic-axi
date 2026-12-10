@@ -192,7 +192,7 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 		} else {
 			scope = c.pythonFunctionScope(node, content)
 		}
-		bodyScopes := append(scopes, scope)
+		bodyScopes := pushPythonScope(scopes, scope)
 		WalkNamedChildren(node, c.lang, func(part *gotreesitter.Node, _ string) {
 			partScopes := scopes
 			if part == body {
@@ -207,7 +207,7 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 		// the bases and keyword arguments run in the enclosing scope.
 		body := GetChildByFieldName(node, "body", c.lang)
 		scope := c.pythonClassScope(node, content)
-		bodyScopes := append(scopes, scope)
+		bodyScopes := pushPythonScope(scopes, scope)
 		WalkNamedChildren(node, c.lang, func(part *gotreesitter.Node, _ string) {
 			partScopes := scopes
 			if part == body {
@@ -231,7 +231,7 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 				}
 			}
 		})
-		innerScopes := append(scopes, scope)
+		innerScopes := pushPythonScope(scopes, scope)
 		var walk func(*gotreesitter.Node)
 		walk = func(n *gotreesitter.Node) {
 			WalkNamedChildren(n, c.lang, func(part *gotreesitter.Node, nodeType string) {
@@ -463,6 +463,14 @@ func (c *PythonChunker) bindPythonImports(scope pythonScope, stmt *gotreesitter.
 			scope.bind(GetNodeText(target.NamedChild(0), content))
 		}
 	}
+}
+
+// pushPythonScope returns scopes with scope on top, in a new array. A plain
+// append may write into the caller's spare capacity, where a lambda in the
+// bases, a default or a first iterable, walked in the outer scopes, would
+// push its own scope over this one before its body is walked.
+func pushPythonScope(scopes []pythonScope, scope pythonScope) []pythonScope {
+	return append(scopes[:len(scopes):len(scopes)], scope)
 }
 
 func pythonScopeShadows(scopes []pythonScope, name string) bool {
