@@ -470,6 +470,69 @@ func TestPythonRefs_NonBindingKeepsModuleEdge(t *testing.T) {
 	}
 }
 
+// Defends the edges of a binding's scope, each case pinned by a call after
+// the construct: a binding after the call still makes the whole body local;
+// one in a nested function or a class body shadows neither the enclosing
+// function's call nor a method's; a comprehension variable shadows only the
+// calls inside its comprehension, and not its first iterable, which runs in
+// the enclosing scope. want lists every helper edge, so a dropped edge and a
+// kept false one both fail.
+func TestPythonRefs_BindingScopeCornerCases(t *testing.T) {
+	cases := []struct {
+		kind, body string
+		want       []string
+	}{
+		{"binding after the call",
+			"def run():\n    helper()\n    helper = make()\n    helper()\n",
+			nil},
+		{"binding in a nested function",
+			"def run():\n    def inner():\n        helper = 1\n        helper()\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"binding in a class body",
+			"class C:\n    helper = 1\n\n    def m(self):\n        helper()\n\n\ndef run():\n    helper()\n",
+			[]string{"m calls:helper", "run calls:helper"}},
+		{"binding in a nested class body",
+			"def run():\n    class C:\n        helper = 1\n\n        def m(self):\n            helper()\n    helper()\n",
+			[]string{"run calls:helper", "run calls:helper"}},
+		{"list comprehension variable",
+			"def run():\n    [helper() for helper in xs]\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"set comprehension variable",
+			"def run():\n    {helper() for helper in xs}\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"dict comprehension variable",
+			"def run():\n    {k: helper() for k, helper in xs}\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"generator variable",
+			"def run():\n    list(helper() for helper in xs)\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"comprehension variable in a later iterable",
+			"def run():\n    [y for helper in xs for y in helper()]\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"comprehension variable in its condition",
+			"def run():\n    [x for helper in xs if helper()]\n    helper()\n",
+			[]string{"run calls:helper"}},
+		{"first iterable runs outside",
+			"def run():\n    [x for helper in helper()]\n    helper()\n",
+			[]string{"run calls:helper", "run calls:helper"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			var helperEdges []string
+			for _, r := range got {
+				if strings.HasSuffix(r, " calls:helper") {
+					helperEdges = append(helperEdges, r)
+				}
+			}
+			sort.Strings(helperEdges)
+			if strings.Join(helperEdges, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("helper edges = %v, want %v (all refs %v)", helperEdges, tc.want, got)
+			}
+		})
+	}
+}
+
 // Defends the stored refs rows and their resolution: neither locally shadowed
 // call may become an edge to module-level f, while global and unshadowed
 // callers still resolve to that chunk through a real sqlite index.
