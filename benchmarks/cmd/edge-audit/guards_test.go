@@ -67,3 +67,18 @@ func TestAuditRejectsInvalidChunkPaths(t *testing.T) {
 		})
 	}
 }
+
+// Defends the new-index side of the once-per-index catalog: a bad path in the
+// new index alone is still an error, attributed to the new index and query.
+func TestAuditRejectsInvalidPathInNewIndexOnly(t *testing.T) {
+	oldDir := writeIndex(t, []fixtureChunk{{id: "caller", path: "a.go", name: "Caller", language: "go"}}, nil, false)
+	newDir := writeIndex(t, []fixtureChunk{{id: "caller", path: "/unrooted/a.go", name: "Caller", language: "go"}}, nil, false)
+	_, err := runAudit(context.Background(), oldDir, newDir, QuerySet{
+		Version:   querySetVersion,
+		Languages: []LanguageQueries{{Language: "go", Queries: []string{"Caller"}}},
+	})
+	want := `new go query "Caller": chunk path "/unrooted/a.go" is absolute but the index has no recorded root`
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+}
