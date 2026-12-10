@@ -92,7 +92,12 @@ func TestHasParseErrorDistinguishesGoodAndBadPython(t *testing.T) {
 	}
 }
 
-func TestCountParseErrorsCountsOnlyErrorFiles(t *testing.T) {
+// TestErroredFilesListsOnlyErrorFiles defends the error filter under
+// erroredFiles: the ERROR count the tool prints is len(erroredFiles(...)), so
+// this fixture (two valid and one broken Python file) must yield exactly one
+// errored path. Breaking the filter — counting clean files or dropping errored
+// ones — turns this red.
+func TestErroredFilesListsOnlyErrorFiles(t *testing.T) {
 	root := t.TempDir()
 	goods := []string{"good1.py", "good2.py"}
 	bad := "bad.py"
@@ -107,12 +112,12 @@ func TestCountParseErrorsCountsOnlyErrorFiles(t *testing.T) {
 	}
 
 	spec := findLanguage(t, "python")
-	got, err := countParseErrors(root, append(append([]string{}, goods...), bad), spec)
+	errored, err := erroredFiles(root, append(append([]string{}, goods...), bad), spec)
 	if err != nil {
-		t.Fatalf("countParseErrors: %v", err)
+		t.Fatalf("erroredFiles: %v", err)
 	}
-	if got != 1 {
-		t.Fatalf("countParseErrors = %d, want 1", got)
+	if len(errored) != 1 {
+		t.Fatalf("len(erroredFiles(...)) = %d, want 1", len(errored))
 	}
 }
 
