@@ -26,6 +26,10 @@ func (c *RubyChunker) SupportedExtensions() []string {
 	return []string{"rb"}
 }
 
+// language is the language RubyChunker stores on every chunk, whatever the
+// file's extension.
+func (c *RubyChunker) language(string) string { return "rb" }
+
 func (c *RubyChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

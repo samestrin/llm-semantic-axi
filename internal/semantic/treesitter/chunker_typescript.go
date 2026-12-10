@@ -34,6 +34,10 @@ func (c *TypeScriptChunker) SupportedExtensions() []string {
 	return []string{"ts", "tsx", "mts", "cts"}
 }
 
+// language is the language TypeScriptChunker stores on a chunk of path: its
+// extension.
+func (c *TypeScriptChunker) language(path string) string { return semantic.LanguageFromExtension(path) }
+
 func (c *TypeScriptChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	ext := semantic.LanguageFromExtension(path)
 	lang := c.tsLang

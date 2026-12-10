@@ -804,3 +804,113 @@ func TestFallback_CleanParseWindowIsNotACallTarget(t *testing.T) {
 		t.Errorf("callers of main = %+v, want run's call, resolved to the function main (%s)", callers, mainFn)
 	}
 }
+
+// windowLanguageSources holds, per tree-sitter extension, a file that parses
+// cleanly with one named chunk and one non-blank line outside it, so the file
+// gets a named chunk and a text window. The JavaScript and TypeScript
+// chunkers hold the whole file in a <module> chunk, so a clean parse leaves no
+// line outside every chunk and they have no entry to check: an empty one.
+var windowLanguageSources = map[string]string{
+	"c":     "#include <stdio.h>\nint f(void) { return 0; }\n",
+	"cpp":   "#include <vector>\nint f() { return 0; }\n",
+	"cxx":   "#include <vector>\nint f() { return 0; }\n",
+	"cc":    "#include <vector>\nint f() { return 0; }\n",
+	"hpp":   "#include <vector>\nint f() { return 0; }\n",
+	"hxx":   "#include <vector>\nint f() { return 0; }\n",
+	"hh":    "#include <vector>\nint f() { return 0; }\n",
+	"h":     "#include <vector>\nint f() { return 0; }\n",
+	"cs":    "using System;\nclass A { void F() {} }\n",
+	"java":  "import java.util.List;\nclass A { void f() {} }\n",
+	"kt":    "package demo\nfun f() = 1\n",
+	"kts":   "package demo\nfun f() = 1\n",
+	"php":   "<?php\nfunction f() { return 1; }\n",
+	"phtml": "<?php\nfunction f() { return 1; }\n",
+	"php5":  "<?php\nfunction f() { return 1; }\n",
+	"php7":  "<?php\nfunction f() { return 1; }\n",
+	"py":    "import os\ndef f():\n    return 1\n",
+	"pyw":   "import os\ndef f():\n    return 1\n",
+	"pyi":   "import os\ndef f():\n    return 1\n",
+	"rb":    "require 'x'\ndef f\n  1\nend\n",
+	"rs":    "use std::io;\nfn f() {}\n",
+	"js":    "",
+	"jsx":   "",
+	"mjs":   "",
+	"cjs":   "",
+	"ts":    "",
+	"tsx":   "",
+	"mts":   "",
+	"cts":   "",
+}
+
+// Defends `search --lang`: both backends filter on the stored language, and a
+// text window took the generic chunker's language, the file extension, while
+// the named chunks of the same file said the chunker's own (`kt` beside
+// `kotlin`, `hpp` beside `cpp`, `pyi` beside `py`). A language-filtered search
+// then missed every window of the file, a gap nothing reported. Every
+// extension a tree-sitter chunker claims must give its windows the language
+// its named chunks carry.
+func TestFallback_WindowsCarryTheNamedChunksLanguage(t *testing.T) {
+	factory := semantic.NewChunkerFactory()
+	RegisterAll(factory)
+	for _, ext := range factory.SupportedExtensions() {
+		src, ok := windowLanguageSources[ext]
+		if !ok {
+			t.Errorf("extension %q has no source in windowLanguageSources; add one", ext)
+			continue
+		}
+		if src == "" {
+			continue
+		}
+		c, _ := factory.GetChunker(ext)
+		fc, ok := c.(*Fallback)
+		if !ok {
+			continue
+		}
+		path := "demo." + ext
+		chunks, reason, err := fc.ChunkWithFallback(path, []byte(src))
+		if err != nil || reason != semantic.FallbackNone {
+			t.Errorf("%s: ChunkWithFallback = %v, %v; want a clean parse", path, reason, err)
+			continue
+		}
+		var named, windows []semantic.Chunk
+		for _, ch := range chunks {
+			if ch.Type == semantic.ChunkFile && ch.Name == "demo" {
+				windows = append(windows, ch)
+			} else {
+				named = append(named, ch)
+			}
+		}
+		if len(named) == 0 || len(windows) == 0 {
+			t.Errorf("%s: got %d named chunks and %d windows, want both: %+v", path, len(named), len(windows), chunks)
+			continue
+		}
+		for _, w := range windows {
+			if w.Language != named[0].Language {
+				t.Errorf("%s: window at line %d has language %q, named chunk %q has %q", path, w.StartLine, w.Language, named[0].Name, named[0].Language)
+			}
+		}
+	}
+}
+
+// Defends the failed-parse path of the same gap: a file with no named chunk
+// at all is windowed whole, and its windows must still say the chunker's
+// language, not the extension, so they are found under `--lang kotlin`.
+func TestFallback_UnparseableFileWindowsCarryTheChunkersLanguage(t *testing.T) {
+	factory := semantic.NewChunkerFactory()
+	RegisterAll(factory)
+	for path, want := range map[string]string{"broken.kts": "kotlin", "broken.pyi": "py", "broken.hpp": "cpp", "broken.php5": "php"} {
+		c, _ := factory.GetChunker(strings.TrimPrefix(filepath.Ext(path), "."))
+		fc := c.(*Fallback)
+		// The `<?php` tag makes PHP read the rest as code; without it the line is
+		// HTML text and parses.
+		chunks, reason, err := fc.ChunkWithFallback(path, []byte("<?php\n}}} ((( @@@ ???\n"))
+		if err != nil || reason == semantic.FallbackNone {
+			t.Fatalf("%s: ChunkWithFallback = %v, %v; want a fallback", path, reason, err)
+		}
+		for _, ch := range chunks {
+			if ch.Language != want {
+				t.Errorf("%s: chunk %q at line %d has language %q, want %q", path, ch.Name, ch.StartLine, ch.Language, want)
+			}
+		}
+	}
+}

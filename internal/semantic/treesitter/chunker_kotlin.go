@@ -37,6 +37,10 @@ func (c *KotlinChunker) SupportedExtensions() []string {
 	return []string{"kt", "kts"}
 }
 
+// language is the language KotlinChunker stores on every chunk, whatever the
+// file's extension.
+func (c *KotlinChunker) language(string) string { return "kotlin" }
+
 func (c *KotlinChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

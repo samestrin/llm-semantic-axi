@@ -28,6 +28,10 @@ func (c *RustChunker) SupportedExtensions() []string {
 	return []string{"rs"}
 }
 
+// language is the language RustChunker stores on every chunk, whatever the
+// file's extension.
+func (c *RustChunker) language(string) string { return "rs" }
+
 func (c *RustChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

@@ -28,6 +28,10 @@ func (c *CppChunker) SupportedExtensions() []string {
 	return []string{"cpp", "cxx", "cc", "hpp", "hxx", "hh", "h"}
 }
 
+// language is the language CppChunker stores on every chunk, whatever the
+// file's extension.
+func (c *CppChunker) language(string) string { return "cpp" }
+
 func (c *CppChunker) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
 	tree, err := ParseSource(content, c.lang)
 	if err != nil {

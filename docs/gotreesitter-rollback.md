@@ -1,8 +1,8 @@
 # Roll back gotreesitter to v0.13.4
 
-Use this runbook if the gotreesitter v0.58.0 upgrade must be withdrawn. The rollback restores the v0.13.4 parser and its parser-specific code, but **keeps plan 49's chunking-version guard**. The rolled-back binary chunks with version 1, so it must refuse to update a version-2, version-3, version-4 or version-5 index in place.
+Use this runbook if the gotreesitter v0.58.0 upgrade must be withdrawn. The rollback restores the v0.13.4 parser and its parser-specific code, but **keeps plan 49's chunking-version guard**. The rolled-back binary chunks with version 1, so it must refuse to update a version-2, version-3, version-4, version-5 or version-6 index in place.
 
-**Never run a pre-guard release against a version-2, version-3, version-4 or version-5 index.** Without the guard, an incremental update skips unchanged files and mixes new version-1 chunks with the index's existing chunks. Only `llm-semantic index --force` may replace that index. A successful rebuild is required before search can report the index as fresh.
+**Never run a pre-guard release against a version-2, version-3, version-4, version-5 or version-6 index.** Without the guard, an incremental update skips unchanged files and mixes new version-1 chunks with the index's existing chunks. Only `llm-semantic index --force` may replace that index. A successful rebuild is required before search can report the index as fresh.
 
 ## Build the guarded rollback
 
