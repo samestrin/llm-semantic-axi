@@ -377,8 +377,11 @@ func chunkCatalog(ctx context.Context, storage *semantic.SQLiteStorage) (map[str
 	return catalog, nil
 }
 
+// loadChunkCatalog is a variable so tests can count full chunk loads.
+var loadChunkCatalog = chunkCatalog
+
 func captureQuery(ctx context.Context, storage *semantic.SQLiteStorage, name string) (Capture, error) {
-	catalog, err := chunkCatalog(ctx, storage)
+	catalog, err := loadChunkCatalog(ctx, storage)
 	if err != nil {
 		return Capture{}, err
 	}
