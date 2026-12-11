@@ -173,13 +173,19 @@ func diagnoseZeroEdges(ctx context.Context, rs semantic.RefStorage, symbol, noun
 
 	// noCalls holds the languages with import or type edges but no call edges:
 	// for callers they are not covered, but "records no edges" would be false.
-	var withEdges, without, noCalls []string
+	// fileOnly holds the languages that record the edges this answer needs but
+	// where every chunk with the name is a file chunk, such as a Go var: no edge
+	// leaves or reaches one, so those edges cannot cover this symbol. A language
+	// with no such edges at all stays in without or noCalls, which says more.
+	var withEdges, without, noCalls, fileOnly []string
 	for _, l := range langs {
 		name := l.Language
 		if name == "" {
 			name = "unknown language"
 		}
 		switch {
+		case l.FileChunksOnly && l.HasEdges && (!calls || l.HasCallEdges):
+			fileOnly = append(fileOnly, name)
 		case l.HasEdges && (!calls || l.HasCallEdges):
 			withEdges = append(withEdges, name)
 		case l.HasEdges:
@@ -189,15 +195,27 @@ func diagnoseZeroEdges(ctx context.Context, rs semantic.RefStorage, symbol, noun
 		}
 	}
 
+	fileOnlyNote := ""
+	if len(fileOnly) > 0 {
+		fileOnlyNote = fmt.Sprintf("; its %s chunks are only declarations or text windows, which no edge leaves or points at", strings.Join(fileOnly, ", "))
+	}
+
 	if len(withEdges) == 0 {
+		if len(without) == 0 && len(noCalls) == 0 {
+			return &zeroEdges{
+				Status: zeroNotIndexedForEdges,
+				Message: fmt.Sprintf("No %s %s: not indexed for edges (%s is indexed in %s only as a declaration or text window, which no edge leaves or points at), so this does not mean none exist",
+					noun, symbol, symbol, strings.Join(fileOnly, ", ")),
+			}, nil
+		}
 		kind := "edges"
 		if len(noCalls) > 0 {
 			kind = "call edges"
 		}
 		return &zeroEdges{
 			Status: zeroNotIndexedForEdges,
-			Message: fmt.Sprintf("No %s %s: not indexed for edges (%s is indexed as %s, and the index records no %s for it), so this does not mean none exist",
-				noun, symbol, symbol, strings.Join(append(without, noCalls...), ", "), kind),
+			Message: fmt.Sprintf("No %s %s: not indexed for edges (%s is indexed as %s, and the index records no %s for it%s), so this does not mean none exist",
+				noun, symbol, symbol, strings.Join(append(without, noCalls...), ", "), kind, fileOnlyNote),
 		}, nil
 	}
 
@@ -208,6 +226,7 @@ func diagnoseZeroEdges(ctx context.Context, rs semantic.RefStorage, symbol, noun
 	if len(noCalls) > 0 {
 		msg += fmt.Sprintf("; its %s chunks record no call edges", strings.Join(noCalls, ", "))
 	}
+	msg += fileOnlyNote
 	return &zeroEdges{Status: zeroNoneRecorded, Message: msg}, nil
 }
 

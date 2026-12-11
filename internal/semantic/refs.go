@@ -70,8 +70,12 @@ type RefStorage interface {
 
 // SymbolLanguage is one language a symbol is indexed in. HasEdges counts an edge of any type, which is what refs answers from;
 // HasCallEdges counts call edges only, which is what callers answers from.
+// FileChunksOnly is set when every chunk with the name in that language is a
+// file chunk (a text window, a Go const or var, a namespace or module): no edge
+// leaves one or points at one, so the language's edges say nothing about it.
 type SymbolLanguage struct {
-	Language     string
-	HasEdges     bool
-	HasCallEdges bool
+	Language       string
+	HasEdges       bool
+	HasCallEdges   bool
+	FileChunksOnly bool
 }

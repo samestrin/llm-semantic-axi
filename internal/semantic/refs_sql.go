@@ -226,7 +226,9 @@ func getRefsByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, 
 
 // symbolLanguagesSQL returns the languages chunks with this name are indexed
 // in, each with whether any edge, and any call edge, leaves a chunk of that
-// language.
+// language, and whether every chunk with the name in that language is a file
+// chunk, which refTargetEligibleSQL never links to and no chunker records an
+// edge from.
 //
 // Edge support is read from the index rather than from a list of chunkers that
 // record edges, so an index built before a language gained edges still reports
@@ -238,7 +240,8 @@ func symbolLanguagesSQL(ctx context.Context, db *sql.DB, name string) ([]SymbolL
 		               WHERE COALESCE(e.language, '') = COALESCE(c.language, '')),
 		       EXISTS (SELECT 1 FROM chunk_refs r JOIN chunks e ON e.id = r.chunk_id
 		               WHERE r.ref_type = '`+string(RefCalls)+`'
-		                 AND COALESCE(e.language, '') = COALESCE(c.language, ''))
+		                 AND COALESCE(e.language, '') = COALESCE(c.language, '')),
+		       MIN(c.type = '`+ChunkFile.String()+`')
 		FROM chunks c
 		WHERE c.name = ?
 		GROUP BY COALESCE(c.language, '')
@@ -252,7 +255,7 @@ func symbolLanguagesSQL(ctx context.Context, db *sql.DB, name string) ([]SymbolL
 	var langs []SymbolLanguage
 	for rows.Next() {
 		var l SymbolLanguage
-		if err := rows.Scan(&l.Language, &l.HasEdges, &l.HasCallEdges); err != nil {
+		if err := rows.Scan(&l.Language, &l.HasEdges, &l.HasCallEdges, &l.FileChunksOnly); err != nil {
 			return nil, err
 		}
 		langs = append(langs, l)

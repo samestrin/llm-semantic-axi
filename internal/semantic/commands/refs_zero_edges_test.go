@@ -267,3 +267,105 @@ func TestZeroCallersInALanguageWithOnlyImportEdges(t *testing.T) {
 		t.Errorf("refs message = %q, want none recorded with no caveat", zero.Message)
 	}
 }
+
+// TestCallersAndRefsOfAGoTopLevelVarAreNotIndexedForEdges defends Epic 59 T2's
+// const and var chunks against turning an honest empty answer into a false
+// one. They are file chunks, which no edge leaves or points at, so before the
+// fix `callers handler` for a called func-typed var answered "No callers of
+// handler recorded in the call graph", which reads as none exist; before T2
+// it answered symbol_not_indexed. A name held only by file chunks is not
+// indexed for edges, and a name held by no chunk still is not indexed at all.
+func TestCallersAndRefsOfAGoTopLevelVarAreNotIndexedForEdges(t *testing.T) {
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	writeFile(t, filepath.Join(dir, "edges.go"), `package demo
+
+import "fmt"
+
+var x = f()
+
+var handler = func() { fmt.Println("h") }
+
+func f() int {
+	fmt.Println("f")
+	return 1
+}
+
+func g() {
+	f()
+	handler()
+}
+`)
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+	withAXI(t)
+
+	cases := []struct {
+		name, want string
+		run        func() error
+	}{
+		{"callers handler", "status: " + zeroNotIndexedForEdges + "\n", func() error {
+			return runCallers(context.Background(), "handler", false, false, false)
+		}},
+		{"refs x", "status: " + zeroNotIndexedForEdges + "\n", func() error {
+			return runRefs(context.Background(), "x", false, false, false)
+		}},
+		{"callers absent", "status: " + zeroSymbolNotIndexed + "\n", func() error {
+			return runCallers(context.Background(), "absent", false, false, false)
+		}},
+		// The control: a function that is called still has its edge.
+		{"callers f", "g", func() error {
+			return runCallers(context.Background(), "f", false, false, false)
+		}},
+	}
+	for _, tc := range cases {
+		out := captureStdout(t, func() {
+			if err := tc.run(); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+		})
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("%s lacks %q:\n%s", tc.name, tc.want, out)
+		}
+		if strings.Contains(out, "recorded in the call graph") {
+			t.Errorf("%s claims none exist:\n%s", tc.name, out)
+		}
+	}
+}
+
+// fixedLangs is a RefStorage with no edges whose SymbolLanguages returns langs.
+type fixedLangs struct {
+	semantic.RefStorage
+	langs []semantic.SymbolLanguage
+}
+
+func (f fixedLangs) SymbolLanguages(context.Context, string) ([]semantic.SymbolLanguage, error) {
+	return f.langs, nil
+}
+
+// TestZeroEdgesNameFileOnlyChunksBesideOtherLanguages defends the message when
+// a name is a Go var's file chunk and also a chunk in another language: the Go
+// part must still be named as unreachable by edges, not folded into "records
+// no edges" or dropped, so the reader knows which half was never covered.
+func TestZeroEdgesNameFileOnlyChunksBesideOtherLanguages(t *testing.T) {
+	goVar := semantic.SymbolLanguage{Language: "go", HasEdges: true, HasCallEdges: true, FileChunksOnly: true}
+	cases := []struct {
+		name, status string
+		other        semantic.SymbolLanguage
+	}{
+		{"beside an edgeless language", zeroNotIndexedForEdges, semantic.SymbolLanguage{Language: "py"}},
+		{"beside a language with call edges", zeroNoneRecorded, semantic.SymbolLanguage{Language: "rs", HasEdges: true, HasCallEdges: true}},
+	}
+	for _, tc := range cases {
+		rs := fixedLangs{langs: []semantic.SymbolLanguage{goVar, tc.other}}
+		zero, err := diagnoseZeroEdges(context.Background(), rs, "handler", "callers of", true, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if zero.Status != tc.status {
+			t.Errorf("%s: status = %q, want %q", tc.name, zero.Status, tc.status)
+		}
+		if !strings.Contains(zero.Message, "its go chunks are only declarations or text windows") || !strings.Contains(zero.Message, tc.other.Language) {
+			t.Errorf("%s: message %q must name the go file chunks and %s", tc.name, zero.Message, tc.other.Language)
+		}
+	}
+}
