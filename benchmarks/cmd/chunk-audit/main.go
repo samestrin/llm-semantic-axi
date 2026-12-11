@@ -7,9 +7,10 @@
 // has an error, and whether the parser stopped early), the raw chunker's
 // chunks and error, the fallback wrapper's chunks and reason, and which chunks
 // cover each source line. A non-blank line no chunk covers is marked
-// UNCOVERED: that is source the index would silently lose. Every chunk is
-// printed in full (ID, type, name, lines, signature and content), so a changed
-// ID can be traced to the field that changed it.
+// UNCOVERED: that is source the index would silently lose. A PHP open tag
+// alone is marked open-tag instead, because the fallback drops it on purpose.
+// Every chunk is printed in full (ID, type, name, lines, signature and
+// content), so a changed ID can be traced to the field that changed it.
 //
 //	chunk-audit -dir benchmarks/cmd/chunk-audit/testdata/ledger p.py ...
 //
@@ -27,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
@@ -139,7 +141,7 @@ func audit(w io.Writer, factory *semantic.ChunkerFactory, path string, content [
 	writeChunks(w, chunks)
 
 	fmt.Fprintln(w, "-- coverage (fallback chunks)")
-	writeCoverage(w, lines, chunks)
+	writeCoverage(w, path, lines, chunks)
 
 	fmt.Fprintln(w, "-- refs (fallback chunks)")
 	re, ok := c.(semantic.RefExtractor)
@@ -168,8 +170,11 @@ func writeChunks(w io.Writer, chunks []semantic.Chunk) {
 }
 
 // writeCoverage prints, for each source line, the indexes of the chunks whose
-// line range holds it, and ends with the non-blank lines none of them hold.
-func writeCoverage(w io.Writer, lines []string, chunks []semantic.Chunk) {
+// line range holds it, and ends with the non-blank lines none of them hold. In
+// a PHP file a `<?php` open tag alone is marked open-tag and not listed: the
+// fallback gives it no window on purpose, since it holds no code.
+func writeCoverage(w io.Writer, path string, lines []string, chunks []semantic.Chunk) {
+	isPHP := slices.Contains(treesitter.NewPHPChunker().SupportedExtensions(), strings.TrimPrefix(filepath.Ext(path), "."))
 	var uncovered []int
 	for i, l := range lines {
 		n := i + 1
@@ -184,6 +189,8 @@ func writeCoverage(w io.Writer, lines []string, chunks []semantic.Chunk) {
 		case len(by) > 0:
 		case strings.TrimSpace(l) == "":
 			mark = "blank"
+		case isPHP && strings.EqualFold(strings.TrimSpace(l), "<?php"):
+			mark = "open-tag"
 		default:
 			mark = "UNCOVERED"
 			uncovered = append(uncovered, n)
