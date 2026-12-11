@@ -249,3 +249,25 @@ func TestCRefs_RecursionRecordsNoSelfEdge(t *testing.T) {
 		t.Errorf("refs = %q, want %q", got, want)
 	}
 }
+
+// Defends attributing a call to the function_definition that encloses it, not
+// to whichever chunk shares its line (EST-11866 review): in compact C two
+// functions on one line each keep their own calls, and a call in a file-scope
+// initialiser on a function's line belongs to no function and writes no edge.
+func TestCRefs_CallBelongsToItsEnclosingFunctionNotItsLine(t *testing.T) {
+	cases := map[string]string{
+		"twoOnOneLine":   "void f(void){g();} void h(void){i();}\n",
+		"fileScopeAfter": "void f(void){} int x=g();\n",
+		"includeInFn":    "void f(void){} void h(void){\n#include \"part.h\"\n}\n",
+	}
+	want := map[string]string{
+		"twoOnOneLine":   "f calls:g,h calls:i",
+		"fileScopeAfter": "",
+		"includeInFn":    "h imports:part",
+	}
+	for name, src := range cases {
+		if got := strings.Join(cRefStrings(t, src), ","); got != want[name] {
+			t.Errorf("%s: refs = %q, want %q", name, got, want[name])
+		}
+	}
+}
