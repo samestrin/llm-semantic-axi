@@ -396,6 +396,9 @@ func TestPythonRefs_LocalDefinitionDoesNotShadowDefaultArgument(t *testing.T) {
 // pythonLocalBindingCases bind helper in run's scope one way each. Every run
 // also calls other(), which nothing binds, so its edge proves the body was
 // walked and a missing helper edge is the shadowing, not a skipped function.
+// The nonlocal in class body case defends bindPythonBlock's nonlocals loop:
+// without it the class scope claims helper and reads it from the module
+// before its own assignment.
 var pythonLocalBindingCases = []struct{ kind, body string }{
 	{"parameter", "def run(helper):\n    helper()\n    other()\n"},
 	{"typed parameter", "def run(helper: int):\n    helper()\n    other()\n"},
@@ -425,6 +428,8 @@ var pythonLocalBindingCases = []struct{ kind, body string }{
 	{"from import as", "def run():\n    from m import x as helper\n    helper()\n    other()\n"},
 	{"type alias", "def run():\n    type helper = int\n    helper()\n    other()\n"},
 	{"nonlocal", "def run():\n    helper = make()\n    def inner():\n        nonlocal helper\n        helper()\n        other()\n"},
+	{"nonlocal assigned", "def run():\n    helper = make()\n    def inner():\n        nonlocal helper\n        helper = 1\n        helper()\n        other()\n"},
+	{"nonlocal in class body", "def run():\n    helper = make()\n    class C:\n        nonlocal helper\n        helper()\n        other()\n        helper = 1\n"},
 }
 
 // Defends Python's local scope beyond nested definitions: a name a function

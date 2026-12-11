@@ -462,6 +462,11 @@ func (c *PythonChunker) bindPythonBlock(scope pythonScope, body *gotreesitter.No
 		})
 	}
 	walk(body)
+	// A nonlocal name is not local here. In a function body dropping it
+	// changes nothing, since the enclosing function binds it too, but a
+	// class scope shadows only from where its binding has run, so a class
+	// body's nonlocal name would read from the module before its own
+	// assignment instead of from the enclosing function.
 	for name := range nonlocals {
 		delete(scope.definitions, name)
 	}
@@ -515,11 +520,9 @@ func (c *PythonChunker) bindPythonParameters(scope pythonScope, params *gotreesi
 
 // bindPythonTarget binds the names an assignment, for or as target assigns,
 // through tuple and list unpacking and starred names. An attribute or
-// subscript target assigns into an object and binds nothing.
+// subscript target assigns into an object and binds nothing, and so does a
+// nil target, whose type is empty.
 func (c *PythonChunker) bindPythonTarget(scope pythonScope, target *gotreesitter.Node, content []byte) {
-	if target == nil {
-		return
-	}
 	switch target.Type(c.lang) {
 	case "identifier":
 		scope.bind(GetNodeText(target, content))
