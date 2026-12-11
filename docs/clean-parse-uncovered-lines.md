@@ -48,6 +48,8 @@ Both halves of the skip rule fail: the share is far over 1%, and the uncovered l
 
 **Go does not go through `Fallback`.** `GoChunker` is registered directly, so T2's change to `ChunkWithFallback` will not cover the Go row. Go's 5.7% (its `const` and `var` declarations among them) stays uncovered after T2 unless the Go chunker is changed too.
 
+> **Note (2026-12-11, Epic 59): Go is windowed now.** `GoChunker` stores each top-level `const`/`var` declaration as a chunk and windows the package clause, imports and stray comments, so the Go row's 5.7% — measured on 2026-12-10, before that change — no longer describes what the index holds. The dated measurements on this page are kept exactly as taken; they are the record this epic decided from.
+
 ## How it was measured
 
 The corpora are the commits [`benchmarks/cmd/edge-audit/corpora.json`](../benchmarks/cmd/edge-audit/corpora.json) pins, each fetched at that commit into `$S/<name>`:
