@@ -20,6 +20,7 @@ func TestGoChunker_SimpleFunctions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chunk() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 
 	// Expect 2 functions: Add, Subtract
 	if len(chunks) != 2 {
@@ -64,6 +65,7 @@ func TestGoChunker_Methods(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chunk() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 
 	// Expect: 1 struct (Calculator), 2 methods (Add, Reset)
 	if len(chunks) != 3 {
@@ -101,6 +103,7 @@ func TestGoChunker_Interfaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chunk() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 
 	// Expect 3 interfaces: Reader, Writer, ReadWriter
 	if len(chunks) != 3 {
@@ -176,6 +179,7 @@ func TestGoChunker_Complex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chunk() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 
 	// Expect: 2 structs (Config, Service), 1 interface (ServiceInterface),
 	// 1 function (NewService), 2 methods (Run, Stop)
@@ -219,6 +223,7 @@ func TestGoChunker_LineNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chunk() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 
 	for _, chunk := range chunks {
 		if chunk.StartLine <= 0 {
@@ -252,8 +257,10 @@ func TestGoChunker_EmptyFile(t *testing.T) {
 		t.Fatalf("Chunk() error = %v", err)
 	}
 
-	if len(chunks) != 0 {
-		t.Errorf("Expected 0 chunks for empty file, got %d", len(chunks))
+	// No declaration, so the only chunk is the package clause's text window
+	// (Epic 59 T2), and no empty chunk is stored for the rest of the file.
+	if len(chunks) != 1 || chunks[0].Type != ChunkFile || chunks[0].Content != "package empty" {
+		t.Errorf("Expected only the package clause window for an empty file, got %+v", chunks)
 	}
 }
 
@@ -291,6 +298,7 @@ func TestGoChunker_DocComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chunk() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 
 	// Find Add function and check its content includes the doc comment
 	for _, chunk := range chunks {

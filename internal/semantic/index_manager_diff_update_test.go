@@ -115,11 +115,21 @@ func Beta() int {
 	if batchesAfter != batchesBefore+1 {
 		t.Fatalf("EmbedBatch called %d extra times during Update, want exactly 1", batchesAfter-batchesBefore)
 	}
-	if len(lastBatch) != 1 {
-		t.Fatalf("Update re-embedded %d chunks, want 1 (only Beta changed): %v", len(lastBatch), lastBatch)
+	// The added comment is in the package clause's text window (Epic 59 T2),
+	// so that window changed too; Alpha did not.
+	if len(lastBatch) != 2 {
+		t.Fatalf("Update re-embedded %d chunks, want 2 (Beta and the package window changed): %v", len(lastBatch), lastBatch)
 	}
-	if !strings.Contains(lastBatch[0], "Beta") {
-		t.Errorf("re-embedded chunk = %q, want the changed Beta function", truncate(lastBatch[0], 60))
+	var beta, window bool
+	for _, text := range lastBatch {
+		if strings.Contains(text, "Alpha") {
+			t.Errorf("re-embedded chunk = %q, want the unchanged Alpha reused", truncate(text, 60))
+		}
+		beta = beta || strings.Contains(text, "Beta")
+		window = window || strings.Contains(text, "a newly added comment")
+	}
+	if !beta || !window {
+		t.Errorf("re-embedded chunks = %v, want the changed Beta function and the window holding the new comment", lastBatch)
 	}
 
 	// Confirm the stored vectors: Alpha keeps its round-1 stamp, Beta gets round 2.
@@ -127,6 +137,7 @@ func Beta() int {
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
+	chunks = goDeclChunks(chunks)
 	if len(chunks) != 2 {
 		t.Fatalf("storage holds %d chunks, want 2", len(chunks))
 	}
@@ -198,8 +209,8 @@ func Alpha() int {
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
-	if len(chunks) != 1 || chunks[0].Name != "Alpha" {
-		t.Errorf("remaining chunks = %v, want only Alpha", chunks)
+	if chunks = goDeclChunks(chunks); len(chunks) != 1 || chunks[0].Name != "Alpha" {
+		t.Errorf("remaining declaration chunks = %v, want only Alpha", chunks)
 	}
 }
 

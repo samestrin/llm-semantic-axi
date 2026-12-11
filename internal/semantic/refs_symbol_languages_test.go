@@ -8,8 +8,12 @@ import (
 )
 
 // symbolLanguagesChunks gives "Shared" a chunk in Go, which has an edge, and in
-// Python, which has none, so one lookup must report both answers.
+// Python, which has none, so one lookup must report both answers. "Handler" is
+// only a Go var's file chunk, and "Mixed" is a Go file chunk and a function.
 var symbolLanguagesChunks = []Chunk{
+	{ID: "go-handler", FilePath: "a.go", Type: ChunkFile, Name: "Handler", Content: "var Handler = f", StartLine: 3, EndLine: 3, Language: "go"},
+	{ID: "go-mixed-var", FilePath: "a.go", Type: ChunkFile, Name: "Mixed", Content: "var Mixed = 1", StartLine: 4, EndLine: 4, Language: "go"},
+	{ID: "go-mixed-fn", FilePath: "b.go", Type: ChunkFunction, Name: "Mixed", Content: "x", StartLine: 4, EndLine: 5, Language: "go"},
 	{ID: "go-shared", FilePath: "a.go", Type: ChunkFunction, Name: "Shared", Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
 	{ID: "go-callee", FilePath: "b.go", Type: ChunkFunction, Name: "Callee", Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
 	{ID: "py-shared", FilePath: "c.py", Type: ChunkFunction, Name: "Shared", Content: "x", StartLine: 1, EndLine: 2, Language: "py"},
@@ -32,6 +36,22 @@ func assertSymbolLanguages(t *testing.T, rs RefStorage) {
 	want := []SymbolLanguage{{Language: "go", HasEdges: true, HasCallEdges: true}, {Language: "py", HasEdges: false}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("SymbolLanguages(Shared) = %+v, want %+v", got, want)
+	}
+
+	// Epic 59 T2: a name held only by file chunks, which no edge leaves or
+	// reaches, must say so, or `callers Handler` reads Go's edges as covering
+	// it and answers "none recorded". One function chunk beside it clears it.
+	for name, want := range map[string][]SymbolLanguage{
+		"Handler": {{Language: "go", HasEdges: true, HasCallEdges: true, FileChunksOnly: true}},
+		"Mixed":   {{Language: "go", HasEdges: true, HasCallEdges: true}},
+	} {
+		got, err := rs.SymbolLanguages(ctx, name)
+		if err != nil {
+			t.Fatalf("SymbolLanguages(%s): %v", name, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("SymbolLanguages(%s) = %+v, want %+v", name, got, want)
+		}
 	}
 
 	none, err := rs.SymbolLanguages(ctx, "Missing")

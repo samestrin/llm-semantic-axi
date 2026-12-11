@@ -288,7 +288,7 @@ func TestMultisearchGroupedTextRendersGroups(t *testing.T) {
 		format, topK := tt.format, tt.topK
 		// by_query uses topK 1, so each query group holds exactly one result
 		// and the singular heading is exercised; by_collection keeps topK 10,
-		// so the one collection holds both results and stays plural.
+		// so the one collection holds every result and stays plural.
 		out := captureStdout(t, func() {
 			if err := runMultisearch(context.Background(), queries,
 				multisearchOpts{topK: topK, outputFormat: format}); err != nil {
@@ -321,9 +321,10 @@ func TestMultisearchGroupedTextRendersGroups(t *testing.T) {
 			if !strings.Contains(out, "Collection: code") {
 				t.Errorf("by_collection: group heading missing:\n%s", out)
 			}
-			// Both results sit in the one collection, so its heading is plural.
-			if !strings.Contains(out, "Collection: code (2 results)") {
-				t.Errorf("by_collection: plural \"2 results\" heading missing:\n%s", out)
+			// Both functions and the file's package clause window (Epic 59
+			// T2) sit in the one collection, so its heading is plural.
+			if !strings.Contains(out, "Collection: code (3 results)") {
+				t.Errorf("by_collection: plural \"3 results\" heading missing:\n%s", out)
 			}
 		}
 		if !strings.Contains(out, "sample.go:") {

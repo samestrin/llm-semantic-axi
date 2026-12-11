@@ -65,8 +65,9 @@ func TestIndexManager_CrossFileBatching(t *testing.T) {
 	if result.FilesProcessed != 4 {
 		t.Errorf("FilesProcessed = %d, want 4", result.FilesProcessed)
 	}
-	if result.ChunksCreated != 4 {
-		t.Errorf("ChunksCreated = %d, want 4 (one function per file)", result.ChunksCreated)
+	// Each file is one function and its package clause window (Epic 59 T2).
+	if result.ChunksCreated != 8 {
+		t.Errorf("ChunksCreated = %d, want 8 (one function and one package window per file)", result.ChunksCreated)
 	}
 	if progressEvents != 4 {
 		t.Errorf("OnProgress fired %d times, want once per file", progressEvents)
@@ -75,10 +76,10 @@ func TestIndexManager_CrossFileBatching(t *testing.T) {
 		t.Error("OnUploadProgress never fired for a cross-file batched index")
 	}
 
-	// A batch is cut once it holds EmbedBatchSize chunks, so 4 chunks make 2 calls of 2.
+	// A batch is cut once it holds EmbedBatchSize chunks, so 8 chunks make 4 calls of 2.
 	sizes := embedder.CallSizes()
-	if len(sizes) != 2 {
-		t.Fatalf("EmbedBatch called %d times with sizes %v, want 2 calls", len(sizes), sizes)
+	if len(sizes) != 4 {
+		t.Fatalf("EmbedBatch called %d times with sizes %v, want 4 calls", len(sizes), sizes)
 	}
 	for _, s := range sizes {
 		if s != 2 {
@@ -90,8 +91,8 @@ func TestIndexManager_CrossFileBatching(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
-	if len(stored) != 4 {
-		t.Errorf("storage holds %d chunks, want 4", len(stored))
+	if len(stored) != 8 {
+		t.Errorf("storage holds %d chunks, want 8", len(stored))
 	}
 
 	// Hashes were committed, so a second run without Force re-indexes nothing.
@@ -132,16 +133,17 @@ func TestIndexManager_CrossFileBatching_ParallelSubBatches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Index() error = %v", err)
 	}
-	if result.ChunksCreated != 6 {
-		t.Errorf("ChunksCreated = %d, want 6", result.ChunksCreated)
+	// Six functions and their six package clause windows (Epic 59 T2).
+	if result.ChunksCreated != 12 {
+		t.Errorf("ChunksCreated = %d, want 12", result.ChunksCreated)
 	}
 
 	stored, err := storage.List(ctx, ListOptions{})
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
-	if len(stored) != 6 {
-		t.Fatalf("storage holds %d chunks, want 6 - a parallel sub-batch was dropped or duplicated", len(stored))
+	if len(stored) != 12 {
+		t.Fatalf("storage holds %d chunks, want 12 - a parallel sub-batch was dropped or duplicated", len(stored))
 	}
 	for _, c := range stored {
 		if c.Domain != "docs" {
@@ -226,8 +228,9 @@ func TestIndexManager_UpdateGit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
-	if len(before) != 3 {
-		t.Fatalf("initial index stored %d chunks, want 3", len(before))
+	// One function and one package clause window per file (Epic 59 T2).
+	if len(before) != 6 {
+		t.Fatalf("initial index stored %d chunks, want 6", len(before))
 	}
 
 	// One modified file, one deleted file, one new file; keep.go is untouched.
@@ -250,8 +253,8 @@ func TestIndexManager_UpdateGit(t *testing.T) {
 	if result.FilesRemoved != 1 {
 		t.Errorf("FilesRemoved = %d, want 1 (drop.go)", result.FilesRemoved)
 	}
-	if result.ChunksCreated != 2 {
-		t.Errorf("ChunksCreated = %d, want 2", result.ChunksCreated)
+	if result.ChunksCreated != 4 {
+		t.Errorf("ChunksCreated = %d, want 4 (a function and a package window in each of two files)", result.ChunksCreated)
 	}
 
 	after, err := storage.List(ctx, ListOptions{})
@@ -321,8 +324,8 @@ func TestIndexManager_UpdateGit_HonoursExcludes(t *testing.T) {
 			t.Errorf("an excluded test file was indexed: %s", c.FilePath)
 		}
 	}
-	if len(chunks) != 1 || chunks[0].Name != "AppV2" {
-		t.Errorf("indexed chunks = %v, want only AppV2", chunks)
+	if chunks = goDeclChunks(chunks); len(chunks) != 1 || chunks[0].Name != "AppV2" {
+		t.Errorf("indexed declaration chunks = %v, want only AppV2", chunks)
 	}
 }
 

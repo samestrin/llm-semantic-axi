@@ -125,8 +125,11 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	// for unchanged source, which raises it to 5 (Epic 57 T2). Giving a text
 	// window the chunker's language instead of the file extension changes the
 	// stored language of unchanged source, which raises it to 6 (EST-11754).
-	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 6 {
-		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 6", GotreesitterVersion, CurrentChunkingVersion)
+	// Chunking Go's top-level const and var declarations and windowing its
+	// package clause, imports and stray comments adds chunks for unchanged Go
+	// source, which raises it to 7 (Epic 59 T2).
+	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 7 {
+		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 7", GotreesitterVersion, CurrentChunkingVersion)
 	}
 }
 
@@ -140,7 +143,8 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 // an index-update over a version 4 index would skip every unchanged file and never add
 // the windows Epic 57 T2 chunks for lines outside every named chunk; without the
 // version 6 bump, a version 5 index would keep its `kt` windows, which `search --lang
-// kotlin` misses.
+// kotlin` misses; without the version 7 bump, a version 6 index would never gain the
+// Go const, var and window chunks Epic 59 T2 adds for unchanged Go files.
 func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 	olds := []struct {
 		name   string
@@ -152,6 +156,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 		{"legacy", true, LastIndex{}, "chunking version 1 (legacy: the index records no chunking version)"},
 		{"v4", false, LastIndex{ChunkingVersion: 4, ParserVersion: "v0.58.0"}, "chunking version 4 (gotreesitter v0.58.0)"},
 		{"v5", false, LastIndex{ChunkingVersion: 5, ParserVersion: "v0.58.0"}, "chunking version 5 (gotreesitter v0.58.0)"},
+		{"v6", false, LastIndex{ChunkingVersion: 6, ParserVersion: "v0.58.0"}, "chunking version 6 (gotreesitter v0.58.0)"},
 	}
 	for name, newBackend := range chunkingBackends() {
 		for _, old := range olds {
@@ -188,7 +193,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 					if !errors.Is(err, ErrChunkingVersionMismatch) {
 						t.Fatalf("shipped binary on a version %d index: error = %v, want ErrChunkingVersionMismatch", recorded, err)
 					}
-					for _, want := range []string{old.want, "version 6 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
+					for _, want := range []string{old.want, "version 7 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
 						if !strings.Contains(err.Error(), want) {
 							t.Errorf("error %q does not name %q", err, want)
 						}
@@ -201,8 +206,8 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 				if _, err := shipped.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
 					t.Fatalf("Index(--force) error = %v", err)
 				}
-				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 6 || got.ParserVersion != "v0.58.0" {
-					t.Errorf("after --force: record = %+v, want chunking version 6 and parser v0.58.0", *got)
+				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 7 || got.ParserVersion != "v0.58.0" {
+					t.Errorf("after --force: record = %+v, want chunking version 7 and parser v0.58.0", *got)
 				}
 			})
 		}

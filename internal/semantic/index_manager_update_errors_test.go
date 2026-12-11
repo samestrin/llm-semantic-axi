@@ -126,7 +126,7 @@ func TestUpdateGit_FailedDeleteIsReported(t *testing.T) {
 				t.Errorf("last index = %+v after a failed delete, want it left at %s", got, recorded.Commit)
 			}
 			chunks, err := inner.GetChunksByFilePath(ctx, path)
-			if err != nil || len(chunks) != 1 || chunks[0].Name != "One" {
+			if err != nil || !isGoSourceChunks(chunks, "One") {
 				t.Errorf("one.go chunks = %+v (err %v), want only the old One chunk", chunks, err)
 			}
 		})
@@ -167,7 +167,7 @@ func TestUpdateGit_FailedStoreKeepsTheOldChunks(t *testing.T) {
 		t.Errorf("removed %d chunks, updated %d files for a file whose store failed, want 0", result.ChunksRemoved, result.FilesUpdated)
 	}
 	chunks, err := inner.GetChunksByFilePath(ctx, path)
-	if err != nil || len(chunks) != 1 || chunks[0].Name != "One" {
+	if err != nil || !isGoSourceChunks(chunks, "One") {
 		t.Errorf("one.go chunks after the failed store = %+v (err %v), want the old One chunk", chunks, err)
 	}
 	if hash, err := inner.GetFileHash(ctx, path); err != nil || hash != oldHash {
@@ -183,7 +183,7 @@ func TestUpdateGit_FailedStoreKeepsTheOldChunks(t *testing.T) {
 		t.Errorf("clean UpdateGit updated %d, skipped %d (%v); want 1 and 0", result.FilesUpdated, result.FilesSkipped, result.Errors)
 	}
 	chunks, err = inner.GetChunksByFilePath(ctx, path)
-	if err != nil || len(chunks) != 1 || chunks[0].Name != "Two" {
+	if err != nil || !isGoSourceChunks(chunks, "Two") {
 		t.Errorf("one.go chunks after the clean update = %+v (err %v), want only Two", chunks, err)
 	}
 }
@@ -211,8 +211,9 @@ func TestUpdateGit_FailedRestoreSaysTheFileIsUnsearchable(t *testing.T) {
 	if result.FilesSkipped != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], "not searchable") {
 		t.Errorf("skipped %d, errors %v; want one.go named as not searchable", result.FilesSkipped, result.Errors)
 	}
-	if result.ChunksRemoved != 1 {
-		t.Errorf("ChunksRemoved = %d, want the 1 old chunk that is gone", result.ChunksRemoved)
+	// The old function and its package clause window (Epic 59 T2) are both gone.
+	if result.ChunksRemoved != 2 {
+		t.Errorf("ChunksRemoved = %d, want the 2 old chunks that are gone", result.ChunksRemoved)
 	}
 }
 
@@ -355,7 +356,7 @@ func (f *gitUpdateFixture) assertSkippedAndUntouched(t *testing.T, result *Updat
 		t.Errorf("updated %d files, removed %d chunks; want 0 and 0", result.FilesUpdated, result.ChunksRemoved)
 	}
 	chunks, err := f.inner.GetChunksByFilePath(ctx, f.path)
-	if err != nil || len(chunks) != 1 || chunks[0].Name != "One" {
+	if err != nil || !isGoSourceChunks(chunks, "One") {
 		t.Errorf("one.go chunks = %+v (err %v), want the old One chunk", chunks, err)
 	}
 	if hash, err := f.inner.GetFileHash(ctx, f.path); err != nil || hash != f.oldHash {
@@ -462,7 +463,7 @@ func TestUpdateGit_RestoreWithNoOldHashWritesNone(t *testing.T) {
 	}
 	ctx := context.Background()
 	chunks, err := f.inner.GetChunksByFilePath(ctx, f.path)
-	if err != nil || len(chunks) != 1 || chunks[0].Name != "One" {
+	if err != nil || !isGoSourceChunks(chunks, "One") {
 		t.Errorf("one.go chunks = %+v (err %v), want the old One chunk back", chunks, err)
 	}
 	// An empty hash row also reads back as "", so ask whether a row exists.

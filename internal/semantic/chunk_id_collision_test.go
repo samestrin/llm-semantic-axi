@@ -27,6 +27,8 @@ func Shared() {}
 	if err != nil {
 		t.Fatalf("Chunk(beta): %v", err)
 	}
+	// The package clause window is not the declaration under test.
+	alpha, beta = goDeclChunks(alpha), goDeclChunks(beta)
 
 	if len(alpha) != 1 || len(beta) != 1 {
 		t.Fatalf("expected one chunk per file, got %d and %d", len(alpha), len(beta))
@@ -59,6 +61,8 @@ type Config struct{}
 	if err != nil {
 		t.Fatalf("Chunk(beta): %v", err)
 	}
+	// The package clause window is not the declaration under test.
+	alpha, beta = goDeclChunks(alpha), goDeclChunks(beta)
 
 	if len(alpha) != 1 || len(beta) != 1 {
 		t.Fatalf("expected one chunk per file, got %d and %d", len(alpha), len(beta))

@@ -513,9 +513,14 @@ func TestIndexUpdateRecoversIncompleteForcedRebuild(t *testing.T) {
 	if err != nil || last == nil || last.Incomplete {
 		t.Errorf("record after successful recovery = %+v, err %v; want Incomplete cleared", last, err)
 	}
+	// The function and the package clause window (Epic 59 T2).
 	chunks, err := storage.GetChunksByFilePath(ctx, poisonPath)
-	if err != nil || len(chunks) != 1 || chunks[0].Name != "RecoveredSymbol" {
-		t.Errorf("poison.go chunks after recovery = %+v, err %v; want RecoveredSymbol indexed", chunks, err)
+	recovered := false
+	for _, c := range chunks {
+		recovered = recovered || c.Name == "RecoveredSymbol"
+	}
+	if err != nil || len(chunks) != 2 || !recovered {
+		t.Errorf("poison.go chunks after recovery = %+v, err %v; want RecoveredSymbol and its package window indexed", chunks, err)
 	}
 }
 

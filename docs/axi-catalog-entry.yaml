@@ -48,7 +48,7 @@
 #   3. Totals and empty states: search.go:320 (axiResultList carries `total`),
 #      search.go:627-635 (index_empty vs no_match),
 #      internal/semantic/commands/refs.go:199 ("not indexed for edges") and
-#      refs.go:310,451 (callers/refs TOON payloads state `total`);
+#      refs.go:329,470 (callers/refs TOON payloads state `total`);
 #      internal/semantic/commands/memory.go:1089,1563
 #      (markMemoryListZeroResults/markMemoryStatsZeroResults: store_empty vs
 #      no_match, with a message and an empty result list, never null).
@@ -81,7 +81,7 @@
 #      the next step); `$B` in an empty directory exits 0 with
 #      `status: not_indexed` and a `help` list.
 #   8. --json schema: search.go:396 (outputJSON prints the bare
-#      result array, no total, no help); refs.go:312,453 (callers/refs --json
+#      result array, no total, no help); refs.go:331,472 (callers/refs --json
 #      keep `count`); test TestSearchJSONAndPlainHaveNoHelp.
 #   9. Call-edge languages: the only ExtractRefs implementations are
 #      internal/semantic/refs_go.go:14,
