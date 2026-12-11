@@ -28,8 +28,8 @@ func TestAXICatalogSourceCitations(t *testing.T) {
 	checks := []catalogCitation{
 		{"internal/semantic/commands/root.go:259-265", "internal/semantic/commands/root.go", 259, `"json"`},
 		{"internal/semantic/commands/root.go:259-265", "internal/semantic/commands/root.go", 265, `"axi"`},
-		{"refs.go:310,451", "internal/semantic/commands/refs.go", 310, `payload["total"]`},
-		{"refs.go:310,451", "internal/semantic/commands/refs.go", 451, `payload["total"]`},
+		{"refs.go:329,470", "internal/semantic/commands/refs.go", 329, `payload["total"]`},
+		{"refs.go:329,470", "internal/semantic/commands/refs.go", 470, `payload["total"]`},
 		{"internal/semantic/commands/collection.go:91-93", "internal/semantic/commands/collection.go", 91, "if !opts.force"},
 		{"setup.go:29", "internal/semantic/commands/setup.go", 29, `setupHookArgs = " index-status || true"`},
 		{"setup.go:529-576", "internal/semantic/commands/setup.go", 529, "func planCodexConfig"},
@@ -37,8 +37,8 @@ func TestAXICatalogSourceCitations(t *testing.T) {
 		{"internal/semantic/commands/root.go:111-145", "internal/semantic/commands/root.go", 111, "notIndexedHelp"},
 		{"internal/semantic/commands/root.go:111-145", "internal/semantic/commands/root.go", 127, "func printNotIndexed"},
 		{"search.go:396", "internal/semantic/commands/search.go", 396, "func outputJSON"},
-		{"refs.go:312,453", "internal/semantic/commands/refs.go", 312, `payload["count"]`},
-		{"refs.go:312,453", "internal/semantic/commands/refs.go", 453, `payload["count"]`},
+		{"refs.go:331,472", "internal/semantic/commands/refs.go", 331, `payload["count"]`},
+		{"refs.go:331,472", "internal/semantic/commands/refs.go", 472, `payload["count"]`},
 	}
 	for _, check := range checks {
 		t.Run(fmt.Sprintf("%s:%d", check.citation, check.line), func(t *testing.T) {
@@ -47,8 +47,8 @@ func TestAXICatalogSourceCitations(t *testing.T) {
 	}
 
 	t.Run("known_bad_citation_is_rejected", func(t *testing.T) {
-		bad := strings.Replace(catalog, "refs.go:310,451", "refs.go:299,438", 1)
-		if strings.Contains(bad, "refs.go:310,451") {
+		bad := strings.Replace(catalog, "refs.go:329,470", "refs.go:299,438", 1)
+		if strings.Contains(bad, "refs.go:329,470") {
 			t.Fatal("known-bad citation was not rejected")
 		}
 	})
