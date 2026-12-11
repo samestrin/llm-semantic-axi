@@ -305,3 +305,22 @@ func TestGoChunker_LineDirectiveKeepsPhysicalLines(t *testing.T) {
 		t.Errorf("F's call to G not recorded: %+v", refs)
 	}
 }
+
+// TestGoChunker_ZeroValueStillWindows defends Chunk's fallback for a GoChunker
+// built without NewGoChunker: its generic chunker is nil, and without the
+// fallback WindowUncovered dereferences it and the package clause is lost.
+func TestGoChunker_ZeroValueStillWindows(t *testing.T) {
+	chunks, err := (&GoChunker{}).Chunk("/x/demo.go", []byte("package demo\n\nfunc A() {}\n"))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	var window bool
+	for _, c := range chunks {
+		if c.Type == ChunkFile && strings.TrimSpace(c.Content) == "package demo" {
+			window = true
+		}
+	}
+	if !window || len(chunks) != 2 {
+		t.Errorf("zero GoChunker gave %+v, want A and the package clause window", chunks)
+	}
+}
