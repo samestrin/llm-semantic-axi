@@ -27,12 +27,17 @@ func disambiguateChunkIDs(chunks []Chunk) {
 	}
 }
 
-// FallbackReason says why a chunker stood text windows in for code it could not
-// chunk. The empty value means it did not fall back at all.
+// FallbackReason says why text windows stand in for code the chunker could not
+// chunk: a parse error, a parse stopped at its time budget, or a chunker that
+// failed. The empty value means there is no such reason.
 type FallbackReason string
 
 const (
-	// FallbackNone means the chunker chunked the file with no text windows.
+	// FallbackNone means no fallback reason: the chunker chunked everything it
+	// could. A file may still hold text windows with this reason: one that
+	// parses cleanly gets a window for every line outside its named chunks, and
+	// a Go file gets windows for its package clause and imports, with no code
+	// having failed to chunk.
 	FallbackNone FallbackReason = ""
 	// FallbackParseFailed means the file's parse tree had an error, so the code
 	// it could not parse became text windows. The file's fault.
