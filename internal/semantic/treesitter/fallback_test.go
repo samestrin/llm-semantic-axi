@@ -173,8 +173,9 @@ func TestFallback_PHPAndJavaKeepTheNamedChunkBelowAnErrorNode(t *testing.T) {
 					covered[l] = true
 				}
 			}
+			// A PHP open tag alone holds no code and gets no window (Epic 60 T1).
 			for i, line := range strings.Split(src, "\n") {
-				if strings.TrimSpace(line) != "" && !covered[i+1] {
+				if strings.TrimSpace(line) != "" && line != "<?php" && !covered[i+1] {
 					t.Errorf("line %d %q is in no chunk", i+1, line)
 				}
 			}
@@ -830,10 +831,10 @@ var windowLanguageSources = map[string]string{
 	"java":  "import java.util.List;\nclass A { void f() {} }\n",
 	"kt":    "package demo\nfun f() = 1\n",
 	"kts":   "package demo\nfun f() = 1\n",
-	"php":   "<?php\nfunction f() { return 1; }\n",
-	"phtml": "<?php\nfunction f() { return 1; }\n",
-	"php5":  "<?php\nfunction f() { return 1; }\n",
-	"php7":  "<?php\nfunction f() { return 1; }\n",
+	"php":   "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
+	"phtml": "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
+	"php5":  "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
+	"php7":  "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
 	"py":    "import os\ndef f():\n    return 1\n",
 	"pyw":   "import os\ndef f():\n    return 1\n",
 	"pyi":   "import os\ndef f():\n    return 1\n",
@@ -919,5 +920,48 @@ func TestFallback_UnparseableFileWindowsCarryTheChunkersLanguage(t *testing.T) {
 				t.Errorf("%s: chunk %q at line %d has language %q, want %q", path, ch.Name, ch.StartLine, ch.Language, want)
 			}
 		}
+	}
+}
+
+// Defends against a near-empty chunk in every PHP file (debt row
+// 26f3bc0a5ee741db): a `<?php` line followed by a blank line was a window of
+// its own holding only the open tag, embedded and returned as a search hit
+// with nothing in it. The tag beside real uncovered code is kept with that
+// code, and the skip is PHP's alone: the same line in a Python file is code
+// the grammar could not parse and must stay in the index.
+func TestFallback_PHPOpenTagAloneGetsNoWindow(t *testing.T) {
+	php := registeredFallback(t, "a.php")
+	chunks, _, err := php.ChunkWithFallback("a.php", []byte("<?php\n\nfunction f(){}"))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	for _, c := range chunks {
+		if strings.TrimSpace(c.Content) == "<?php" {
+			t.Errorf("chunk %d-%d holds only the PHP open tag: %+v", c.StartLine, c.EndLine, c)
+		}
+	}
+	if len(chunks) != 1 || chunks[0].Name != "f" {
+		t.Errorf("chunks = %+v, want only the named function f", chunks)
+	}
+
+	chunks, _, err = php.ChunkWithFallback("b.php", []byte("<?php\nrequire 'x.php';\n\nfunction f(){}"))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	if len(chunks) != 2 || chunks[0].Type != semantic.ChunkFile || chunks[0].Content != "<?php\nrequire 'x.php';" {
+		t.Errorf("chunks = %+v, want the tag and its require kept in one window beside f", chunks)
+	}
+
+	py := registeredFallback(t, "a.py")
+	chunks, _, err = py.ChunkWithFallback("a.py", []byte("<?php\n\ndef f():\n    return 1\n"))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	kept := false
+	for _, c := range chunks {
+		kept = kept || (c.Type == semantic.ChunkFile && strings.TrimSpace(c.Content) == "<?php")
+	}
+	if !kept {
+		t.Errorf("Python chunks = %+v, want the unparsed `<?php` line kept as a window", chunks)
 	}
 }

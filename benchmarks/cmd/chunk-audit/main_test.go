@@ -203,7 +203,7 @@ func TestWriteCoverageMarksUncoveredLines(t *testing.T) {
 	lines := []string{"def a():", "lost", "   ", "    pass"}
 	chunks := []semantic.Chunk{{StartLine: 1, EndLine: 1}, {StartLine: 1, EndLine: 1}, {StartLine: 4, EndLine: 4}}
 	var out bytes.Buffer
-	writeCoverage(&out, lines, chunks)
+	writeCoverage(&out, "a.py", lines, chunks)
 	got := out.String()
 	for _, want := range []string{
 		"   1 0,1      | def a():\n",
@@ -215,6 +215,30 @@ func TestWriteCoverageMarksUncoveredLines(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("coverage missing %q:\n%s", want, got)
 		}
+	}
+}
+
+// Defends the audit against both a false loss and a hidden one: the fallback
+// gives a PHP open tag alone no window (Epic 60 T1), so that line is marked
+// open-tag and not listed, but only in a PHP file; the same line anywhere else
+// is source the index would lose and stays UNCOVERED.
+func TestWriteCoverageExemptsOnlyAPHPOpenTag(t *testing.T) {
+	lines := []string{"<?php", "", "function f(){}"}
+	chunks := []semantic.Chunk{{StartLine: 3, EndLine: 3}}
+	for _, path := range []string{"a.php", "a.phtml"} {
+		var out bytes.Buffer
+		writeCoverage(&out, path, lines, chunks)
+		got := out.String()
+		for _, want := range []string{"   1 open-tag | <?php\n", "uncovered_nonblank_lines=[]\n"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: coverage missing %q:\n%s", path, want, got)
+			}
+		}
+	}
+	var out bytes.Buffer
+	writeCoverage(&out, "a.py", lines, chunks)
+	if got := out.String(); !strings.Contains(got, "   1 UNCOVERED| <?php\n") || !strings.Contains(got, "uncovered_nonblank_lines=[1]\n") {
+		t.Errorf("a.py: the `<?php` line must stay UNCOVERED:\n%s", got)
 	}
 }
 
