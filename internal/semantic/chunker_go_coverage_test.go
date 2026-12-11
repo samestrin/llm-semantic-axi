@@ -26,6 +26,40 @@ func goChunkRows(t *testing.T, storage *SQLiteStorage, path string) []Chunk {
 	return got
 }
 
+// goDeclChunks keeps the function, method and type chunks, the ones GoChunker
+// emitted before Epic 59 T2, and drops the ChunkFile const, var and window
+// chunks it added, so a test about declarations need not count the package
+// clause.
+func goDeclChunks(chunks []Chunk) []Chunk {
+	var out []Chunk
+	for _, c := range chunks {
+		if c.Type != ChunkFile {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// isGoSourceChunks reports whether one file's stored chunks are exactly what a
+// goSource(name) file chunks into since Epic 59 T2: the function name on line
+// 3 and the window holding the package clause on line 1, which is named after
+// the file.
+func isGoSourceChunks(chunks []ChunkSummary, name string) bool {
+	if len(chunks) != 2 {
+		return false
+	}
+	var fn, window bool
+	for _, c := range chunks {
+		switch c.StartLine {
+		case 3:
+			fn = c.Name == name
+		case 1:
+			window = c.Name != name
+		}
+	}
+	return fn && window
+}
+
 // TestGoChunker_TopLevelLinesAreIndexed defends Epic 59 T2: a search for a
 // top-level var such as GlobalAXIOutput found nothing, because GoChunker
 // emitted only functions, methods and types, and every package, import, const
@@ -135,8 +169,8 @@ func TestGoChunker_FunctionsOnlyFileHasNoEmptyChunk(t *testing.T) {
 		}
 		if c.Type == ChunkFile {
 			windows++
-			if c.StartLine != 1 || c.EndLine != 1 {
-				t.Errorf("window %d-%d, want only the package clause on line 1", c.StartLine, c.EndLine)
+			if c.StartLine != 1 || strings.TrimSpace(c.Content) != "package demo" {
+				t.Errorf("window %d-%d %q, want only the package clause from line 1", c.StartLine, c.EndLine, c.Content)
 			}
 		}
 	}

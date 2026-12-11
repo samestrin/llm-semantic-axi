@@ -958,7 +958,8 @@ func TestIndexManager_EmbedBatchSize(t *testing.T) {
 	// Create temp directory with multiple Go files
 	tmpDir := t.TempDir()
 
-	// Create 3 files, each with 2 functions (2 chunks per file = 6 total chunks)
+	// Create 3 files, each with 2 functions and a package clause window (Epic 59
+	// T2): 3 chunks per file = 9 total chunks
 	files := []struct {
 		name    string
 		content string
@@ -992,7 +993,7 @@ func TestIndexManager_EmbedBatchSize(t *testing.T) {
 
 	mgr := NewIndexManager(storage, embedder, factory)
 
-	// Index with EmbedBatchSize of 4 (should batch 6 chunks into 2 API calls: 4 + 2)
+	// Index with EmbedBatchSize of 4 (should batch 9 chunks into 2 API calls: 6 + 3)
 	result, err := mgr.Index(context.Background(), tmpDir, IndexOptions{
 		EmbedBatchSize: 4,
 	})
@@ -1004,21 +1005,22 @@ func TestIndexManager_EmbedBatchSize(t *testing.T) {
 		t.Errorf("Index() processed %d files, want 3", result.FilesProcessed)
 	}
 
-	// Should have 6 chunks (2 per file × 3 files)
-	if result.ChunksCreated < 6 {
-		t.Errorf("Index() created %d chunks, want at least 6", result.ChunksCreated)
+	// Should have 9 chunks (3 per file × 3 files)
+	if result.ChunksCreated < 9 {
+		t.Errorf("Index() created %d chunks, want at least 9", result.ChunksCreated)
 	}
 
-	// With EmbedBatchSize=4 and 6 chunks, we expect 2 API calls (4 + 2)
-	// instead of 3 calls (one per file)
+	// With EmbedBatchSize=4 and whole files of 3 chunks, a batch is cut once it
+	// holds at least 4, so we expect 2 API calls (6 + 3) instead of 3 calls (one
+	// per file)
 	callCount := embedder.CallCount()
 	if callCount != 2 {
-		t.Errorf("EmbedBatch called %d times, want 2 (batching 6 chunks with batch size 4)", callCount)
+		t.Errorf("EmbedBatch called %d times, want 2 (batching 9 chunks with batch size 4)", callCount)
 	}
 
 	callSizes := embedder.CallSizes()
-	if len(callSizes) != 2 || callSizes[0] != 4 || callSizes[1] != 2 {
-		t.Errorf("EmbedBatch call sizes = %v, want [4, 2]", callSizes)
+	if len(callSizes) != 2 || callSizes[0] != 6 || callSizes[1] != 3 {
+		t.Errorf("EmbedBatch call sizes = %v, want [6, 3]", callSizes)
 	}
 }
 

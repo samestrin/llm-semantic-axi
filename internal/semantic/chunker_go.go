@@ -11,11 +11,13 @@ import (
 )
 
 // GoChunker implements the Chunker interface for Go source code
-type GoChunker struct{}
+type GoChunker struct {
+	generic *GenericChunker
+}
 
 // NewGoChunker creates a new Go AST-based chunker
 func NewGoChunker() *GoChunker {
-	return &GoChunker{}
+	return &GoChunker{generic: NewGenericChunker(GenericMaxChunkSize)}
 }
 
 // Chunk parses Go source code and extracts semantic chunks
@@ -37,18 +39,31 @@ func (c *GoChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 			return false // Don't recurse into function body
 
 		case *ast.GenDecl:
-			// Handle type declarations (structs, interfaces)
-			if node.Tok == token.TYPE {
+			switch node.Tok {
+			case token.TYPE:
+				// Handle type declarations (structs, interfaces)
 				for _, spec := range node.Specs {
 					if ts, ok := spec.(*ast.TypeSpec); ok {
 						chunks = append(chunks, c.extractType(fset, node, ts, path, content))
 					}
 				}
+			case token.CONST, token.VAR:
+				chunks = append(chunks, c.extractValues(fset, node, path, content))
 			}
 			return false
 		}
 		return true
 	})
+
+	// The package clause, imports and stray comments are in no declaration, so
+	// they become text windows; without them a search for those lines finds
+	// nothing although they are in the file. ExtractRefs skips every ChunkFile
+	// chunk, so neither the windows nor the const and var chunks add an edge.
+	generic := c.generic
+	if generic == nil { // a zero GoChunker{}
+		generic = NewGenericChunker(GenericMaxChunkSize)
+	}
+	chunks = append(chunks, WindowUncovered(path, content, chunks, "go", generic)...)
 
 	disambiguateChunkIDs(chunks)
 	return chunks, nil
@@ -138,6 +153,45 @@ func (c *GoChunker) extractType(fset *token.FileSet, decl *ast.GenDecl, ts *ast.
 
 	startOffset := fset.Position(startPos).Offset
 	endOffset := fset.Position(ts.End()).Offset
+	if startOffset >= 0 && endOffset <= len(content) {
+		chunk.Content = string(content[startOffset:endOffset])
+	}
+
+	chunk.ID = chunk.GenerateID()
+	return chunk
+}
+
+// extractValues extracts one top-level const or var declaration as a chunk. A
+// grouped block is one chunk and keeps its doc comment. ChunkType has no const
+// or var kind, so the chunk is a ChunkFile, as a text window is; the name lists
+// the declared names and the signature is "var X" or "const A, B".
+func (c *GoChunker) extractValues(fset *token.FileSet, decl *ast.GenDecl, path string, content []byte) Chunk {
+	var names []string
+	for _, spec := range decl.Specs {
+		if vs, ok := spec.(*ast.ValueSpec); ok {
+			for _, name := range vs.Names {
+				names = append(names, name.Name)
+			}
+		}
+	}
+	name := strings.Join(names, ", ")
+
+	startPos := decl.Pos()
+	if decl.Doc != nil {
+		startPos = decl.Doc.Pos()
+	}
+	chunk := Chunk{
+		FilePath:  path,
+		Language:  "go",
+		Type:      ChunkFile,
+		Name:      name,
+		Signature: decl.Tok.String() + " " + name,
+		StartLine: fset.Position(startPos).Line,
+		EndLine:   fset.Position(decl.End()).Line,
+	}
+
+	startOffset := fset.Position(startPos).Offset
+	endOffset := fset.Position(decl.End()).Offset
 	if startOffset >= 0 && endOffset <= len(content) {
 		chunk.Content = string(content[startOffset:endOffset])
 	}

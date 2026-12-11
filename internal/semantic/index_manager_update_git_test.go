@@ -57,7 +57,7 @@ func TestUpdateGit_IncompleteRecordUsesFullScan(t *testing.T) {
 		t.Errorf("record after successful recovery = %+v, want complete at HEAD", got)
 	}
 	chunks, err := storage.GetChunksByFilePath(ctx, path)
-	if err != nil || len(chunks) != 1 || chunks[0].Name != "One" {
+	if err != nil || !isGoSourceChunks(chunks, "One") {
 		t.Errorf("one.go chunks after recovery = %+v, err %v; want its function indexed", chunks, err)
 	}
 }

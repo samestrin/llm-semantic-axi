@@ -552,7 +552,8 @@ func TestFallback_WindowSizeIsTheGenericChunkerSize(t *testing.T) {
 const cleanCpp = "#include <iostream>\n#include <nlohmann/json.hpp>\n\nusing nlohmann::json;\n\nint main()\n{\n    json j = {1, 2};\n    std::cout << j << '\\n';\n}\n"
 
 // cleanGo has a package clause and imports outside its one function. Go is
-// chunked by GoChunker, which the fallback does not wrap.
+// chunked by GoChunker, which the fallback does not wrap and which windows
+// those lines itself (Epic 59 T2).
 const cleanGo = "package demo\n\nimport (\n\t\"fmt\"\n)\n\nfunc Hello() {\n\tfmt.Println(\"hi\")\n}\n"
 
 // Defends Epic 57 T2: on a clean parse, top-level lines outside every named
@@ -641,7 +642,8 @@ func TestFallback_CleanParseIndexesLinesOutsideNamedChunks(t *testing.T) {
 	}
 
 	// GoChunker is not wrapped, so the Go file yields what it does unwrapped:
-	// the package clause and imports stay outside every chunk.
+	// since Epic 59 T2 that includes its own window over the package clause
+	// and imports. Storage lists chunks in its own order, so match them by ID.
 	goBare, err := semantic.NewGoChunker().Chunk(goPath, []byte(cleanGo))
 	if err != nil {
 		t.Fatalf("GoChunker: %v", err)
@@ -649,9 +651,14 @@ func TestFallback_CleanParseIndexesLinesOutsideNamedChunks(t *testing.T) {
 	if got := stored[goPath]; len(got) != len(goBare) {
 		t.Errorf("Go file stored %d chunks, want the %d GoChunker gives: %+v", len(got), len(goBare), got)
 	} else {
-		for i := range got {
-			if got[i].ID != goBare[i].ID || got[i].StartLine != goBare[i].StartLine || got[i].EndLine != goBare[i].EndLine || got[i].Type != goBare[i].Type {
-				t.Errorf("Go chunk %d = %+v, want %+v", i, got[i], goBare[i])
+		byID := map[string]semantic.Chunk{}
+		for _, c := range got {
+			byID[c.ID] = c
+		}
+		for _, want := range goBare {
+			c, ok := byID[want.ID]
+			if !ok || c.StartLine != want.StartLine || c.EndLine != want.EndLine || c.Type != want.Type {
+				t.Errorf("Go chunk %s = %+v (stored %v), want %+v", want.ID, c, ok, want)
 			}
 		}
 	}

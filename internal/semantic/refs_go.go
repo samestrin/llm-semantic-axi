@@ -37,6 +37,9 @@ func (c *GoChunker) ExtractRefs(path string, content []byte, chunks []Chunk) ([]
 		}
 		// Associate import with all chunks in this file
 		for _, ch := range chunks {
+			if ch.Type == ChunkFile {
+				continue
+			}
 			refs = append(refs, ChunkRef{
 				ChunkID: ch.ID,
 				RefType: RefImports,
@@ -56,8 +59,13 @@ func (c *GoChunker) ExtractRefs(path string, content []byte, chunks []Chunk) ([]
 		}
 	}
 
-	// Walk AST for function calls and type references per chunk
+	// Walk AST for function calls and type references per chunk. A ChunkFile
+	// chunk is a top-level const or var declaration or a text window, which
+	// record no edge: a `var x = f()` is not a call made by any function.
 	for _, ch := range chunks {
+		if ch.Type == ChunkFile {
+			continue
+		}
 		startLine := ch.StartLine
 		endLine := ch.EndLine
 
