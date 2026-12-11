@@ -256,8 +256,10 @@ func TestRubyRefs_LocalVariableNamedLikeAMethodRecordsNoEdge(t *testing.T) {
 // in the same file holds an instance method f, and only while self is still
 // that instance. In def self.x, in class << self and in a block that rebinds
 // self (instance_eval, instance_exec, class_eval, define_method, Class.new or
-// Struct.new with a block) self is another object, so self.f records no edge
-// there; an ordinary block keeps it. A receiver other than self and a setter
+// Struct.new with a block, and their kin class_exec, module_eval,
+// module_exec, Module.new and Data.define) self is another object, so self.f
+// records no edge there; an ordinary block, a lambda and another
+// constructor's block (Thread.new) keep it. A receiver other than self and a setter
 // (self.f = 1) record nothing.
 func TestRubyRefs_SelfCallOnlyToTheCallersOwnClass(t *testing.T) {
 	cases := map[string]string{
@@ -276,6 +278,11 @@ func TestRubyRefs_SelfCallOnlyToTheCallersOwnClass(t *testing.T) {
 		"defineMethod":   "class A\n  def m\n    define_method(:x) { self.f }\n  end\n  def f\n  end\nend\n",
 		"classNew":       "class A\n  def m\n    Class.new { self.f }\n  end\n  def f\n  end\nend\n",
 		"structNew":      "class A\n  def m\n    Struct.new(:a) do\n      self.f\n    end\n  end\n  def f\n  end\nend\n",
+		"moduleNew":      "class A\n  def m\n    Module.new { self.f }\n  end\n  def f\n  end\nend\n",
+		"rootClassNew":   "class A\n  def m\n    ::Class.new { self.f }\n  end\n  def f\n  end\nend\n",
+		"classExec":      "class A\n  def m\n    K.class_exec { self.f }\n  end\n  def f\n  end\nend\n",
+		"otherNew":       "class A\n  def m\n    Thread.new { self.f }\n  end\n  def f\n  end\nend\n",
+		"privateCaller":  "class A\n  private def m\n    self.f\n    g()\n  end\n  def f\n  end\nend\n",
 		"ordinaryBlock":  "class A\n  def m\n    xs.each do |x|\n      self.f\n    end\n  end\n  def f\n  end\nend\n",
 		"lambda":         "class A\n  def m\n    -> { self.f }\n  end\n  def f\n  end\nend\n",
 		"bareInRebind":   "class A\n  def m\n    o.instance_eval { g() }\n  end\nend\n",
@@ -292,8 +299,14 @@ func TestRubyRefs_SelfCallOnlyToTheCallersOwnClass(t *testing.T) {
 		"safeNav":    "m calls:self.f",
 		"notHeld":    "", "classMethodF": "", "topLevel": "",
 		"defSelf": "", "classLtLtSelf": "",
-		"instanceEval": "", "instanceExec": "", "classEval": "", "defineMethod": "",
-		"classNew": "", "structNew": "",
+		"instanceEval": "", "instanceExec": "", "classEval": "",
+		// define_method(:x) is itself a bare call; only the self.f in its
+		// block is dropped.
+		"defineMethod": "m calls:define_method",
+		"classNew":     "", "structNew": "", "moduleNew": "", "rootClassNew": "", "classExec": "",
+		// Only the constructors whose block is a class body rebind self.
+		"otherNew":       "m calls:self.f",
+		"privateCaller":  "m calls:self.f,m calls:g",
 		"ordinaryBlock":  "m calls:self.f",
 		"lambda":         "m calls:self.f",
 		"bareInRebind":   "m calls:g",

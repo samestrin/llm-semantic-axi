@@ -158,7 +158,7 @@ func TestEdgeCellsAreDerivedFromTheChunkers(t *testing.T) {
 
 	RegisterAllChunkers(factory)
 	edges := edgeExtensions(factory)
-	for _, e := range []string{"go", "py", "rs", "ts", "js", "java", "cs", "kt", "c", "cpp", "h"} {
+	for _, e := range []string{"go", "py", "rs", "ts", "js", "java", "cs", "kt", "c", "cpp", "h", "rb"} {
 		if !edges[e] {
 			t.Errorf(".%s: registered chunker records edges but was not derived as an edge extension", e)
 		}
