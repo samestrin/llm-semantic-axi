@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
@@ -102,51 +101,14 @@ func dropCopies(chunks []semantic.Chunk) []semantic.Chunk {
 }
 
 // windowUncovered chunks each run of lines that no chunk covers into text
-// windows, numbered by their lines in the file and carrying the inner
-// chunker's language when it names one. Runs holding only whitespace
-// are skipped: they are the gaps between definitions, not dropped code.
-//
-// It returns no error because the generic chunker cannot fail: it splits text
-// by size and never rejects it. The error returns this used to have were
-// unreachable.
+// windows with semantic.WindowUncovered, carrying the inner chunker's language
+// when it names one.
 func (f *Fallback) windowUncovered(path string, content []byte, chunks []semantic.Chunk) []semantic.Chunk {
 	lang := ""
 	if l, ok := f.inner.(languager); ok {
 		lang = l.language(path)
 	}
-	lines := strings.Split(string(content), "\n")
-	covered := make([]bool, len(lines)+1) // 1-based
-	for _, c := range chunks {
-		for l := max(c.StartLine, 1); l <= c.EndLine && l <= len(lines); l++ {
-			covered[l] = true
-		}
-	}
-
-	var windows []semantic.Chunk
-	for start := 1; start <= len(lines); start++ {
-		if covered[start] {
-			continue
-		}
-		end := start
-		for end < len(lines) && !covered[end+1] {
-			end++
-		}
-		text := strings.Join(lines[start-1:end], "\n")
-		if strings.TrimSpace(text) != "" {
-			got, _ := f.generic.Chunk(path, []byte(text))
-			for _, w := range got {
-				w.StartLine += start - 1
-				w.EndLine += start - 1
-				w.ID = w.GenerateID()
-				if lang != "" {
-					w.Language = lang
-				}
-				windows = append(windows, w)
-			}
-		}
-		start = end
-	}
-	return windows
+	return semantic.WindowUncovered(path, content, chunks, lang, f.generic)
 }
 
 // ExtractRefs returns the inner chunker's references, or none if it extracts
