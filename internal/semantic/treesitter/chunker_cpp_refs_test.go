@@ -260,17 +260,17 @@ func TestCppRefs_LocalBindingsAndMacrosRecordNoEdge(t *testing.T) {
 	cases := map[string]string{
 		"param":          "void f(int g) {\n    g();\n}\n",
 		"refParam":       "void f(Fn& g) {\n    g();\n}\n",
-		"defaultParam":   "void f(Fn g = Fn()) {\n    g();\n}\n",
+		"defaultParam":   "void f(Fn g = nullptr) {\n    g();\n}\n",
 		"variadicParam":  "template <class... A> void f(A... g) {\n    g();\n}\n",
 		"fnPtrParam":     "void f(int (*cb)(int)) {\n    cb(1);\n}\n",
-		"localPtr":       "void f() {\n    void (*h)() = 0;\n    h();\n}\n",
+		"localPtr":       "void f() {\n    int (*h)(int) = g;\n    h(1);\n}\n",
 		"localLambda":    "void f() {\n    auto h = []() {};\n    h();\n}\n",
 		"outerBlock":     "void f() {\n    auto h = g;\n    if (true) {\n        h();\n    }\n}\n",
 		"forInit":        "void f() {\n    for (auto h = g; ; ) {\n        h();\n    }\n}\n",
 		"rangeFor":       "void f() {\n    for (auto& h : hs) {\n        h();\n    }\n}\n",
-		"ifCondition":    "void f() {\n    if (auto h = get()) {\n        h();\n    }\n}\n",
+		"ifCondition":    "void f() {\n    if (auto h = g) {\n        h();\n    }\n}\n",
 		"lambdaParam":    "void f() {\n    auto l = [](Fn h) { h(); };\n}\n",
-		"lambdaInit":     "void f() {\n    auto l = [h = get()]() { h(); };\n}\n",
+		"lambdaInit":     "void f() {\n    auto l = [h = g]() { h(); };\n}\n",
 		"catchParam":     "void f() {\n    try {\n    } catch (Fn& h) {\n        h();\n    }\n}\n",
 		"innerBlockOver": "void f() {\n    {\n        auto h = g;\n    }\n    h();\n}\n",
 		"lambdaOver":     "void f() {\n    auto l = [](Fn h) {};\n    h();\n}\n",
@@ -345,6 +345,7 @@ func TestCppRefs_ThisCallRecordedOnlyForTheCallersOwnClass(t *testing.T) {
 		"outOfLineOther":  "void S::a() {\n    this->b();\n}\n",
 		"outOfLineTwo":    "namespace x {\nstruct S {\n    void b();\n};\n}\nnamespace y {\nstruct S {\n    void b();\n};\n}\n\nvoid x::S::a() {\n    this->b();\n}\n",
 		"freeFunction":    "void a() {\n    this->b();\n}\n\nvoid b() {}\n",
+		"refReturn":       "struct S {\n    void a() {\n        this->b();\n        this->c();\n    }\n    int& b();\n    S* c() { return this; }\n};\n",
 	}
 	want := map[string]string{
 		"inlineHeld":      "a calls:this.b",
@@ -355,6 +356,7 @@ func TestCppRefs_ThisCallRecordedOnlyForTheCallersOwnClass(t *testing.T) {
 		"outOfLine":       "a calls:this.b",
 		"outOfLineNested": "a calls:this.b",
 		"outOfLineTmpl":   "a calls:this.b",
+		"refReturn":       "a calls:this.b,a calls:this.c",
 	}
 	for name, src := range cases {
 		if got := strings.Join(cppRefStrings(t, src), ","); got != want[name] {
@@ -365,8 +367,9 @@ func TestCppRefs_ThisCallRecordedOnlyForTheCallersOwnClass(t *testing.T) {
 
 // Defends epic 28.1 T2's ownerless calls: a call in a field initialiser, a
 // static member initialiser or at namespace scope has no function to belong
-// to and writes no edge, from the class or namespace chunk or any other; a
-// constructor's member initialiser list belongs to the constructor.
+// to and writes no edge, from the class or namespace chunk or any other, even
+// in a class local to a function; a constructor's member initialiser list
+// belongs to the constructor.
 func TestCppRefs_FieldInitialiserAndNamespaceScopeCallsHaveNoOwner(t *testing.T) {
 	cases := map[string]string{
 		"field":          "struct S {\n    int x = g();\n    void a() {}\n};\n",
@@ -374,6 +377,7 @@ func TestCppRefs_FieldInitialiserAndNamespaceScopeCallsHaveNoOwner(t *testing.T)
 		"staticMember":   "struct S {\n    static inline int x = g();\n    void a() {}\n};\n",
 		"namespaceScope": "namespace n {\nint x = g();\nvoid a() {}\n}\n",
 		"ctorInit":       "struct S {\n    int x;\n    S() : x(g()) {}\n};\n",
+		"localClass":     "void f() {\n    struct L {\n        int x = g();\n    };\n}\n",
 	}
 	want := map[string]string{
 		"ctorInit": "S calls:g",
@@ -417,12 +421,51 @@ func TestCppRefs_CallBelongsToItsEnclosingFunctionNotItsLine(t *testing.T) {
 		"fileScopeAfter": "void f(){} int x=g();\n",
 		"template":       "template <class T> void f(T t) {\n    g();\n}\n",
 		"includeInFn":    "void f(){} void h(){\n#include \"part.h\"\n}\n",
+		"includeInNs":    "namespace n {\n#include \"part.h\"\nvoid f() {}\n}\n",
 	}
 	want := map[string]string{
 		"twoOnOneLine":   "f calls:g,h calls:i",
 		"fileScopeAfter": "",
 		"template":       "f calls:g",
 		"includeInFn":    "h imports:part",
+		// A namespace is a file chunk but not a text window: an include in
+		// its body belongs to the first named chunk.
+		"includeInNs": "f imports:part",
+	}
+	for name, src := range cases {
+		if got := strings.Join(cppRefStrings(t, src), ","); got != want[name] {
+			t.Errorf("%s: refs = %q, want %q", name, got, want[name])
+		}
+	}
+}
+
+// Defends against a false edge through a data member: inside a method, a bare
+// cb() where cb is a data member of the caller's own class (a std::function
+// or a function pointer) calls that member, not a function cb, so it writes no
+// edge, as a local binding does; the resolver would otherwise link it to any
+// lone C++ chunk named cb. A member of another class does not shadow it, a
+// method of the class keeps its bare-call edge, and a member declared inside
+// an #ifdef in the class body counts as the class's own.
+func TestCppRefs_DataMemberCallRecordsNoEdge(t *testing.T) {
+	cases := map[string]string{
+		"inline":       "struct S {\n    Fn cb;\n    void a() {\n        cb();\n    }\n};\n",
+		"fnPtr":        "struct S {\n    void (*cb)();\n    void a() {\n        cb();\n    }\n};\n",
+		"outOfLine":    "struct S {\n    Fn cb;\n    void a();\n};\n\nvoid S::a() {\n    cb();\n}\n",
+		"ifdefMember":  "struct S {\n#ifdef X\n    Fn cb;\n#endif\n    void a() {\n        cb();\n    }\n};\n",
+		"otherClass":   "struct T {\n    Fn cb;\n};\n\nstruct S {\n    void a() {\n        cb();\n    }\n};\n",
+		"method":       "struct S {\n    void cb();\n    void a() {\n        cb();\n    }\n};\n",
+		"freeFunction": "Fn cb;\n\nvoid a() {\n    cb();\n}\n",
+		"ifdefMethod":  "struct S {\n#ifdef X\n    void b();\n#endif\n    void a() {\n        this->b();\n    }\n};\n",
+		// A destructor or operator declaration is a member function, not a
+		// data member named S or operator.
+		"destructor": "struct S {\n    ~S();\n    void a() {\n        S();\n    }\n};\n",
+	}
+	want := map[string]string{
+		"otherClass":   "a calls:cb",
+		"method":       "a calls:cb",
+		"freeFunction": "a calls:cb",
+		"ifdefMethod":  "a calls:this.b",
+		"destructor":   "a calls:S",
 	}
 	for name, src := range cases {
 		if got := strings.Join(cppRefStrings(t, src), ","); got != want[name] {
