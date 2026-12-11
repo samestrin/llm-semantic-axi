@@ -15,7 +15,7 @@ import (
 
 // callEdgeLanguages names every language whose chunker records call edges, as
 // the help, setup and skill text must list them.
-var callEdgeLanguages = []string{"Go", "JavaScript", "TypeScript", "Python", "Rust", "Java", "C#", "Kotlin"}
+var callEdgeLanguages = []string{"Go", "JavaScript", "TypeScript", "Python", "Rust", "Java", "C#", "Kotlin", "C", "C++", "PHP", "Ruby"}
 
 // namesLanguage reports whether text names lang as a whole word, so "Java" is
 // not found inside "JavaScript".

@@ -62,6 +62,12 @@ func recursionCallRows(t *testing.T, path, src string) []string {
 // Before, JS/TS recorded "f calls f" and "m calls this.m"; Go recorded
 // "m calls c.m"; and Go, Python and Rust dropped the bare m() a method makes to
 // the free function, so `callers m` missed a real caller (row c6030299c054c41a).
+//
+// Epic 28.1 T5 adds C, C++, PHP and Ruby. C has no methods, so it takes only
+// the first program. C++ and Ruby sit out the third: a bare m() inside method
+// m calls the method itself in both, so it is recursion there and rightly
+// writes no edge. PHP calls a method only through $this or self, so its bare
+// m() names the free function, as in the five languages above.
 func TestRecursionIsOneRuleAcrossLanguages(t *testing.T) {
 	programs := []struct {
 		name string
@@ -72,38 +78,51 @@ func TestRecursionIsOneRuleAcrossLanguages(t *testing.T) {
 			name: "function calls itself",
 			want: []string{"function f calls g"},
 			src: map[string]string{
-				"a.go": "package a\n\nfunc f() {\n\tf()\n\tg()\n}\n\nfunc g() {}\n",
-				"a.py": "def f():\n    f()\n    g()\n\ndef g():\n    pass\n",
-				"a.rs": "fn f() {\n    f();\n    g();\n}\n\nfn g() {}\n",
-				"a.js": "function f() {\n  f();\n  g();\n}\n\nfunction g() {}\n",
-				"a.ts": "function f(): void {\n  f();\n  g();\n}\n\nfunction g(): void {}\n",
+				"a.go":  "package a\n\nfunc f() {\n\tf()\n\tg()\n}\n\nfunc g() {}\n",
+				"a.py":  "def f():\n    f()\n    g()\n\ndef g():\n    pass\n",
+				"a.rs":  "fn f() {\n    f();\n    g();\n}\n\nfn g() {}\n",
+				"a.js":  "function f() {\n  f();\n  g();\n}\n\nfunction g() {}\n",
+				"a.ts":  "function f(): void {\n  f();\n  g();\n}\n\nfunction g(): void {}\n",
+				"a.c":   "void f(void) {\n    f();\n    g();\n}\n\nvoid g(void) {}\n",
+				"a.cpp": "void f() {\n    f();\n    g();\n}\n\nvoid g() {}\n",
+				"a.php": "<?php\nfunction f() {\n    f();\n    g();\n}\n\nfunction g() {}\n",
+				"a.rb":  "def f\n  f()\n  g()\nend\n\ndef g\nend\n",
 			},
 		},
 		{
 			name: "method calls itself through its receiver",
 			want: []string{"method m calls n"},
 			src: map[string]string{
-				"a.go": "package a\n\ntype C struct{}\n\nfunc (c *C) m() {\n\tc.m()\n\tc.n()\n}\n\nfunc (c *C) n() {}\n",
-				"a.py": "class C:\n    def m(self):\n        self.m()\n        self.n()\n\n    def n(self):\n        pass\n",
-				"a.rs": "impl C {\n    fn m(&self) {\n        self.m();\n        self.n();\n    }\n\n    fn n(&self) {}\n}\n",
-				"a.js": "class C {\n  m() {\n    this.m();\n    this.n();\n  }\n\n  n() {}\n}\n",
-				"a.ts": "class C {\n  m(): void {\n    this.m();\n    this.n();\n  }\n\n  n(): void {}\n}\n",
+				"a.go":  "package a\n\ntype C struct{}\n\nfunc (c *C) m() {\n\tc.m()\n\tc.n()\n}\n\nfunc (c *C) n() {}\n",
+				"a.py":  "class C:\n    def m(self):\n        self.m()\n        self.n()\n\n    def n(self):\n        pass\n",
+				"a.rs":  "impl C {\n    fn m(&self) {\n        self.m();\n        self.n();\n    }\n\n    fn n(&self) {}\n}\n",
+				"a.js":  "class C {\n  m() {\n    this.m();\n    this.n();\n  }\n\n  n() {}\n}\n",
+				"a.ts":  "class C {\n  m(): void {\n    this.m();\n    this.n();\n  }\n\n  n(): void {}\n}\n",
+				"a.cpp": "class C {\n    void m() {\n        this->m();\n        this->n();\n    }\n\n    void n() {}\n};\n",
+				"a.php": "<?php\nclass C {\n    function m() {\n        $this->m();\n        $this->n();\n    }\n\n    function n() {}\n}\n",
+				"a.rb":  "class C\n  def m\n    self.m\n    self.n\n  end\n\n  def n\n  end\nend\n",
 			},
 		},
 		{
 			name: "method calls the free function of its own name",
 			want: []string{"method m calls m"},
 			src: map[string]string{
-				"a.go": "package a\n\nfunc m() {}\n\ntype C struct{}\n\nfunc (c *C) m() {\n\tm()\n}\n",
-				"a.py": "def m():\n    pass\n\nclass C:\n    def m(self):\n        m()\n",
-				"a.rs": "fn m() {}\n\nimpl C {\n    fn m(&self) {\n        m();\n    }\n}\n",
-				"a.js": "function m() {}\n\nclass C {\n  m() {\n    m();\n  }\n}\n",
-				"a.ts": "function m(): void {}\n\nclass C {\n  m(): void {\n    m();\n  }\n}\n",
+				"a.go":  "package a\n\nfunc m() {}\n\ntype C struct{}\n\nfunc (c *C) m() {\n\tm()\n}\n",
+				"a.py":  "def m():\n    pass\n\nclass C:\n    def m(self):\n        m()\n",
+				"a.rs":  "fn m() {}\n\nimpl C {\n    fn m(&self) {\n        m();\n    }\n}\n",
+				"a.js":  "function m() {}\n\nclass C {\n  m() {\n    m();\n  }\n}\n",
+				"a.ts":  "function m(): void {}\n\nclass C {\n  m(): void {\n    m();\n  }\n}\n",
+				"a.php": "<?php\nfunction m() {}\n\nclass C {\n    function m() {\n        m();\n    }\n}\n",
 			},
 		},
 	}
 	for _, p := range programs {
-		for _, path := range []string{"a.go", "a.py", "a.rs", "a.js", "a.ts"} {
+		paths := make([]string, 0, len(p.src))
+		for path := range p.src {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
 			t.Run(p.name+"/"+path, func(t *testing.T) {
 				got := recursionCallRows(t, path, p.src[path])
 				if strings.Join(got, "\n") != strings.Join(p.want, "\n") {

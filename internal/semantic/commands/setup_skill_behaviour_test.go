@@ -140,8 +140,9 @@ func TestCommittedSkillFrontmatterIsValid(t *testing.T) {
 // Python and Rust, and the skill told an agent they work "for Go only" and
 // described "a Go symbol". An agent reading that stops asking about the other
 // four languages, which is the same silent wrong answer as an empty result
-// reported as "none exist". Epic 28 added Java, C# and Kotlin, so the line
-// names all eight, and no line still counts "those five". Both copies are
+// reported as "none exist". Epic 28 added Java, C# and Kotlin, and epic 28.1
+// C, C++, PHP and Ruby, so the line names all twelve, and no line still counts
+// "those five". Both copies are
 // checked, so neither the committed file nor the text setup writes can carry
 // the stale claim on its own.
 func TestSkillTextClaimsEveryCallEdgeLanguage(t *testing.T) {
