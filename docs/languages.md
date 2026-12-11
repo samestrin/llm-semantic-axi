@@ -2,7 +2,7 @@
 
 What `llm-semantic index` indexes, and what `callers` and `refs` can answer for it. The README's Limits section summarises this page.
 
-**Empty means "not indexed", not "none exist".** Only the Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++ and PHP chunkers record call edges, so an empty `callers` or `refs` answer in any other language is not proof that nothing calls the symbol. The table and the per-language limits are below.
+**Empty means "not indexed", not "none exist".** Only the Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby chunkers record call edges, so an empty `callers` or `refs` answer in any other language is not proof that nothing calls the symbol. The table and the per-language limits are below.
 
 ## Language table
 
@@ -19,7 +19,7 @@ Every extension `RegisterAllChunkers` registers, and what indexes it. A test (`T
 | Kotlin | `.kt` `.kts` | tree-sitter | yes |
 | PHP | `.php` `.php5` `.php7` `.phtml` | tree-sitter | yes |
 | Python | `.py` `.pyi` `.pyw` | tree-sitter | yes |
-| Ruby | `.rb` | tree-sitter | no |
+| Ruby | `.rb` | tree-sitter | yes |
 | Rust | `.rs` | tree-sitter | yes |
 | TypeScript | `.ts` `.tsx` `.mts` `.cts` | tree-sitter | yes |
 | Markdown | `.md` `.markdown` | markdown | no |
@@ -28,9 +28,9 @@ Every extension `RegisterAllChunkers` registers, and what indexes it. A test (`T
 
 In a tree-sitter language, a non-blank line outside every function, method and type chunk (an `#include`, `using`, `namespace` or import line, a macro, a top-level statement) is indexed in a text window named after the file, even when the file parses cleanly; such a file is not reported as a fallback. A window carries the same language as the file's named chunks (`kotlin` for a `.kts` file, `cpp` for a `.hpp` file), so `search --lang` finds it beside them. The windows own no call or import edge, and a call never resolves to one: a top-level import still belongs to the file's first named chunk. Go is the exception: `go/ast` chunks only functions, methods and types, so a Go file's `package`, `import`, `const` and `var` lines are in no chunk ([measured](clean-parse-uncovered-lines.md)).
 
-## Known limit: call edges exist for Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++ and PHP only
+## Known limit: call edges exist for Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby only
 
-`callers` and `refs` read call edges from the index, and only the Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++ and PHP chunkers emit them (see the table above). **An empty `callers` result in a Ruby or any other file whose row says `no` means "not indexed for edges", not "no callers."** Do not read it as proof.
+`callers` and `refs` read call edges from the index, and only the Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby chunkers emit them (see the table above). **An empty `callers` result in a Markdown, HTML or other text file, whose row says `no`, means "not indexed for edges", not "no callers."** Do not read it as proof.
 
 JavaScript and TypeScript record a call only when the callee is a bare name (`foo()`) or has a `this.` receiver (`this.foo()`). A bare constructor (`new Foo()`) records a call too; a constructor with a receiver (`new a.Foo()`) does not. `obj.foo()`, `a.b.foo()` and `super.foo()` are not recorded until plan 28.2 adds receiver calls as name matches, so an empty `callers` for a method that is only called through another object is still not proof. A call at module level, outside any function, method or class, is recorded and owned by the file's `<module>` chunk, which spans the whole file; `callers` and `search` print that reserved name where a function name would otherwise appear, and a file that fell back to text windows has no `<module>` chunk and records no such edge. A `this.foo()` call links only to a `foo` method of the caller's own class, in the same file; when that class has none, or the call is not inside a class, `refs` lists it as unresolved rather than linking it to some other `foo`.
 
