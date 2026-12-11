@@ -173,8 +173,9 @@ func TestFallback_PHPAndJavaKeepTheNamedChunkBelowAnErrorNode(t *testing.T) {
 					covered[l] = true
 				}
 			}
+			// A PHP open tag alone holds no code and gets no window (Epic 60 T1).
 			for i, line := range strings.Split(src, "\n") {
-				if strings.TrimSpace(line) != "" && !covered[i+1] {
+				if strings.TrimSpace(line) != "" && line != "<?php" && !covered[i+1] {
 					t.Errorf("line %d %q is in no chunk", i+1, line)
 				}
 			}
@@ -830,10 +831,10 @@ var windowLanguageSources = map[string]string{
 	"java":  "import java.util.List;\nclass A { void f() {} }\n",
 	"kt":    "package demo\nfun f() = 1\n",
 	"kts":   "package demo\nfun f() = 1\n",
-	"php":   "<?php\nfunction f() { return 1; }\n",
-	"phtml": "<?php\nfunction f() { return 1; }\n",
-	"php5":  "<?php\nfunction f() { return 1; }\n",
-	"php7":  "<?php\nfunction f() { return 1; }\n",
+	"php":   "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
+	"phtml": "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
+	"php5":  "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
+	"php7":  "<?php\nrequire 'x.php';\nfunction f() { return 1; }\n",
 	"py":    "import os\ndef f():\n    return 1\n",
 	"pyw":   "import os\ndef f():\n    return 1\n",
 	"pyi":   "import os\ndef f():\n    return 1\n",

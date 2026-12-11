@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
@@ -15,7 +16,9 @@ const fallbackMaxChunkSize = semantic.GenericMaxChunkSize
 
 // Fallback wraps a tree-sitter chunker. It keeps the chunks the inner chunker
 // found and chunks every non-blank run of lines they do not cover into text
-// windows with semantic.GenericChunker, so no line is left out of the index.
+// windows with semantic.GenericChunker, so no line is left out of the index
+// (except a PHP `<?php` open tag with nothing else in its run, which holds no
+// code).
 // On a clean parse those runs are top-level lines outside every named chunk
 // (`#include`, `using`, `namespace`, imports) and the file is not a fallback.
 // When the parse tree has an error, the runs include the code the grammar
@@ -103,12 +106,28 @@ func dropCopies(chunks []semantic.Chunk) []semantic.Chunk {
 // windowUncovered chunks each run of lines that no chunk covers into text
 // windows with semantic.WindowUncovered, carrying the inner chunker's language
 // when it names one.
+//
+// A PHP window holding only the `<?php` open tag is dropped: it is the tag line
+// above a blank line, with no code to find, and would be embedded as an empty
+// search hit in nearly every PHP file. The tag beside other uncovered lines
+// stays in their window. The check is here rather than in the shared helper so
+// that no other language's windows are touched.
 func (f *Fallback) windowUncovered(path string, content []byte, chunks []semantic.Chunk) []semantic.Chunk {
 	lang := ""
 	if l, ok := f.inner.(languager); ok {
 		lang = l.language(path)
 	}
-	return semantic.WindowUncovered(path, content, chunks, lang, f.generic)
+	windows := semantic.WindowUncovered(path, content, chunks, lang, f.generic)
+	if lang != "php" {
+		return windows
+	}
+	kept := windows[:0]
+	for _, w := range windows {
+		if !strings.EqualFold(strings.TrimSpace(w.Content), "<?php") {
+			kept = append(kept, w)
+		}
+	}
+	return kept
 }
 
 // ExtractRefs returns the inner chunker's references, or none if it extracts
