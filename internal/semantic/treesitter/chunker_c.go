@@ -96,9 +96,10 @@ var _ semantic.RefExtractor = (*CChunker)(nil)
 // ExtractRefs records the calls and includes in C source, in the shape of
 // RustChunker.ExtractRefs. There are no uses_type edges.
 //
-// A call belongs to the innermost chunk around it, and only when that chunk is
-// a function: a call in a file-scope initialiser or a fallback text window has
-// no function to belong to and writes no edge. A call is recorded for a bare
+// A call belongs to the function_definition around it, found in the syntax
+// tree rather than by line, so two functions on one line keep their own calls:
+// a call in a file-scope initialiser or a fallback text window has no function
+// to belong to and writes no edge. A call is recorded for a bare
 // name (helper()) alone; a call through a field (p->f(), s.f()) or a
 // dereference ((*fp)()) names nothing the index can resolve. A bare f() is
 // dropped when f is bound locally in the caller, as in Python (see cScope),
@@ -106,8 +107,8 @@ var _ semantic.RefExtractor = (*CChunker)(nil)
 // itself (recursion). A function-like macro defined in another file cannot be
 // told apart from a function and keeps its edge.
 //
-// An #include belongs to the function it sits in, or else to the file's first
-// chunk, as in GoChunker; one inside a text window writes no edge.
+// An #include belongs to the function_definition it sits in, or else to the
+// file's first chunk, as in GoChunker; one inside a text window writes no edge.
 func (c *CChunker) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
 	var owners, windows []semantic.Chunk
 	for _, ch := range chunks {
@@ -131,7 +132,7 @@ func (c *CChunker) ExtractRefs(path string, content []byte, chunks []semantic.Ch
 	c.collectMacros(tree.RootNode(), content, macros)
 
 	var refs []semantic.ChunkRef
-	c.walkRefs(tree.RootNode(), content, owners, windows, macros, nil, &refs)
+	c.walkRefs(tree.RootNode(), content, owners, windows, macros, nil, "", &refs)
 	return refs, nil
 }
 
@@ -152,23 +153,22 @@ func cShadows(scopes []cScope, name string, at uint32) bool {
 	return false
 }
 
-func (c *CChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, macros map[string]bool, scopes []cScope, refs *[]semantic.ChunkRef) {
+func (c *CChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, windows []semantic.Chunk, macros map[string]bool, scopes []cScope, fn string, refs *[]semantic.ChunkRef) {
 	WalkNamedChildren(node, c.lang, func(child *gotreesitter.Node, nodeType string) {
 		switch nodeType {
 		case "call_expression":
-			id := innermostChunk(owners, nodeLine(child))
 			name := c.callName(child, content)
-			if name != "" && isFunctionChunk(owners, id) &&
-				!macros[name] && !cShadows(scopes, name, child.StartByte()) && !isRecursion(owners, id, name) {
-				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+			if name != "" && fn != "" &&
+				!macros[name] && !cShadows(scopes, name, child.StartByte()) && !isRecursion(owners, fn, name) {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: fn, RefType: semantic.RefCalls, RefName: name})
 			}
 
 		case "preproc_include":
-			if innermostChunk(windows, nodeLine(child)) != "" {
-				return
-			}
-			id := innermostChunk(owners, nodeLine(child))
+			id := fn
 			if id == "" {
+				if innermostChunk(windows, nodeLine(child)) != "" {
+					return
+				}
 				id = owners[0].ID
 			}
 			if name := cIncludeName(GetChildByFieldName(child, "path", c.lang), c.lang, content); name != "" {
@@ -186,7 +186,9 @@ func (c *CChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, win
 					}
 				})
 			}
-			c.walkRefs(child, content, owners, windows, macros, append(scopes[:len(scopes):len(scopes)], scope), refs)
+			// A definition the chunker made no chunk for (one inside a
+			// text window) has no caller to write an edge from.
+			c.walkRefs(child, content, owners, windows, macros, append(scopes[:len(scopes):len(scopes)], scope), functionChunk(owners, child), refs)
 			return
 
 		case "compound_statement", "for_statement":
@@ -198,11 +200,24 @@ func (c *CChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, win
 					c.bindDeclaration(scope, stmt, content)
 				}
 			})
-			c.walkRefs(child, content, owners, windows, macros, append(scopes[:len(scopes):len(scopes)], scope), refs)
+			c.walkRefs(child, content, owners, windows, macros, append(scopes[:len(scopes):len(scopes)], scope), fn, refs)
 			return
 		}
-		c.walkRefs(child, content, owners, windows, macros, scopes, refs)
+		c.walkRefs(child, content, owners, windows, macros, scopes, fn, refs)
 	})
+}
+
+// functionChunk returns the ID of the function chunk the chunker made from
+// this function_definition, matched by where it starts, or "" if it made none.
+// Matching by line alone would hand a call to whichever function shares it.
+func functionChunk(owners []semantic.Chunk, def *gotreesitter.Node) string {
+	at := def.StartPoint()
+	for _, ch := range owners {
+		if ch.Type == semantic.ChunkFunction && ch.StartLine == int(at.Row)+1 && ch.StartCol == int(at.Column) {
+			return ch.ID
+		}
+	}
+	return ""
 }
 
 // bindDeclaration binds each variable a declaration declares, from the start
@@ -269,7 +284,8 @@ func (c *CChunker) callName(call *gotreesitter.Node, content []byte) string {
 // cIncludeName returns the name an #include path is recorded under: the
 // header path's last segment without its extension, so <sys/stat.h> gives
 // "stat" and "util.h" gives "util". A computed #include (#include CONFIG)
-// names no header and gives "". The C++ chunker shares it.
+// names no header and gives "". It is a free function so the C++ chunker
+// can share it.
 func cIncludeName(path *gotreesitter.Node, lang *gotreesitter.Language, content []byte) string {
 	if path == nil {
 		return ""
