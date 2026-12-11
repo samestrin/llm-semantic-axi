@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
@@ -964,4 +966,157 @@ func TestFallback_PHPOpenTagAloneGetsNoWindow(t *testing.T) {
 	if !kept {
 		t.Errorf("Python chunks = %+v, want the unparsed `<?php` line kept as a window", chunks)
 	}
+}
+
+// countingRefStub is a refStub that counts its Chunk calls and keeps the
+// chunks its ref walk was handed, so a test can see both how often the file
+// was parsed and which chunks the edges were read from.
+type countingRefStub struct {
+	stubChunker
+	calls atomic.Int64
+	mu    sync.Mutex
+	seen  []semantic.Chunk
+}
+
+func (s *countingRefStub) Chunk(path string, content []byte) ([]semantic.Chunk, error) {
+	s.calls.Add(1)
+	return s.stubChunker.Chunk(path, content)
+}
+
+func (s *countingRefStub) ExtractRefs(_ string, _ []byte, chunks []semantic.Chunk) ([]semantic.ChunkRef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen = append([]semantic.Chunk(nil), chunks...)
+	return nil, nil
+}
+
+// countedSource has a function on line 2 and an import on line 1 that no
+// chunk covers, so the fallback adds a window for line 1 whatever the parse.
+const countedSource = "import os\ndef f(): pass\n"
+
+func countedFunction(path string) semantic.Chunk {
+	c := semantic.Chunk{FilePath: path, Name: "f", Type: semantic.ChunkFunction, StartLine: 2, EndLine: 2, Content: "def f(): pass"}
+	c.ID = c.GenerateID()
+	return c
+}
+
+func hasWindow(chunks []semantic.Chunk) bool {
+	for _, c := range chunks {
+		if c.Type == semantic.ChunkFile {
+			return true
+		}
+	}
+	return false
+}
+
+// Defends the parse budget against being spent twice (debt row
+// 1b9c0cf6ae4f7306): ExtractRefs chunked every file that had a text window
+// once more to tell a clean parse from a failed one, so each such file was
+// parsed twice, and one that hit the parse budget spent it twice. The index
+// sets ContentHash on every chunk between the two calls, as here. The chunks
+// the ref walk reads must be the ones it read before: a clean parse's windows
+// taken out, a failed parse's kept.
+func TestFallback_ExtractRefsDoesNotParseAgain(t *testing.T) {
+	cases := map[string]struct {
+		err         error
+		keepWindows bool
+	}{
+		"clean":         {nil, false},
+		"parse error":   {ErrParseTree, true},
+		"parse budget":  {fmt.Errorf("%w: %w", ErrParseBudget, ErrParseTree), true},
+		"chunker error": {errors.New("grammar blew up"), true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			stub := &countingRefStub{stubChunker: stubChunker{chunks: []semantic.Chunk{countedFunction("x.stub")}, err: c.err}}
+			fc := WithFallback(stub)
+			chunks, _, err := fc.ChunkWithFallback("x.stub", []byte(countedSource))
+			if err != nil {
+				t.Fatalf("ChunkWithFallback: %v", err)
+			}
+			if !hasWindow(chunks) {
+				t.Fatalf("precondition: no text window, so ExtractRefs would never parse: %+v", chunks)
+			}
+			for i := range chunks {
+				chunks[i].ContentHash = chunks[i].ComputeContentHash()
+			}
+			if _, err := fc.ExtractRefs("x.stub", []byte(countedSource), chunks); err != nil {
+				t.Fatalf("ExtractRefs: %v", err)
+			}
+			if n := stub.calls.Load(); n != 1 {
+				t.Errorf("inner Chunk ran %d times across ChunkWithFallback and ExtractRefs, want 1", n)
+			}
+			if got := hasWindow(stub.seen); got != c.keepWindows {
+				t.Errorf("ref walk saw a window = %v, want %v: %+v", got, c.keepWindows, stub.seen)
+			}
+		})
+	}
+}
+
+// Defends edges against a parse outcome from other content: the index reads
+// the file again before it extracts refs, and the file can change in between.
+// An outcome kept for the old content must not decide which windows the new
+// content's ref walk reads; the new content is parsed instead.
+func TestFallback_ExtractRefsParsesContentItWasNotChunkedWith(t *testing.T) {
+	stub := &countingRefStub{stubChunker: stubChunker{chunks: []semantic.Chunk{countedFunction("x.stub")}}}
+	fc := WithFallback(stub)
+	chunks, _, err := fc.ChunkWithFallback("x.stub", []byte(countedSource))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	stub.err = ErrParseTree
+	if _, err := fc.ExtractRefs("x.stub", []byte(countedSource+"while True print(\n"), chunks); err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	if n := stub.calls.Load(); n != 2 {
+		t.Errorf("inner Chunk ran %d times, want 2: the changed content must be parsed", n)
+	}
+	if !hasWindow(stub.seen) {
+		t.Errorf("ref walk saw no window although the new content failed to parse: %+v", stub.seen)
+	}
+}
+
+// Defends memory on a long index run: a parse outcome is kept from Chunk until
+// ExtractRefs reads it, and a caller that never extracts refs (a storage with
+// no refs table, chunk-only callers) never reads it. What is kept must stay
+// bounded, and an outcome that was read must go.
+func TestFallback_ParseOutcomesStayBounded(t *testing.T) {
+	stub := &countingRefStub{}
+	fc := WithFallback(stub)
+	for i := 0; i < maxParseOutcomes+10; i++ {
+		path := fmt.Sprintf("f%d.stub", i)
+		stub.chunks = []semantic.Chunk{countedFunction(path)}
+		if _, _, err := fc.ChunkWithFallback(path, []byte(countedSource)); err != nil {
+			t.Fatalf("ChunkWithFallback: %v", err)
+		}
+	}
+	if n := len(fc.parses); n > maxParseOutcomes {
+		t.Errorf("kept %d parse outcomes, want at most %d", n, maxParseOutcomes)
+	}
+
+	fc = WithFallback(stub)
+	chunks, _, _ := fc.ChunkWithFallback("x.stub", []byte(countedSource))
+	if _, err := fc.ExtractRefs("x.stub", []byte(countedSource), chunks); err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	if n := len(fc.parses); n != 0 {
+		t.Errorf("kept %d parse outcomes after ExtractRefs read the only one, want 0", n)
+	}
+}
+
+// Defends the memo under -race: the registry shares one Fallback per language,
+// so files can be chunked and their refs extracted from several goroutines.
+func TestFallback_ParseOutcomesAreSafeAcrossGoroutines(t *testing.T) {
+	fc := WithFallback(&countingRefStub{stubChunker: stubChunker{chunks: []semantic.Chunk{countedFunction("x.stub")}}})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			path := fmt.Sprintf("f%d.stub", i)
+			chunks, _, _ := fc.ChunkWithFallback(path, []byte(countedSource))
+			_, _ = fc.ExtractRefs(path, []byte(countedSource), chunks)
+		}(i)
+	}
+	wg.Wait()
 }
