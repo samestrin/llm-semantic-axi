@@ -249,6 +249,7 @@ func TestPHPRefs_ReceiverRules(t *testing.T) {
 		"staticClosure":  cls("$c = static function () { $this->n(); self::n(); };"),
 		"staticArrow":    cls("$c = static fn() => $this->n();"),
 		"anonymousClass": cls("$a = new class { function n() {} function p() { $this->n(); } };"),
+		"anonymousArgs":  cls("$a = new class($this->n(), q()) { function p() {} };"),
 		"staticMethod":   "<?php\nclass K {\n    public static function m() {\n        $this->n();\n        static::n();\n    }\n\n    public function n() {}\n}\n",
 		"trait":          "<?php\ntrait T {\n    public function m() {\n        $this->n();\n    }\n\n    public function n() {}\n}\n",
 		"otherClass":     "<?php\nclass A {\n    public function n() {}\n}\n\nclass B {\n    public function m() {\n        $this->n();\n    }\n}\n",
@@ -263,9 +264,11 @@ func TestPHPRefs_ReceiverRules(t *testing.T) {
 		"closure": "m calls:this.n", "arrow": "m calls:this.n",
 		"staticClosure": "m calls:self.n", "staticArrow": "",
 		"anonymousClass": "",
-		"staticMethod":   "m calls:static.n",
-		"trait":          "m calls:this.n",
-		"otherClass":     "", "freeFunction": "",
+		// Its constructor arguments are evaluated in m, where $this is K.
+		"anonymousArgs": "m calls:this.n,m calls:q",
+		"staticMethod":  "m calls:static.n",
+		"trait":         "m calls:this.n",
+		"otherClass":    "", "freeFunction": "",
 		// A receiver call to m inside m is recursion; a bare m() is the
 		// free function m, not the method, and keeps its edge.
 		"recursion": "m calls:m",
