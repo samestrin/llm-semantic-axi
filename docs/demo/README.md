@@ -19,7 +19,7 @@
   llm-semantic index .   # writes .index/, which is gitignored
   ```
 
-`callers EnrichForEmbedding` reads the call graph recorded at index time. Go, JavaScript, TypeScript, Python, Rust, Java, C# and Kotlin record call edges; a Go symbol is queried because it exercises the richest edge recording. An empty answer in any other language would mean "not indexed for edges", not "no callers".
+`callers EnrichForEmbedding` reads the call graph recorded at index time. Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby record call edges; a Go symbol is queried because it exercises the richest edge recording. An empty answer in Markdown, HTML or other text would mean "not indexed for edges", not "no callers".
 
 ## Render
 
