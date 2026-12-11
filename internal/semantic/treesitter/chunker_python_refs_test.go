@@ -423,6 +423,7 @@ var pythonLocalBindingCases = []struct{ kind, body string }{
 	{"import as", "def run():\n    import m as helper\n    helper()\n    other()\n"},
 	{"from import", "def run():\n    from m import helper\n    helper()\n    other()\n"},
 	{"from import as", "def run():\n    from m import x as helper\n    helper()\n    other()\n"},
+	{"type alias", "def run():\n    type helper = int\n    helper()\n    other()\n"},
 	{"nonlocal", "def run():\n    helper = make()\n    def inner():\n        nonlocal helper\n        helper()\n        other()\n"},
 }
 
@@ -544,6 +545,191 @@ func TestPythonRefs_BindingScopeCornerCases(t *testing.T) {
 			sort.Strings(helperEdges)
 			if strings.Join(helperEdges, ",") != strings.Join(tc.want, ",") {
 				t.Errorf("helper edges = %v, want %v (all refs %v)", helperEdges, tc.want, got)
+			}
+		})
+	}
+}
+
+// Defends a class body's own scope (EST-11775): a name the class body binds
+// shadows a call made directly in the class body, so class C: helper = 1;
+// x = helper() records no edge to the module helper. A class body runs in
+// order and an unbound name falls through to the module, so only a binding
+// that has already run shadows: a call before the binding, or in the value
+// being assigned, keeps its edge, and a bare annotation binds nothing. A
+// class nested in a function that binds the name later still reads the module,
+// not the function. The class scope reaches
+// no further than the class body's own statements and the parts of a nested
+// def, lambda or comprehension that run there (a default, a first iterable):
+// a method, a lambda body, a comprehension body and a nested class body do not
+// see it, and the call after each class is a genuine module call that keeps its
+// edge. want lists every helper edge, so a dropped edge and a kept false one
+// both fail.
+func TestPythonRefs_ClassBodyScope(t *testing.T) {
+	after := "\n\ndef run():\n    helper()\n"
+	cases := []struct {
+		kind, body string
+		want       []string
+	}{
+		{"assignment",
+			"class C:\n    helper = 1\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"binding after the call",
+			"class C:\n    x = helper()\n    helper = 1\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"value of its own assignment",
+			"class C:\n    helper = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"annotated assignment",
+			"class C:\n    helper: int = 1\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"bare annotation binds nothing",
+			"class C:\n    helper: int\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"type alias",
+			"class C:\n    type helper = int\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"conditional binding before the call",
+			"class C:\n    if flag:\n        helper = 1\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"walrus earlier in the statement",
+			"class C:\n    x = (helper := make()) and helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"for iterable runs before the target",
+			"class C:\n    for helper in helper():\n        pass\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"def",
+			"class C:\n    def helper(self):\n        pass\n    x = helper(None)\n" + after,
+			[]string{"run calls:helper"}},
+		{"nested class",
+			"class C:\n    class helper:\n        pass\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"import",
+			"class C:\n    import helper\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"from import as",
+			"class C:\n    from m import x as helper\n    y = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"for target",
+			"class C:\n    for helper in xs:\n        helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"with target",
+			"class C:\n    with make() as helper:\n        helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"walrus",
+			"class C:\n    x = (helper := make())\n    y = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"method default argument",
+			"class C:\n    helper = 1\n\n    def m(self, x=helper()):\n        pass\n" + after,
+			[]string{"run calls:helper"}},
+		{"comprehension first iterable",
+			"class C:\n    helper = 1\n    xs = [x for x in helper()]\n" + after,
+			[]string{"run calls:helper"}},
+		// A class body can unbind a name again: del, and the end of an
+		// except ... as handler, which deletes its target. The module's
+		// name is read after that (EST-11775 review).
+		{"del unbinds",
+			"class C:\n    helper = 1\n    del helper\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"del of several names unbinds each",
+			"class C:\n    helper = 1\n    del other, helper\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"del in parentheses unbinds",
+			"class C:\n    helper = 1\n    del (helper, other)\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"call before del is shadowed",
+			"class C:\n    helper = 1\n    x = helper()\n    del helper\n" + after,
+			[]string{"run calls:helper"}},
+		{"rebinding after del shadows again",
+			"class C:\n    helper = 1\n    del helper\n    helper = 2\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"del of an attribute unbinds nothing",
+			"class C:\n    helper = 1\n    del helper.x\n    x = helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"except target shadows in its handler",
+			"class C:\n    try:\n        make()\n    except ValueError as helper:\n        helper()\n" + after,
+			[]string{"run calls:helper"}},
+		{"except target unbinds at the handler's end",
+			"class C:\n    helper = 2\n    try:\n        make()\n    except ValueError as helper:\n        pass\n    y = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"except target is gone in finally",
+			"class C:\n    helper = 2\n    try:\n        make()\n    except ValueError as helper:\n        pass\n    finally:\n        helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"except star target unbinds",
+			"class C:\n    helper = 2\n    try:\n        make()\n    except* ValueError as helper:\n        pass\n    y = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"global in the class body",
+			"class C:\n    global helper\n    helper = 1\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"unbound in the class body",
+			"class C:\n    x = helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"base class runs outside",
+			"class C(helper()):\n    helper = 1\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"method does not see it",
+			"class C:\n    helper = 1\n\n    def m(self):\n        helper()\n" + after,
+			[]string{"m calls:helper", "run calls:helper"}},
+		{"lambda body does not see it",
+			"class C:\n    helper = 1\n    f = lambda: helper()\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"comprehension body does not see it",
+			"class C:\n    helper = 1\n    xs = [helper() for _ in ys]\n" + after,
+			[]string{"C calls:helper", "run calls:helper"}},
+		{"nested class body does not see it",
+			"class C:\n    helper = 1\n\n    class D:\n        x = helper()\n" + after,
+			[]string{"D calls:helper", "run calls:helper"}},
+		{"module call after the class",
+			"class C:\n    helper = 1\n\n\nhelper()\n",
+			[]string{"helper calls:helper"}},
+		{"class in a function sees the function",
+			"def run():\n    helper = 1\n\n    class C:\n        x = helper()\n\n        def m(self):\n            helper()\n",
+			nil},
+		{"class binding later in a function reads the module",
+			"def run():\n    helper = 1\n\n    class C:\n        x = helper()\n        helper = 2\n",
+			[]string{"run calls:helper"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			var helperEdges []string
+			for _, r := range got {
+				if strings.HasSuffix(r, " calls:helper") {
+					helperEdges = append(helperEdges, r)
+				}
+			}
+			sort.Strings(helperEdges)
+			if strings.Join(helperEdges, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("helper edges = %v, want %v (all refs %v)", helperEdges, tc.want, got)
+			}
+		})
+	}
+}
+
+// Defends each scope push against slice aliasing (EST-11775 review): deep
+// enough in nested functions the scope slice has spare capacity, and a lambda
+// in a class's bases or keywords, a function's default or a comprehension's
+// first iterable pushed its own scope into the same slot the class, function
+// or comprehension scope sat in, before that scope's body was walked. The body
+// then lost its own bindings and recorded a false edge.
+func TestPythonRefs_ScopePushDoesNotAlias(t *testing.T) {
+	nest := "def a():\n    def b():\n        def run():\n"
+	cases := []struct{ kind, body string }{
+		{"class with a lambda base",
+			nest + "            class C((lambda: object)()):\n                helper = 1\n                x = helper()\n"},
+		{"class with a lambda keyword",
+			nest + "            class C(metaclass=(lambda: type)()):\n                helper = 1\n                x = helper()\n"},
+		{"function with a lambda default",
+			nest + "            def inner(x=lambda: 0):\n                helper = 1\n                helper()\n"},
+		{"comprehension with a lambda first iterable",
+			nest + "            [x for helper in (lambda: xs)() if helper()]\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			got := pythonRefStrings(t, "def helper():\n    pass\n\n\n"+tc.body)
+			for _, r := range got {
+				if strings.HasSuffix(r, " calls:helper") {
+					t.Errorf("refs = %v, want no edge to the locally bound helper", got)
+				}
 			}
 		})
 	}
