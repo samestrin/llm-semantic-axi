@@ -921,3 +921,46 @@ func TestFallback_UnparseableFileWindowsCarryTheChunkersLanguage(t *testing.T) {
 		}
 	}
 }
+
+// Defends against a near-empty chunk in every PHP file (debt row
+// 26f3bc0a5ee741db): a `<?php` line followed by a blank line was a window of
+// its own holding only the open tag, embedded and returned as a search hit
+// with nothing in it. The tag beside real uncovered code is kept with that
+// code, and the skip is PHP's alone: the same line in a Python file is code
+// the grammar could not parse and must stay in the index.
+func TestFallback_PHPOpenTagAloneGetsNoWindow(t *testing.T) {
+	php := registeredFallback(t, "a.php")
+	chunks, _, err := php.ChunkWithFallback("a.php", []byte("<?php\n\nfunction f(){}"))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	for _, c := range chunks {
+		if strings.TrimSpace(c.Content) == "<?php" {
+			t.Errorf("chunk %d-%d holds only the PHP open tag: %+v", c.StartLine, c.EndLine, c)
+		}
+	}
+	if len(chunks) != 1 || chunks[0].Name != "f" {
+		t.Errorf("chunks = %+v, want only the named function f", chunks)
+	}
+
+	chunks, _, err = php.ChunkWithFallback("b.php", []byte("<?php\nrequire 'x.php';\n\nfunction f(){}"))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	if len(chunks) != 2 || chunks[0].Type != semantic.ChunkFile || chunks[0].Content != "<?php\nrequire 'x.php';" {
+		t.Errorf("chunks = %+v, want the tag and its require kept in one window beside f", chunks)
+	}
+
+	py := registeredFallback(t, "a.py")
+	chunks, _, err = py.ChunkWithFallback("a.py", []byte("<?php\n\ndef f():\n    return 1\n"))
+	if err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	kept := false
+	for _, c := range chunks {
+		kept = kept || (c.Type == semantic.ChunkFile && strings.TrimSpace(c.Content) == "<?php")
+	}
+	if !kept {
+		t.Errorf("Python chunks = %+v, want the unparsed `<?php` line kept as a window", chunks)
+	}
+}
