@@ -158,24 +158,24 @@ func TestEdgeCellsAreDerivedFromTheChunkers(t *testing.T) {
 
 	RegisterAllChunkers(factory)
 	edges := edgeExtensions(factory)
-	for _, e := range []string{"go", "py", "rs", "ts", "js", "java", "cs", "kt"} {
+	for _, e := range []string{"go", "py", "rs", "ts", "js", "java", "cs", "kt", "c"} {
 		if !edges[e] {
 			t.Errorf(".%s: registered chunker records edges but was not derived as an edge extension", e)
 		}
 	}
-	for _, e := range []string{"rb", "c", "php", "md"} {
-		if edges[e] {
-			t.Errorf(".%s: registered chunker records no edges but was derived as an edge extension", e)
-		}
+	// Markdown is the probe for a chunker with no edges: it is not a
+	// tree-sitter language, so no call-edges task will flip it.
+	if edges["md"] {
+		t.Error(".md: registered chunker records no edges but was derived as an edge extension")
 	}
 
-	if bad := edgeCellMismatches(map[string]string{"rb": "yes"}, edges); len(bad) != 1 {
+	if bad := edgeCellMismatches(map[string]string{"md": "yes"}, edges); len(bad) != 1 {
 		t.Errorf("a yes row for a chunker with no edges gave %v, want one mismatch", bad)
 	}
 	if bad := edgeCellMismatches(map[string]string{"java": "no"}, edges); len(bad) != 1 {
 		t.Errorf("a no row for a chunker that records edges gave %v, want one mismatch", bad)
 	}
-	if bad := edgeCellMismatches(map[string]string{"java": "yes", "rb": "no"}, edges); len(bad) != 0 {
+	if bad := edgeCellMismatches(map[string]string{"java": "yes", "md": "no"}, edges); len(bad) != 0 {
 		t.Errorf("a correct table gave %v, want none", bad)
 	}
 }
