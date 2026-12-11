@@ -11,7 +11,7 @@ Every extension `RegisterAllChunkers` registers, and what indexes it. A test (`T
 | Language | Extensions | Chunker | Call edges |
 |---|---|---|---|
 | Go | `.go` | Go (`go/ast`) | yes |
-| C | `.c` | tree-sitter | no |
+| C | `.c` | tree-sitter | yes |
 | C++ | `.cpp` `.cxx` `.cc` `.hpp` `.hxx` `.hh` `.h` | tree-sitter | no |
 | C# | `.cs` | tree-sitter | yes |
 | Java | `.java` | tree-sitter | yes |
