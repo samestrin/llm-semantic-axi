@@ -1000,15 +1000,6 @@ func countedFunction(path string) semantic.Chunk {
 	return c
 }
 
-func hasWindow(chunks []semantic.Chunk) bool {
-	for _, c := range chunks {
-		if c.Type == semantic.ChunkFile {
-			return true
-		}
-	}
-	return false
-}
-
 // Defends the parse budget against being spent twice (debt row
 // 1b9c0cf6ae4f7306): ExtractRefs chunked every file that had a text window
 // once more to tell a clean parse from a failed one, so each such file was
@@ -1101,6 +1092,14 @@ func TestFallback_ParseOutcomesStayBounded(t *testing.T) {
 	}
 	if n := len(fc.parses); n != 0 {
 		t.Errorf("kept %d parse outcomes after ExtractRefs read the only one, want 0", n)
+	}
+
+	plain := WithFallback(&stubChunker{chunks: []semantic.Chunk{countedFunction("x.stub")}})
+	if _, _, err := plain.ChunkWithFallback("x.stub", []byte(countedSource)); err != nil {
+		t.Fatalf("ChunkWithFallback: %v", err)
+	}
+	if n := len(plain.parses); n != 0 {
+		t.Errorf("kept %d parse outcomes for a chunker that extracts no refs, want 0: nothing would read them", n)
 	}
 }
 
