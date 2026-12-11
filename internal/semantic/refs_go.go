@@ -55,7 +55,7 @@ func (c *GoChunker) ExtractRefs(path string, content []byte, chunks []Chunk) ([]
 	receivers := map[int]string{}
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil && len(fn.Recv.List) > 0 && len(fn.Recv.List[0].Names) > 0 {
-			receivers[fset.Position(fn.Pos()).Line] = fn.Recv.List[0].Names[0].Name
+			receivers[fset.PositionFor(fn.Pos(), false).Line] = fn.Recv.List[0].Names[0].Name
 		}
 	}
 
@@ -74,7 +74,7 @@ func (c *GoChunker) ExtractRefs(path string, content []byte, chunks []Chunk) ([]
 				return false
 			}
 
-			pos := fset.Position(n.Pos())
+			pos := fset.PositionFor(n.Pos(), false)
 			if pos.Line < startLine || pos.Line > endLine {
 				return true // outside this chunk, keep walking
 			}

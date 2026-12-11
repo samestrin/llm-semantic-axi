@@ -255,3 +255,53 @@ func g() {
 		t.Errorf("edges =\n%+v\nwant (the old chunker's)\n%+v", got, want)
 	}
 }
+
+// TestGoChunker_LineDirectiveKeepsPhysicalLines defends the window pass, which
+// reads chunk line ranges as physical lines, against a //line directive. With
+// fset.Position the var chunk was stored at the directive's adjusted lines 2-4
+// while its text came from physical lines 4-6, so the directive itself fell
+// into no chunk and the ranges named the wrong text. Each non-blank line must
+// be the text at its place in the chunk whose range holds it, and the call in
+// F must still be recorded against F.
+func TestGoChunker_LineDirectiveKeepsPhysicalLines(t *testing.T) {
+	src := "package p\n//line generated.go:1\n\nvar (\n\tX = 1\n)\n\nfunc F() {\n\tG()\n}\n"
+	c := NewGoChunker()
+	chunks, err := c.Chunk("/x/p.go", []byte(src))
+	if err != nil {
+		t.Fatalf("Chunk: %v", err)
+	}
+	for i, line := range strings.Split(src, "\n") {
+		n := i + 1
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		found := false
+		for _, ch := range chunks {
+			if ch.StartLine <= n && n <= ch.EndLine {
+				lines := strings.Split(ch.Content, "\n")
+				if k := n - ch.StartLine; k < len(lines) && lines[k] == line {
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Errorf("line %d %q is not the text at that line of any chunk claiming it: %+v", n, line, chunks)
+		}
+	}
+
+	refs, err := c.ExtractRefs("/x/p.go", []byte(src), chunks)
+	if err != nil {
+		t.Fatalf("ExtractRefs: %v", err)
+	}
+	var called bool
+	for _, r := range refs {
+		for _, ch := range chunks {
+			if ch.ID == r.ChunkID && ch.Name == "F" && r.RefType == RefCalls && r.RefName == "G" {
+				called = true
+			}
+		}
+	}
+	if !called {
+		t.Errorf("F's call to G not recorded: %+v", refs)
+	}
+}

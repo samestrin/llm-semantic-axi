@@ -59,6 +59,9 @@ func (c *GoChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 	// they become text windows; without them a search for those lines finds
 	// nothing although they are in the file. ExtractRefs skips every ChunkFile
 	// chunk, so neither the windows nor the const and var chunks add an edge.
+	// Every line here comes from fset.PositionFor(pos, false), the physical
+	// line: a //line directive would otherwise shift a chunk's range off the
+	// text it holds, and the window pass reads ranges as physical lines.
 	generic := c.generic
 	if generic == nil { // a zero GoChunker{}
 		generic = NewGenericChunker(GenericMaxChunkSize)
@@ -85,8 +88,8 @@ func (c *GoChunker) extractFunction(fset *token.FileSet, fn *ast.FuncDecl, path 
 		FilePath:  path,
 		Language:  "go",
 		Name:      fn.Name.Name,
-		StartLine: fset.Position(fn.Pos()).Line,
-		EndLine:   fset.Position(fn.End()).Line,
+		StartLine: fset.PositionFor(fn.Pos(), false).Line,
+		EndLine:   fset.PositionFor(fn.End(), false).Line,
 	}
 
 	// Determine if this is a method or function
@@ -103,11 +106,11 @@ func (c *GoChunker) extractFunction(fset *token.FileSet, fn *ast.FuncDecl, path 
 	startPos := fn.Pos()
 	if fn.Doc != nil {
 		startPos = fn.Doc.Pos()
-		chunk.StartLine = fset.Position(startPos).Line
+		chunk.StartLine = fset.PositionFor(startPos, false).Line
 	}
 
-	startOffset := fset.Position(startPos).Offset
-	endOffset := fset.Position(fn.End()).Offset
+	startOffset := fset.PositionFor(startPos, false).Offset
+	endOffset := fset.PositionFor(fn.End(), false).Offset
 	if startOffset >= 0 && endOffset <= len(content) {
 		chunk.Content = string(content[startOffset:endOffset])
 	}
@@ -124,8 +127,8 @@ func (c *GoChunker) extractType(fset *token.FileSet, decl *ast.GenDecl, ts *ast.
 		FilePath:  path,
 		Language:  "go",
 		Name:      ts.Name.Name,
-		StartLine: fset.Position(ts.Pos()).Line,
-		EndLine:   fset.Position(ts.End()).Line,
+		StartLine: fset.PositionFor(ts.Pos(), false).Line,
+		EndLine:   fset.PositionFor(ts.End(), false).Line,
 	}
 
 	// Determine type kind
@@ -145,14 +148,14 @@ func (c *GoChunker) extractType(fset *token.FileSet, decl *ast.GenDecl, ts *ast.
 	startPos := ts.Pos()
 	if decl.Doc != nil {
 		startPos = decl.Doc.Pos()
-		chunk.StartLine = fset.Position(startPos).Line
+		chunk.StartLine = fset.PositionFor(startPos, false).Line
 	} else if ts.Doc != nil {
 		startPos = ts.Doc.Pos()
-		chunk.StartLine = fset.Position(startPos).Line
+		chunk.StartLine = fset.PositionFor(startPos, false).Line
 	}
 
-	startOffset := fset.Position(startPos).Offset
-	endOffset := fset.Position(ts.End()).Offset
+	startOffset := fset.PositionFor(startPos, false).Offset
+	endOffset := fset.PositionFor(ts.End(), false).Offset
 	if startOffset >= 0 && endOffset <= len(content) {
 		chunk.Content = string(content[startOffset:endOffset])
 	}
@@ -186,12 +189,12 @@ func (c *GoChunker) extractValues(fset *token.FileSet, decl *ast.GenDecl, path s
 		Type:      ChunkFile,
 		Name:      name,
 		Signature: decl.Tok.String() + " " + name,
-		StartLine: fset.Position(startPos).Line,
-		EndLine:   fset.Position(decl.End()).Line,
+		StartLine: fset.PositionFor(startPos, false).Line,
+		EndLine:   fset.PositionFor(decl.End(), false).Line,
 	}
 
-	startOffset := fset.Position(startPos).Offset
-	endOffset := fset.Position(decl.End()).Offset
+	startOffset := fset.PositionFor(startPos, false).Offset
+	endOffset := fset.PositionFor(decl.End(), false).Offset
 	if startOffset >= 0 && endOffset <= len(content) {
 		chunk.Content = string(content[startOffset:endOffset])
 	}
