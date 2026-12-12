@@ -1,10 +1,12 @@
 package treesitter
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
 )
@@ -32,6 +34,23 @@ const fallbackMaxChunkSize = semantic.GenericMaxChunkSize
 type Fallback struct {
 	inner   semantic.Chunker
 	generic *semantic.GenericChunker
+
+	mu     sync.Mutex
+	parses map[string]parseOutcome // by path, from ChunkWithFallback to ExtractRefs
+}
+
+// maxParseOutcomes bounds the parse outcomes a Fallback keeps. An outcome is
+// read and dropped by ExtractRefs, but a caller that never extracts refs never
+// reads it; past the bound one is dropped, and ExtractRefs parses that file
+// again.
+const maxParseOutcomes = 1024
+
+// parseOutcome is what ChunkWithFallback learned from the inner chunker about
+// one content of a file, kept so that ExtractRefs need not parse it again.
+type parseOutcome struct {
+	sum     [sha256.Size]byte
+	failed  bool
+	windows map[string]bool // IDs of the text windows the inner chunker made itself
 }
 
 var _ semantic.RefExtractor = (*Fallback)(nil)
@@ -81,9 +100,65 @@ func (f *Fallback) ChunkWithFallback(path string, content []byte) ([]semantic.Ch
 		reason = semantic.FallbackChunkerFailed
 		chunks = nil
 	}
-	chunks = append(chunks, f.windowUncovered(path, content, chunks)...)
+	windows := f.windowUncovered(path, content, chunks)
+	if _, refs := f.inner.(semantic.RefExtractor); refs && (hasWindow(chunks) || len(windows) > 0) {
+		f.remember(path, content, outcomeOf(chunks, err))
+	}
+	chunks = append(chunks, windows...)
 	sort.SliceStable(chunks, func(i, j int) bool { return chunks[i].StartLine < chunks[j].StartLine })
 	return chunks, reason, nil
+}
+
+// outcomeOf is the parse outcome of an inner chunker that returned inner and
+// err. Only the IDs of its own windows are kept: a window the wrapper added
+// starts on a line no inner chunk covers, so it never shares a named chunk's ID.
+func outcomeOf(inner []semantic.Chunk, err error) parseOutcome {
+	o := parseOutcome{failed: err != nil, windows: map[string]bool{}}
+	for _, c := range inner {
+		if c.Type == semantic.ChunkFile {
+			o.windows[c.ID] = true
+		}
+	}
+	return o
+}
+
+// remember keeps the parse outcome of path's content for ExtractRefs. Only a
+// file with a window, chunked by an inner chunker that extracts refs, is
+// remembered, since ExtractRefs parses no other.
+func (f *Fallback) remember(path string, content []byte, o parseOutcome) {
+	o.sum = sha256.Sum256(content)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.parses == nil {
+		f.parses = map[string]parseOutcome{}
+	}
+	if _, ok := f.parses[path]; !ok && len(f.parses) >= maxParseOutcomes {
+		for p := range f.parses {
+			delete(f.parses, p)
+			break
+		}
+	}
+	f.parses[path] = o
+}
+
+// recall returns and drops the parse outcome remembered for path, if it was
+// for this content.
+func (f *Fallback) recall(path string, content []byte) (parseOutcome, bool) {
+	f.mu.Lock()
+	o, ok := f.parses[path]
+	delete(f.parses, path)
+	f.mu.Unlock()
+	return o, ok && o.sum == sha256.Sum256(content)
+}
+
+// hasWindow reports whether chunks hold a text window.
+func hasWindow(chunks []semantic.Chunk) bool {
+	for _, c := range chunks {
+		if c.Type == semantic.ChunkFile {
+			return true
+		}
+	}
+	return false
 }
 
 // dropCopies removes each chunk that repeats an earlier one exactly. A
@@ -138,7 +213,8 @@ func (f *Fallback) windowUncovered(path string, content []byte, chunks []semanti
 // parsed imports and top-level calls instead, so they are taken out and the
 // inner extractor sees the chunks it made itself: the edges are the ones the
 // file had before clean-parse windows existed. Telling the two cases apart
-// chunks the file once more with the inner chunker.
+// uses the parse outcome ChunkWithFallback remembered for this content, and
+// chunks the file once more with the inner chunker only when there is none.
 func (f *Fallback) ExtractRefs(path string, content []byte, chunks []semantic.Chunk) (refs []semantic.ChunkRef, err error) {
 	re, ok := f.inner.(semantic.RefExtractor)
 	if !ok {
@@ -156,24 +232,19 @@ func (f *Fallback) ExtractRefs(path string, content []byte, chunks []semantic.Ch
 // each window the inner chunker did not make itself. A file whose parse
 // failed keeps its windows, so no edge is read from code that did not parse.
 func (f *Fallback) withoutCleanWindows(path string, content []byte, chunks []semantic.Chunk) []semantic.Chunk {
-	hasWindow := false
-	for _, c := range chunks {
-		hasWindow = hasWindow || c.Type == semantic.ChunkFile
-	}
-	if !hasWindow {
+	o, ok := f.recall(path, content)
+	if !hasWindow(chunks) {
 		return chunks
 	}
-	inner, err := f.chunkInner(path, content)
-	if err != nil {
+	if !ok {
+		o = outcomeOf(f.chunkInner(path, content))
+	}
+	if o.failed {
 		return chunks
 	}
-	own := make(map[string]bool, len(inner))
-	for _, c := range inner {
-		own[c.ID] = true
-	}
-	kept := make([]semantic.Chunk, 0, len(inner))
+	kept := make([]semantic.Chunk, 0, len(chunks))
 	for _, c := range chunks {
-		if c.Type != semantic.ChunkFile || own[c.ID] {
+		if c.Type != semantic.ChunkFile || o.windows[c.ID] {
 			kept = append(kept, c)
 		}
 	}
