@@ -127,9 +127,11 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	// stored language of unchanged source, which raises it to 6 (EST-11754).
 	// Chunking Go's top-level const and var declarations and windowing its
 	// package clause, imports and stray comments adds chunks for unchanged Go
-	// source, which raises it to 7 (Epic 59 T2).
-	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 7 {
-		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 7", GotreesitterVersion, CurrentChunkingVersion)
+	// source, which raises it to 7 (Epic 59 T2). Dropping the PHP text window
+	// that holds only the <?php open tag removes a chunk for unchanged PHP
+	// source, which raises it to 8 (Epic 60 T1).
+	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 8 {
+		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 8", GotreesitterVersion, CurrentChunkingVersion)
 	}
 }
 
@@ -144,7 +146,9 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 // the windows Epic 57 T2 chunks for lines outside every named chunk; without the
 // version 6 bump, a version 5 index would keep its `kt` windows, which `search --lang
 // kotlin` misses; without the version 7 bump, a version 6 index would never gain the
-// Go const, var and window chunks Epic 59 T2 adds for unchanged Go files.
+// Go const, var and window chunks Epic 59 T2 adds for unchanged Go files; without the
+// version 8 bump, a version 7 index would keep the open-tag-only PHP windows Epic 60 T1
+// stops producing for unchanged PHP files.
 func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 	olds := []struct {
 		name   string
@@ -157,6 +161,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 		{"v4", false, LastIndex{ChunkingVersion: 4, ParserVersion: "v0.58.0"}, "chunking version 4 (gotreesitter v0.58.0)"},
 		{"v5", false, LastIndex{ChunkingVersion: 5, ParserVersion: "v0.58.0"}, "chunking version 5 (gotreesitter v0.58.0)"},
 		{"v6", false, LastIndex{ChunkingVersion: 6, ParserVersion: "v0.58.0"}, "chunking version 6 (gotreesitter v0.58.0)"},
+		{"v7", false, LastIndex{ChunkingVersion: 7, ParserVersion: "v0.58.0"}, "chunking version 7 (gotreesitter v0.58.0)"},
 	}
 	for name, newBackend := range chunkingBackends() {
 		for _, old := range olds {
@@ -193,7 +198,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 					if !errors.Is(err, ErrChunkingVersionMismatch) {
 						t.Fatalf("shipped binary on a version %d index: error = %v, want ErrChunkingVersionMismatch", recorded, err)
 					}
-					for _, want := range []string{old.want, "version 7 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
+					for _, want := range []string{old.want, "version 8 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
 						if !strings.Contains(err.Error(), want) {
 							t.Errorf("error %q does not name %q", err, want)
 						}
@@ -206,11 +211,40 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 				if _, err := shipped.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
 					t.Fatalf("Index(--force) error = %v", err)
 				}
-				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 7 || got.ParserVersion != "v0.58.0" {
-					t.Errorf("after --force: record = %+v, want chunking version 7 and parser v0.58.0", *got)
+				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 8 || got.ParserVersion != "v0.58.0" {
+					t.Errorf("after --force: record = %+v, want chunking version 8 and parser v0.58.0", *got)
 				}
 			})
 		}
+	}
+}
+
+// TestCheckStaleness_ShippedBinaryReportsAVersion7IndexStale defends the version 8
+// bump on the search side: a version 7 index holds the open-tag-only PHP windows Epic
+// 60 T1 no longer produces, so the binary as built reports it stale with reason
+// chunker_changed even at the indexed commit with a clean tree, where git alone would
+// call it fresh. Without the bump the index would read as fresh and the changed PHP
+// chunk set would surface only in a changelog note.
+func TestCheckStaleness_ShippedBinaryReportsAVersion7IndexStale(t *testing.T) {
+	chunk := Chunk{ID: "c1", FilePath: "/a.php", Name: "a.php", Type: ChunkFile, Language: "php", Content: "<?php"}
+	for name, newBackend := range chunkingBackends() {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := t.TempDir()
+			gitRun(t, repo, "init")
+			commitGoFile(t, repo, "one.go", "One")
+			b := newBackend(t)
+			mustCreate(t, b.storage, chunk)
+			mustSetLast(t, b.storage, LastIndex{Commit: gitHead(t, repo), IndexedAt: recordedIndexTime, Root: repo, ChunkingVersion: 7, ParserVersion: "v0.58.0"})
+
+			s := CheckStaleness(ctx, b.storage, repo)
+			if s.State != StalenessStale || s.Reason != StalenessReasonChunkerChanged {
+				t.Fatalf("State = %q, Reason = %q; want stale, %q", s.State, s.Reason, StalenessReasonChunkerChanged)
+			}
+			if s.IndexedChunkingVersion != 7 || s.CurrentChunkingVersion != 8 || s.LegacyChunking {
+				t.Errorf("versions = indexed %d, current %d, legacy %v; want 7, 8, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking)
+			}
+		})
 	}
 }
 
