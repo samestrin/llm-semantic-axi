@@ -23,6 +23,10 @@ type LexicalIndex struct {
 // Use ":memory:" for an in-memory index (useful for testing).
 // Parent directories are created if they don't exist.
 func NewLexicalIndex(dbPath string, embeddingDim int) (*LexicalIndex, error) {
+	return newLexicalIndex(dbPath, embeddingDim, sql.Open)
+}
+
+func newLexicalIndex(dbPath string, embeddingDim int, openDB func(string, string) (*sql.DB, error)) (*LexicalIndex, error) {
 	// Create parent directories if needed (skip for in-memory)
 	if dbPath != ":memory:" {
 		if err := CheckIndexPathNotSymlink(dbPath); err != nil {
@@ -34,7 +38,7 @@ func NewLexicalIndex(dbPath string, embeddingDim int) (*LexicalIndex, error) {
 		}
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := openDB("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
