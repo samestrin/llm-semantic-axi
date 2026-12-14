@@ -145,9 +145,12 @@ var _ semantic.RefExtractor = (*PHPChunker)(nil)
 // class or trait in the same file declares method f; the resolver links on f
 // alone, so any other f would be a guess. $this is not bound in a static
 // method or a static closure, and inside an anonymous class it names that
-// class. $f(), $obj->f(), new X(), parent::f(), Foo::f() and a namespaced
-// \f() or N\f() write no edge. Recursion writes no edge, as in every edge
-// language (see isRecursion).
+// class. $f(), new X() and a namespaced \f() or N\f() write no edge. Any
+// other call through an object or a scope ($obj->f(), parent::f(), Foo::f(),
+// or $this->f() for a method the class does not declare) writes no calls
+// edge, only a calls_by_name name match with its receiver text ($obj, parent,
+// Foo, $this). Recursion writes no edge, as in every edge language (see
+// isRecursion).
 //
 // A use statement imports each name by its last segment, the alias ignored,
 // and belongs to the file's first chunk, as in GoChunker; one inside a text
@@ -194,6 +197,9 @@ func (c *PHPChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, w
 			name := c.callName(child, nodeType, content, s)
 			if name != "" && s.fn != "" && !isRecursion(owners, s.fn, name) {
 				*refs = append(*refs, semantic.ChunkRef{ChunkID: s.fn, RefType: semantic.RefCalls, RefName: name})
+			}
+			if method, recv := c.receiverCall(child, nodeType, content); name == "" && method != "" && s.fn != "" {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: s.fn, RefType: semantic.RefCallsByName, RefName: method, Receiver: recv})
 			}
 
 		case "namespace_use_declaration":
@@ -284,6 +290,27 @@ func (c *PHPChunker) callName(call *gotreesitter.Node, nodeType string, content 
 		recv = "this"
 	}
 	return recv + "." + GetNodeText(name, content)
+}
+
+// receiverCall returns the method a call through an object or a scope names
+// ($obj->f(), $obj?->f(), Foo::f()) and the receiver text before it as
+// written ($obj, Foo), or "" for a bare call or a dynamic method name
+// ($obj->$m()).
+func (c *PHPChunker) receiverCall(call *gotreesitter.Node, nodeType string, content []byte) (method, recv string) {
+	field := "object"
+	switch nodeType {
+	case "member_call_expression", "nullsafe_member_call_expression":
+	case "scoped_call_expression":
+		field = "scope"
+	default:
+		return "", ""
+	}
+	name := GetChildByFieldName(call, "name", c.lang)
+	obj := GetChildByFieldName(call, field, c.lang)
+	if name == nil || name.Type(c.lang) != "name" || obj == nil {
+		return "", ""
+	}
+	return GetNodeText(name, content), GetNodeText(obj, content)
 }
 
 // declaredMethods returns the name of each method a class or trait body
