@@ -124,7 +124,9 @@ var _ semantic.RefExtractor = (*PythonChunker)(nil)
 // otherwise "call" everything they call.
 //
 // A call is recorded for a bare name (helper()) and for a self. or cls.
-// receiver (self.save()); other receivers name nothing the index can resolve.
+// receiver (self.save()); other receivers name nothing the index can resolve,
+// so a call through one (obj.get()) is a calls_by_name name match with its
+// receiver (receiverCall) instead.
 // A bare call is dropped when an enclosing function, lambda or comprehension
 // binds that name, or the class body the call sits directly in has bound it
 // before the call (see pythonFunctionScope and pythonClassScope), unless a
@@ -180,6 +182,19 @@ func (c *PythonChunker) visitRefs(node *gotreesitter.Node, content []byte, owner
 			}
 		} else if name != "" && !pythonScopeShadows(scopes, name, node.StartByte()) && !isRecursion(owners, id, name) {
 			*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+		}
+		if name == "" {
+			// A name match is attributed as a call is, but no binding
+			// shadows an attribute and the recursion rule does not
+			// apply: store.save() inside save is another object's save.
+			if method, receiver := c.receiverCall(node, content); method != "" {
+				if id == "" && innermostChunk(windows, nodeLine(node)) == "" {
+					id = owners[0].ID
+				}
+				if id != "" {
+					*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCallsByName, RefName: method, Receiver: receiver})
+				}
+			}
 		}
 
 	case "function_definition", "lambda":
@@ -653,6 +668,37 @@ func (c *PythonChunker) callName(call *gotreesitter.Node, content []byte) string
 		}
 	}
 	return ""
+}
+
+// receiverCall returns the method name and the receiver text of an attribute
+// call that callName does not record (obj.get(), a.b.get(),
+// self.cache.get()), which ExtractRefs stores as a calls_by_name name match.
+// It gives "" when the receiver is not a chain of names (a call result such
+// as super(), a subscript, any other expression), since following a call
+// chain is out of scope.
+func (c *PythonChunker) receiverCall(call *gotreesitter.Node, content []byte) (method, receiver string) {
+	fn := GetChildByFieldName(call, "function", c.lang)
+	if fn == nil || fn.Type(c.lang) != "attribute" {
+		return "", ""
+	}
+	obj := GetChildByFieldName(fn, "object", c.lang)
+	attr := GetChildByFieldName(fn, "attribute", c.lang)
+	if obj == nil || attr == nil || !c.nameChain(obj) {
+		return "", ""
+	}
+	return GetNodeText(attr, content), GetNodeText(obj, content)
+}
+
+// nameChain reports whether n is a name or an attribute of one (a.b.c).
+func (c *PythonChunker) nameChain(n *gotreesitter.Node) bool {
+	switch n.Type(c.lang) {
+	case "identifier":
+		return true
+	case "attribute":
+		obj := GetChildByFieldName(n, "object", c.lang)
+		return obj != nil && c.nameChain(obj)
+	}
+	return false
 }
 
 // importNames returns the names an import statement brings in: the last

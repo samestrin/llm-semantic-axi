@@ -58,7 +58,7 @@ func TestFormatCallers_Human(t *testing.T) {
 	var buf bytes.Buffer
 	edges := sampleEdges()[:1]
 
-	if err := formatCallers(&buf, io.Discard, "Process", edges, nil, nil, false, false, false); err != nil {
+	if err := formatCallers(&buf, io.Discard, "Process", edges, nil, nil, nil, false, false, false); err != nil {
 		t.Fatalf("formatCallers: %v", err)
 	}
 
@@ -73,7 +73,7 @@ func TestFormatCallers_Human(t *testing.T) {
 func TestFormatCallers_EmptyIsNotAnError(t *testing.T) {
 	var buf bytes.Buffer
 
-	if err := formatCallers(&buf, io.Discard, "Nobody", nil, nil, nil, false, false, false); err != nil {
+	if err := formatCallers(&buf, io.Discard, "Nobody", nil, nil, nil, nil, false, false, false); err != nil {
 		t.Fatalf("formatCallers with no results must not error: %v", err)
 	}
 
@@ -88,7 +88,7 @@ func TestFormatCallers_EmptyIsNotAnError(t *testing.T) {
 
 func TestFormatCallers_JSON(t *testing.T) {
 	var buf bytes.Buffer
-	if err := formatCallers(&buf, io.Discard, "Process", sampleEdges()[:1], nil, nil, true, false, false); err != nil {
+	if err := formatCallers(&buf, io.Discard, "Process", sampleEdges()[:1], nil, nil, nil, true, false, false); err != nil {
 		t.Fatalf("formatCallers: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestFormatCallers_JSON(t *testing.T) {
 
 func TestFormatCallers_MinDropsDetail(t *testing.T) {
 	var buf bytes.Buffer
-	if err := formatCallers(&buf, io.Discard, "Process", sampleEdges()[:1], nil, nil, false, true, false); err != nil {
+	if err := formatCallers(&buf, io.Discard, "Process", sampleEdges()[:1], nil, nil, nil, false, true, false); err != nil {
 		t.Fatalf("formatCallers: %v", err)
 	}
 

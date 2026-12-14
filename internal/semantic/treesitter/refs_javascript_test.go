@@ -69,7 +69,9 @@ func TestTSRefs_TSXComponentCallsAreRecorded(t *testing.T) {
 // Defends against an invented edge: a call whose callee has no name (a call
 // result, a computed member) is not recorded under some guessed name, nor is
 // a member call on any receiver but `this` (epic 03.1 T2), and arrow-function
-// chunks and default imports are attributed like any other.
+// chunks and default imports are attributed like any other. A member call on
+// a named receiver is a calls_by_name name match since epic 28.2 T2, never a
+// calls edge.
 func TestJSRefs_CalleesWithoutANameAreSkipped(t *testing.T) {
 	src := `import React from "react";
 import "./side-effect.js";
@@ -85,14 +87,17 @@ const run = () => {
 		"run imports react",
 		"run imports side-effect",
 		"run calls make",
+		"run calls_by_name get",
+		"run calls_by_name c",
 	)
 }
 
 // Defends against a guessed edge (epic 03.1 T2): the resolver links a call on
 // the text after its last dot, so `obj.get()` recorded under any name would
 // link to whichever lone chunk is called `get`, though nothing says obj is
-// that chunk's owner. Only a bare name or a `this.` receiver is recorded, in
-// both grammars.
+// that chunk's owner. Only a bare name or a `this.` receiver is a calls edge,
+// in both grammars; since epic 28.2 T2 a member call on another named
+// receiver is a calls_by_name name match, and a computed member is nothing.
 func TestJSRefs_OnlyBareAndThisCallsAreRecorded(t *testing.T) {
 	src := `function get() {}
 
@@ -122,6 +127,10 @@ class Store {
 				"load calls this.#drop",
 				"load calls this.get",
 				"load calls this.get",
+				"load calls_by_name get",
+				"load calls_by_name get",
+				"load calls_by_name get",
+				"load calls_by_name get",
 			)
 		})
 	}
@@ -214,18 +223,22 @@ func TestJSRefs_RequireRecordsImportsNotCalls(t *testing.T) {
 		"loadConfig imports fs",
 		"loadConfig imports io",
 		"loadConfig imports a",
+		// io.read(helper) is a member call: a name match (epic 28.2 T2).
+		"loadConfig calls_by_name read",
 	)
 }
 
 // Defends debt row 4806efa8cea3005f (epic 37 T2): dynamic `import("./m.js")`
 // wrote no edge at all, so a code-split module never appeared in `refs`. A
 // static argument records an `imports` edge; the surrounding call chain
-// (`.then(m => m.go())`) still records nothing it cannot name.
+// (`.then(m => m.go())`) still records no calls edge: `.then` is on a call
+// result, and `m.go()` is a calls_by_name name match (epic 28.2 T2).
 func TestJSRefs_DynamicImportRecordsImports(t *testing.T) {
 	src := readTestFile(t, "javascript", "dynamic-import.js")
 	assertRows(t, refRows(t, "dynamic-import.js", string(src)),
 		"boot imports m",
 		"boot imports react",
+		"boot calls_by_name go",
 	)
 }
 
@@ -277,6 +290,8 @@ function f() {
 // does a `require` reached through an object. None of them may fall back to
 // `calls require` or `calls import`. A call inside the argument is still a
 // call and keeps its edge: the module-load branch must not swallow the walk.
+// `obj.require("x")` is a member call, so since epic 28.2 T2 it is a
+// calls_by_name name match, still never an imports or calls edge.
 func TestJSRefs_NonStaticModuleLoadsRecordNothing(t *testing.T) {
 	src := `function f() {
     require(x);
@@ -297,6 +312,7 @@ func TestJSRefs_NonStaticModuleLoadsRecordNothing(t *testing.T) {
 			assertRows(t, refRows(t, path, src),
 				"f calls getPath",
 				"f calls getPath",
+				"f calls_by_name require",
 			)
 		})
 	}

@@ -306,6 +306,9 @@ func buildCallersArgs(args map[string]interface{}) []string {
 	if collection, ok := args["collection"].(string); ok && collection != "" {
 		cmdArgs = append(cmdArgs, "--collection", collection)
 	}
+	if getBool(args, "resolved_only") {
+		cmdArgs = append(cmdArgs, "--resolved-only")
+	}
 	if symbol, ok := args["symbol"].(string); ok && symbol != "" {
 		cmdArgs = withPositionals(cmdArgs, symbol)
 	}

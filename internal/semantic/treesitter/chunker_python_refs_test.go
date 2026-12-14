@@ -131,8 +131,10 @@ func TestPythonRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	got := storedRefs(t, storage)
 	want := map[string][]string{
 		// Top-level imports go to the file's first chunk, as GoChunker does.
-		"top":       {"calls:helper", "calls:load", "imports:load", "imports:path", "imports:save"},
-		"decorated": {"calls:helper", "calls:register"},
+		"top": {"calls:helper", "calls:load", "imports:load", "imports:path", "imports:save"},
+		// app.route is a call through another object: a name match
+		// (epic 28.2 T2), never a calls edge.
+		"decorated": {"calls:helper", "calls:register", "calls_by_name:route"},
 		"Repo":      {},
 		"get":       {"calls:helper", "calls:self.fetch"},
 		"make":      {"calls:cls.build"},
@@ -299,8 +301,10 @@ class Box:
 		t.Fatal("precondition: the lone get chunk must be indexed")
 	}
 	// Only the calls that name a real target: the bare names factory and
-	// getattr (a genuine call to the builtin), never get.
-	if want := "calls:factory,calls:getattr"; strings.Join(got["user"], ",") != want {
+	// getattr (a genuine call to the builtin), never get. obj.get(),
+	// obj.a.get() and self.cache.get() are name matches (epic 28.2 T2),
+	// which the resolver never links; the subscript calls are nothing.
+	if want := "calls:factory,calls:getattr,calls_by_name:get,calls_by_name:get,calls_by_name:get"; strings.Join(got["user"], ",") != want {
 		t.Errorf("user edges = %v, want %s", got["user"], want)
 	}
 	// self.get() is resolvable, so it is still recorded.
@@ -1003,8 +1007,13 @@ def delete(url: _t.UriType, **kwargs: Unpack[_t.RequestKwargs]) -> Response:
 
 	got := storedRefs(t, storage)
 	for _, caller := range []string{"get", "options", "head", "post", "put", "patch", "delete"} {
-		if edges := got[caller]; len(edges) != 1 || edges[0] != "calls:request" {
-			t.Errorf("%s edges = %v, want its direct request call", caller, edges)
+		want := "calls:request"
+		if caller == "head" {
+			// kwargs.setdefault() is a name match (epic 28.2 T2), not a call edge.
+			want += ",calls_by_name:setdefault"
+		}
+		if edges := strings.Join(got[caller], ","); edges != want {
+			t.Errorf("%s edges = %v, want %s", caller, edges, want)
 		}
 	}
 	chunks, err := storage.List(context.Background(), semantic.ListOptions{})

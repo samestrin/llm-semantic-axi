@@ -26,6 +26,18 @@ func TestBuildCallersArgs(t *testing.T) {
 			},
 			want: []string{"callers", "--storage", "qdrant", "--collection", "code", "--", "ResolveRefs"},
 		},
+		{
+			// Epic 28.2 T5: resolved_only forwards --resolved-only, which hides
+			// the by_name name matches.
+			name: "resolved only",
+			args: map[string]interface{}{"symbol": "ResolveRefs", "resolved_only": true},
+			want: []string{"callers", "--resolved-only", "--", "ResolveRefs"},
+		},
+		{
+			name: "resolved only false adds no flag",
+			args: map[string]interface{}{"symbol": "ResolveRefs", "resolved_only": false},
+			want: []string{"callers", "--", "ResolveRefs"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -100,6 +112,12 @@ func TestCallersToolDefinition(t *testing.T) {
 
 	if _, ok := schema.Properties["symbol"]; !ok {
 		t.Errorf("callers schema is missing the symbol property: %v", schema.Properties)
+	}
+
+	// Epic 28.2 T5: an MCP client can only ask for the resolved answer alone
+	// if the schema offers the parameter.
+	if p, ok := schema.Properties["resolved_only"]; !ok || p["type"] != "boolean" {
+		t.Errorf("callers schema does not list a boolean resolved_only: %v", schema.Properties)
 	}
 
 	requiresSymbol := false

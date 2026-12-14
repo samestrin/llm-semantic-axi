@@ -12,7 +12,8 @@ import (
 // Foo() (a constructor call, recorded like any bare call), a this. call to a
 // method of the caller's own class, imports (a plain path, an alias, a
 // wildcard), and the calls that must write no edge: one in an init block, one
-// in a property initialiser, obj.f(), and this.f() recursion.
+// in a property initialiser and this.f() recursion. obj.f() is a
+// calls_by_name name match, not a calls edge (epic 28.2).
 const kotlinRefsFixture = `import a.b.Loader
 import a.b.Saver as Store
 import a.c.*
@@ -61,8 +62,9 @@ func TestKotlinRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		// Imports go to the file's first chunk, named by the last segment,
 		// the alias ignored; the wildcard names nothing.
 		"Repo": {"imports:Loader", "imports:Saver"},
-		// obj.other() is a call through another object (epic 28.2).
-		"get": {"calls:Foo", "calls:helper", "calls:this.fetch"},
+		// obj.other() is a call through another object: a name match
+		// (epic 28.2), never a calls edge.
+		"get": {"calls:Foo", "calls:helper", "calls:this.fetch", "calls_by_name:other"},
 		// this.fetch() inside fetch and helper() inside helper are recursion.
 		"fetch":  {},
 		"helper": {},
@@ -220,7 +222,9 @@ func TestKotlinRefs_RecursionRecordsNoSelfEdge(t *testing.T) {
 // Defends recording this.f only when the caller's own class holds a method
 // f: the resolver links this.f to any lone kotlin chunk named f, a free
 // function or another class's method. A secondary constructor is a caller of
-// its own, and its constructor delegation this(...) is not a call.
+// its own, and its constructor delegation this(...) is not a call. Every
+// this.g() that writes no calls edge is a calls_by_name name match instead
+// (epic 28.2), which the resolver never links.
 func TestKotlinRefs_ThisCallNeedsAMethodInTheCallersClass(t *testing.T) {
 	cases := map[string]string{
 		"sameClass":   "class A {\n    fun f() {\n        this.g()\n    }\n\n    fun g() {}\n}\n",
@@ -235,12 +239,12 @@ func TestKotlinRefs_ThisCallNeedsAMethodInTheCallersClass(t *testing.T) {
 	}
 	want := map[string]string{
 		"sameClass": "f calls:this.g", "object": "f calls:this.g", "companion": "f calls:this.g",
-		"otherClass": "", "freeFun": "",
+		"otherClass": "f calls_by_name:g", "freeFun": "f calls_by_name:g",
 		// this inside B is a B, which has no g.
-		"nested":      "",
+		"nested":      "f calls_by_name:g",
 		"constructor": "A calls:this.g,A calls:setup",
 		// Only a plain this names the caller's own class.
-		"labelled": "", "chained": "",
+		"labelled": "f calls_by_name:g", "chained": "f calls_by_name:g,f calls_by_name:g",
 	}
 	for name, src := range cases {
 		if got := strings.Join(kotlinRefStrings(t, src), ","); got != want[name] {
@@ -253,8 +257,9 @@ func TestKotlinRefs_ThisCallNeedsAMethodInTheCallersClass(t *testing.T) {
 // Kotlin keeps it: an ordinary lambda keeps this, but inside an object
 // expression, a receiver lambda, an extension function (member, top-level or
 // local), an anonymous function or a local class, this is another object, so
-// this.g() there must write no edge even though the caller's class has a g.
-// A bare g() in the same places is still recorded, like any bare call.
+// this.g() there must write no calls edge even though the caller's class has
+// a g; it is a calls_by_name name match (epic 28.2), as is xs.forEach {}. A
+// bare g() in the same places is still recorded, like any bare call.
 func TestKotlinRefs_ThisIsTheCallersClassOnlyOutsideRebindingScopes(t *testing.T) {
 	wrap := func(body string) string {
 		return "class A {\n    fun f(xs: List<Int>, x: B) {\n" + body + "\n    }\n\n    fun g() {}\n}\n"
@@ -279,14 +284,17 @@ func TestKotlinRefs_ThisIsTheCallersClassOnlyOutsideRebindingScopes(t *testing.T
 		"initBlock":       "class A {\n    init {\n        g()\n        this.g()\n    }\n\n    fun g() {}\n}\n",
 	}
 	want := map[string]string{
-		"lambda": "f calls:this.g", "lambdaArg": "f calls:this.g", "letLambda": "f calls:this.g",
+		"lambda": "f calls_by_name:forEach,f calls:this.g", "lambdaArg": "f calls_by_name:map,f calls:this.g",
+		"letLambda": "f calls_by_name:let,f calls:this.g",
 		// A local non-extension function keeps the enclosing this.
 		"localFun": "f calls:this.g",
 		// with(x) and html {} are bare calls themselves.
-		"with": "f calls:with", "dsl": "f calls:html,f calls:body", "lambdaInWith": "f calls:with",
-		"apply": "", "run": "",
-		"objectExpr": "", "localExt": "", "localClass": "", "anonymous": "",
-		"memberExtension": "", "topExtension": "",
+		"with": "f calls:with,f calls_by_name:g", "dsl": "f calls:html,f calls:body,f calls_by_name:g",
+		"lambdaInWith": "f calls:with,f calls_by_name:forEach,f calls_by_name:g",
+		"apply":        "f calls_by_name:apply,f calls_by_name:g", "run": "f calls_by_name:run,f calls_by_name:g",
+		"objectExpr": "f calls_by_name:g", "localExt": "f calls_by_name:g",
+		"localClass": "f calls_by_name:g", "anonymous": "f calls_by_name:g",
+		"memberExtension": "f calls_by_name:g", "topExtension": "f calls_by_name:g",
 		"bareInReceiver": "f calls:with,f calls:g",
 		// An init block is no function: neither call has a caller.
 		"initBlock": "",
