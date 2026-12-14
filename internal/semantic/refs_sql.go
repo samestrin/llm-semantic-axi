@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS chunk_refs (
 	ref_name TEXT NOT NULL,
 	ref_base_name TEXT,
 	ref_target_id TEXT,
+	receiver TEXT,
 	FOREIGN KEY (chunk_id) REFERENCES chunks(id) ON DELETE CASCADE
 );`
 
@@ -61,6 +62,9 @@ func initChunkRefsTables(db *sql.DB) error {
 		return err
 	}
 	if err := migrateRefBaseNameColumn(db); err != nil {
+		return err
+	}
+	if err := migrateRefReceiverColumn(db); err != nil {
 		return err
 	}
 	_, err := db.Exec(chunkRefsIndexDDL)
@@ -100,6 +104,22 @@ func migrateRefBaseNameColumn(db *sql.DB) error {
 	return err
 }
 
+// migrateRefReceiverColumn adds receiver to databases written before
+// calls_by_name existed. Every row already stored is another ref type, which
+// has no receiver, so there is nothing to backfill.
+func migrateRefReceiverColumn(db *sql.DB) error {
+	var count int
+	err := db.QueryRow(`
+		SELECT COUNT(*) FROM pragma_table_info('chunk_refs')
+		WHERE name = 'receiver'
+	`).Scan(&count)
+	if err != nil || count > 0 {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE chunk_refs ADD COLUMN receiver TEXT`)
+	return err
+}
+
 // storeRefsSQL inserts references in a single transaction, deriving the base
 // name each edge will later be resolved on.
 func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
@@ -114,8 +134,8 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 	defer tx.Rollback()
 
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO chunk_refs (chunk_id, ref_type, ref_name, ref_base_name, ref_target_id)
-		VALUES (?, ?, ?, ?, ?)
+		INSERT INTO chunk_refs (chunk_id, ref_type, ref_name, ref_base_name, ref_target_id, receiver)
+		VALUES (?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return err
@@ -124,7 +144,7 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 
 	for _, ref := range refs {
 		_, err = stmt.ExecContext(ctx, ref.ChunkID, string(ref.RefType), ref.RefName,
-			baseRefName(ref.RefName), nullableString(ref.RefTargetID))
+			baseRefName(ref.RefName), nullableString(ref.RefTargetID), nullableString(ref.Receiver))
 		if err != nil {
 			return err
 		}
@@ -133,7 +153,7 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 	return tx.Commit()
 }
 
-const refColumns = `chunk_id, ref_type, ref_name, COALESCE(ref_target_id, '')`
+const refColumns = `chunk_id, ref_type, ref_name, COALESCE(ref_target_id, ''), COALESCE(receiver, '')`
 
 func queryRefsSQL(ctx context.Context, db *sql.DB, query string, args ...interface{}) ([]ChunkRef, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
@@ -145,7 +165,7 @@ func queryRefsSQL(ctx context.Context, db *sql.DB, query string, args ...interfa
 	var refs []ChunkRef
 	for rows.Next() {
 		var r ChunkRef
-		if err := rows.Scan(&r.ChunkID, &r.RefType, &r.RefName, &r.RefTargetID); err != nil {
+		if err := rows.Scan(&r.ChunkID, &r.RefType, &r.RefName, &r.RefTargetID, &r.Receiver); err != nil {
 			return nil, err
 		}
 		refs = append(refs, r)
@@ -211,7 +231,8 @@ func getCallersByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdg
 
 // getRefsByNameSQL returns the edges leaving any chunk with this name, each
 // carrying the location of the chunk it points at. Unresolved edges are kept
-// and carry no location.
+// and carry no location. A calls_by_name row is a name match, not an edge, so
+// it is left out: refs stays the resolved and typed-edge view.
 func getRefsByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, error) {
 	return queryRefEdgesSQL(ctx, db, `
 		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.ref_target_id, ''),
@@ -220,13 +241,14 @@ func getRefsByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, 
 		FROM chunk_refs r
 		LEFT JOIN chunks t ON t.id = r.ref_target_id
 		WHERE r.chunk_id IN (SELECT id FROM chunks WHERE name = ?)
+		  AND r.ref_type <> '`+string(RefCallsByName)+`'
 		ORDER BY r.ref_type, r.ref_name
 	`, name)
 }
 
 // symbolLanguagesSQL returns the languages chunks with this name are indexed
-// in, each with whether any edge, and any call edge, leaves a chunk of that
-// language, and whether every chunk with the name in that language is a file
+// in, each with whether any edge refs lists (calls_by_name is not one), and
+// any call edge, leaves a chunk of that language, and whether every chunk with the name in that language is a file
 // chunk, which refTargetEligibleSQL never links to and no chunker records an
 // edge from.
 //
@@ -237,7 +259,8 @@ func symbolLanguagesSQL(ctx context.Context, db *sql.DB, name string) ([]SymbolL
 	rows, err := db.QueryContext(ctx, `
 		SELECT COALESCE(c.language, ''),
 		       EXISTS (SELECT 1 FROM chunk_refs r JOIN chunks e ON e.id = r.chunk_id
-		               WHERE COALESCE(e.language, '') = COALESCE(c.language, '')),
+		               WHERE r.ref_type <> '`+string(RefCallsByName)+`'
+		                 AND COALESCE(e.language, '') = COALESCE(c.language, '')),
 		       EXISTS (SELECT 1 FROM chunk_refs r JOIN chunks e ON e.id = r.chunk_id
 		               WHERE r.ref_type = '`+string(RefCalls)+`'
 		                 AND COALESCE(e.language, '') = COALESCE(c.language, '')),
@@ -302,7 +325,9 @@ func languageFamilySQL(expr string) string {
 
 // resolveRefsSQL links stored references to the chunks they name.
 //
-// Three rules make the result trustworthy. A reference whose target chunk has
+// Four rules make the result trustworthy. A calls_by_name row is a name match
+// through a receiver whose type is unknown, so it is never linked, and a link
+// on one, however it got there, is cleared. A reference whose target chunk has
 // disappeared is unlinked first, so a rename cannot leave an edge pointing at a
 // chunk that no longer exists. An imports edge names a module or package, and
 // a module has no chunk, so it never resolves: `import debounce from
@@ -319,7 +344,7 @@ func resolveRefsSQL(ctx context.Context, db *sql.DB) error {
 		UPDATE chunk_refs
 		SET ref_target_id = NULL
 		WHERE ref_target_id IS NOT NULL
-		  AND (ref_type = '`+string(RefImports)+`'
+		  AND (ref_type IN ('`+string(RefImports)+`', '`+string(RefCallsByName)+`')
 		       OR NOT EXISTS (SELECT 1 FROM chunks c WHERE c.id = chunk_refs.ref_target_id))
 	`)
 	if err != nil {
@@ -335,7 +360,7 @@ func resolveRefsSQL(ctx context.Context, db *sql.DB) error {
 			  AND `+refTargetEligibleSQL+`
 		)
 		WHERE ref_target_id IS NULL
-		  AND ref_type <> '`+string(RefImports)+`'
+		  AND ref_type NOT IN ('`+string(RefImports)+`', '`+string(RefCallsByName)+`')
 	`)
 	if err != nil {
 		return err
