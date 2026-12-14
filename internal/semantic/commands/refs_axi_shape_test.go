@@ -168,7 +168,7 @@ func TestCallersAndRefsJSONKeepCountAndFullFields(t *testing.T) {
 	withPlain(t)
 
 	var callers bytes.Buffer
-	if err := formatCallers(&callers, io.Discard, "Process", sampleEdges()[:1], nil, nil, true, false, false); err != nil {
+	if err := formatCallers(&callers, io.Discard, "Process", sampleEdges()[:1], nil, nil, nil, true, false, false); err != nil {
 		t.Fatalf("formatCallers: %v", err)
 	}
 	var payload struct {
@@ -222,7 +222,7 @@ func TestCallersAndRefsMinUnderTOONStateTotal(t *testing.T) {
 	withAXI(t)
 
 	var callers bytes.Buffer
-	if err := formatCallers(&callers, io.Discard, "Process", sampleEdges()[:1], nil, nil, false, true, false); err != nil {
+	if err := formatCallers(&callers, io.Discard, "Process", sampleEdges()[:1], nil, nil, nil, false, true, false); err != nil {
 		t.Fatalf("formatCallers: %v", err)
 	}
 	if !strings.Contains(callers.String(), "total: 1\n") || strings.Contains(callers.String(), "count:") {

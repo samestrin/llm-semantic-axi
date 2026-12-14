@@ -44,6 +44,11 @@ func (s *QdrantStorage) GetRefsByName(ctx context.Context, name string) ([]RefEd
 	return s.parallelFTS.GetRefsByName(ctx, name)
 }
 
+// GetNameMatchesByName returns the calls_by_name rows naming this method.
+func (s *QdrantStorage) GetNameMatchesByName(ctx context.Context, name string) ([]RefEdge, error) {
+	return s.parallelFTS.GetNameMatchesByName(ctx, name)
+}
+
 // SymbolLanguages reports the languages a symbol is indexed in.
 func (s *QdrantStorage) SymbolLanguages(ctx context.Context, name string) ([]SymbolLanguage, error) {
 	return s.parallelFTS.SymbolLanguages(ctx, name)

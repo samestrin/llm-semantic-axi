@@ -72,6 +72,9 @@ type failingLangs struct{ semantic.RefStorage }
 func (failingLangs) GetCallersByName(context.Context, string) ([]semantic.RefEdge, error) {
 	return nil, nil
 }
+func (failingLangs) GetNameMatchesByName(context.Context, string) ([]semantic.RefEdge, error) {
+	return nil, nil
+}
 func (failingLangs) GetRefsByName(context.Context, string) ([]semantic.RefEdge, error) {
 	return nil, nil
 }
@@ -132,6 +135,9 @@ func TestZeroEdgeDiagnosisRunsOnlyWhereItsResultIsPrinted(t *testing.T) {
 type importsOnly struct{ semantic.RefStorage }
 
 func (importsOnly) GetCallersByName(context.Context, string) ([]semantic.RefEdge, error) {
+	return nil, nil
+}
+func (importsOnly) GetNameMatchesByName(context.Context, string) ([]semantic.RefEdge, error) {
 	return nil, nil
 }
 func (importsOnly) GetRefsByName(context.Context, string) ([]semantic.RefEdge, error) {
