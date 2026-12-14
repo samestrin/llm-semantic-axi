@@ -17,7 +17,7 @@ var callsByNameChunks = []Chunk{
 }
 
 // callsByNameRefs stores the receiver call with a target already set, as a
-// careless writer might: resolving must clear it, not keep it.
+// careless writer might: storing must drop it, not keep it.
 var callsByNameRefs = []ChunkRef{
 	{ChunkID: "run", RefType: RefCallsByName, RefName: "Save", Receiver: "s.store", RefTargetID: "save"},
 	{ChunkID: "run", RefType: RefCalls, RefName: "Helper"},
@@ -35,6 +35,22 @@ func assertCallsByNameRoundTrip(t *testing.T, rs RefStorage) {
 	if err := rs.StoreRefs(ctx, callsByNameRefs); err != nil {
 		t.Fatalf("StoreRefs: %v", err)
 	}
+
+	// Before any resolve pass: the link the writer supplied is not stored, so
+	// a resolve that fails or never runs cannot leave a false caller behind.
+	stored, err := rs.GetRefs(ctx, "run")
+	if err != nil {
+		t.Fatalf("GetRefs before resolve: %v", err)
+	}
+	for _, r := range stored {
+		if r.RefType == RefCallsByName && r.RefTargetID != "" {
+			t.Errorf("StoreRefs kept the calls_by_name link to %q; it must store none", r.RefTargetID)
+		}
+	}
+	if got, err := rs.GetCallers(ctx, "save"); err != nil || len(got) != 0 {
+		t.Errorf("GetCallers(save) before resolve = %+v, %v; want none", got, err)
+	}
+
 	if err := rs.ResolveRefs(ctx); err != nil {
 		t.Fatalf("ResolveRefs: %v", err)
 	}
@@ -245,5 +261,35 @@ func TestSQLiteStorage_ReadsIndexWithoutReceiverColumn(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("GetRefs after upgrade = %+v, want the calls_by_name row with receiver w", out)
+	}
+}
+
+// TestResolveRefs_ClearsLinkedCallsByName defends the resolve-time clear, the
+// second line behind storeRefsSQL dropping the link: a row that reaches the
+// table linked some other way, such as a hand-edited or future writer, must
+// lose its link on the next resolve rather than stand as a resolved caller.
+func TestResolveRefs_ClearsLinkedCallsByName(t *testing.T) {
+	storage, err := NewSQLiteStorage(filepath.Join(t.TempDir(), "refs.db"), 4)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	defer storage.Close()
+	ctx := context.Background()
+	for _, c := range callsByNameChunks {
+		if err := storage.Create(ctx, c, []float32{1, 0, 0, 0}); err != nil {
+			t.Fatalf("Create %s: %v", c.ID, err)
+		}
+	}
+	if _, err := storage.db.Exec(`
+		INSERT INTO chunk_refs (chunk_id, ref_type, ref_name, ref_base_name, ref_target_id, receiver)
+		VALUES ('run', 'calls_by_name', 'Save', 'Save', 'save', 's.store')
+	`); err != nil {
+		t.Fatalf("seed linked row: %v", err)
+	}
+	if err := storage.ResolveRefs(ctx); err != nil {
+		t.Fatalf("ResolveRefs: %v", err)
+	}
+	if got, err := storage.GetCallers(ctx, "save"); err != nil || len(got) != 0 {
+		t.Errorf("GetCallers(save) after resolve = %+v, %v; want none", got, err)
 	}
 }
