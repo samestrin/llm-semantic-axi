@@ -143,8 +143,12 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 	defer stmt.Close()
 
 	for _, ref := range refs {
+		target := ref.RefTargetID
+		if ref.RefType == RefCallsByName {
+			target = "" // a name match is never linked, even before a resolve pass runs
+		}
 		_, err = stmt.ExecContext(ctx, ref.ChunkID, string(ref.RefType), ref.RefName,
-			baseRefName(ref.RefName), nullableString(ref.RefTargetID), nullableString(ref.Receiver))
+			baseRefName(ref.RefName), nullableString(target), nullableString(ref.Receiver))
 		if err != nil {
 			return err
 		}
