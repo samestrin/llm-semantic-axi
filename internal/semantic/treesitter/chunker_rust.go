@@ -197,9 +197,11 @@ var _ semantic.RefExtractor = (*RustChunker)(nil)
 // inline mod, a fallback text window) writes no edge. A call is recorded for a
 // bare name (helper(), helper::<T>()) and for a self. receiver (self.save())
 // whose method the caller's own impl or trait defines. Other receivers
-// (obj.get()), path calls (Foo::new(), Self::f()) and macros write no edge:
-// the resolver links on the last name alone, so they would link to whatever
-// lone chunk shares that name.
+// (obj.get(), and self.get() when the caller's container has no get) and path
+// calls (Foo::new(), Self::f()) write no calls edge: the resolver links on
+// the last name alone, so they would link to whatever lone chunk shares that
+// name. They are calls_by_name name matches with their receiver instead
+// (receiverCall). Macros write nothing.
 //
 // A use inside a function belongs to it; a top-level one to the file's first
 // chunk, as in GoChunker. A use inside an inline mod or a text window (both
@@ -233,12 +235,26 @@ func (c *RustChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, 
 		switch nodeType {
 		case "call_expression":
 			id := innermostChunk(owners, nodeLine(child))
+			if !isFunctionChunk(owners, id) {
+				break
+			}
 			name := c.callName(child, content)
 			if strings.HasPrefix(name, "self.") && !containerHasMethod(owners, id, bareName(name)) {
-				name = ""
+				// Not provably the caller's own method, so not a calls
+				// edge, but still a call through self: a name match.
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCallsByName, RefName: bareName(name), Receiver: "self"})
+				break
 			}
-			if name != "" && isFunctionChunk(owners, id) && !isRecursion(owners, id, name) {
-				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+			if name != "" {
+				if !isRecursion(owners, id, name) {
+					*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+				}
+				break
+			}
+			// The recursion rule does not apply to a name match:
+			// store.save() inside save is another object's save.
+			if method, receiver := c.receiverCall(child, content); method != "" {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCallsByName, RefName: method, Receiver: receiver})
 			}
 
 		case "use_declaration":
@@ -331,6 +347,53 @@ func (c *RustChunker) callName(call *gotreesitter.Node, content []byte) string {
 		}
 	}
 	return ""
+}
+
+// receiverCall returns the method name and the receiver text of a call that
+// callName does not record: a method call on another receiver (obj.get(),
+// a.b.get(), self.cache.get()) or a path call (Foo::new(), Self::f(),
+// store::get()), which ExtractRefs stores as a calls_by_name name match. It
+// gives "" when the receiver is not a chain of names (a call result, an
+// index, any other expression), since following a call chain is out of
+// scope, and for a path call with no path or a qualified type path
+// (<T as Trait>::f()).
+func (c *RustChunker) receiverCall(call *gotreesitter.Node, content []byte) (method, receiver string) {
+	fn := GetChildByFieldName(call, "function", c.lang)
+	if fn != nil && fn.Type(c.lang) == "generic_function" {
+		fn = GetChildByFieldName(fn, "function", c.lang)
+	}
+	if fn == nil {
+		return "", ""
+	}
+	var recv, name *gotreesitter.Node
+	switch fn.Type(c.lang) {
+	case "field_expression":
+		recv = GetChildByFieldName(fn, "value", c.lang)
+		name = GetChildByFieldName(fn, "field", c.lang)
+	case "scoped_identifier":
+		recv = GetChildByFieldName(fn, "path", c.lang)
+		name = GetChildByFieldName(fn, "name", c.lang)
+	}
+	if recv == nil || name == nil || !c.nameChain(recv) {
+		return "", ""
+	}
+	return GetNodeText(name, content), GetNodeText(recv, content)
+}
+
+// nameChain reports whether n is a name (self, Self, crate, super included),
+// a field of one (a.b), or a path of them (crate::store).
+func (c *RustChunker) nameChain(n *gotreesitter.Node) bool {
+	switch n.Type(c.lang) {
+	case "identifier", "self", "crate", "super", "type_identifier":
+		return true
+	case "field_expression":
+		v := GetChildByFieldName(n, "value", c.lang)
+		return v != nil && c.nameChain(v)
+	case "scoped_identifier":
+		p := GetChildByFieldName(n, "path", c.lang)
+		return p == nil || c.nameChain(p)
+	}
+	return false
 }
 
 // useNames returns the names a use tree brings in: the last segment of each

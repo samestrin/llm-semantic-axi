@@ -75,8 +75,11 @@ type LastIndex struct {
 // CurrentChunkingVersion identifies how this binary splits files into chunks. It
 // changes whenever chunk IDs, ranges, types or languages change for unchanged
 // source (a parser upgrade, for one), because an incremental update skips
-// unchanged files and would otherwise leave old chunks beside new ones.
-const CurrentChunkingVersion = 8
+// unchanged files and would otherwise leave old chunks beside new ones. It also
+// changes when the refs recorded for unchanged source change: version 9 adds
+// calls_by_name refs, which a version 8 index lacks for every file an update
+// skips.
+const CurrentChunkingVersion = 9
 
 // LegacyChunkingVersion is the version of an index that holds chunks but records no
 // chunking version: every index written before the version was recorded.

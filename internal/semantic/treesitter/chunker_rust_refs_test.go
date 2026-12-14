@@ -143,8 +143,9 @@ func TestRustRefs_RecursionIsOneRuleForBareAndSelf(t *testing.T) {
 	want := map[string]string{
 		"bare": "", "self": "",
 		"other": "f calls:self.g", "bareOther": "f calls:g", "generic": "f calls:g",
-		// Only a self. receiver names a resolvable method.
-		"receiver": "",
+		// Only a self. receiver names a resolvable method; o.g() is a
+		// name match (epic 28.2 T2), and (self.g)() calls a field.
+		"receiver": "f calls_by_name:g",
 	}
 	for name, src := range cases {
 		if got := strings.Join(rustRefStrings(t, src), ","); got != want[name] {
@@ -193,7 +194,10 @@ mod tests {
 // only rs chunk carrying the last-dot name, so obj.get(), Obj::get(),
 // self.get() from an impl without get, or a get() inside a macro or a test
 // mod stored as "get" would all make the free fn get their callee. Each must
-// write no edge, so get has no callers, while run's call to used resolves.
+// write no calls edge, so get has no callers, while run's call to used
+// resolves. Since epic 28.2 T2 the receiver and path calls are calls_by_name
+// name matches instead, which the resolver never links; macros and the test
+// mod body still write nothing.
 func TestRustRefs_UnresolvableCallsWriteNoEdge(t *testing.T) {
 	storage, mgr, dir := newRefIndex(t, "rs")
 	writePython(t, dir, "lib.rs", rustUnresolvableFixture)
@@ -205,9 +209,9 @@ func TestRustRefs_UnresolvableCallsWriteNoEdge(t *testing.T) {
 	want := map[string][]string{
 		"get":   {},
 		"Obj":   {},
-		"run":   {"calls:used"},
+		"run":   {"calls:used", "calls_by_name:get", "calls_by_name:get", "calls_by_name:get", "calls_by_name:get", "calls_by_name:get"},
 		"used":  {},
-		"f":     {},
+		"f":     {"calls_by_name:f"},
 		"tests": {},
 	}
 	for name, edges := range want {
@@ -240,7 +244,8 @@ func TestRustRefs_UnresolvableCallsWriteNoEdge(t *testing.T) {
 
 // Defends recording self.f only when the caller's own impl or trait holds a
 // method f: the resolver would otherwise link self.f to any lone chunk named
-// f, a free fn or another type's method.
+// f, a free fn or another type's method. Otherwise it is a calls_by_name name
+// match on self (epic 28.2 T2), never a calls edge.
 func TestRustRefs_SelfCallNeedsAMethodInTheCallersContainer(t *testing.T) {
 	cases := map[string]string{
 		"sameImpl":   "impl A {\n    fn f(&self) {\n        self.g();\n    }\n\n    fn g(&self) {}\n}\n",
@@ -252,9 +257,9 @@ func TestRustRefs_SelfCallNeedsAMethodInTheCallersContainer(t *testing.T) {
 	}
 	want := map[string]string{
 		"sameImpl": "f calls:self.g", "trait": "f calls:self.g",
-		"otherImpl": "", "freeFn": "", "noReceiver": "",
+		"otherImpl": "f calls_by_name:g", "freeFn": "f calls_by_name:g", "noReceiver": "f calls_by_name:g",
 		// A declaration without a body is not a chunk, so nothing holds g.
-		"traitDecl": "",
+		"traitDecl": "f calls_by_name:g",
 	}
 	for name, src := range cases {
 		if got := strings.Join(rustRefStrings(t, src), ","); got != want[name] {
