@@ -102,6 +102,20 @@ func TestJVMRefs_ReceiverShapes(t *testing.T) {
 		{"kotlin rebound this", NewKotlinChunker(), "M.kt",
 			"class A {\n    fun f() {\n        with(x) {\n            this.g()\n        }\n    }\n\n    fun g() {}\n}\n",
 			"f calls:with,f calls_by_name:g@this"},
+		// Review of PR #267: a space before the . is legal C#, and must not
+		// leak into the receiver, turn this.Save() into a name match, or
+		// let this.F() inside F escape the recursion rule.
+		{"csharp spaced member access", NewCSharpChunker(), "m.cs",
+			"class A {\n    void F(A obj) {\n        this .Save();\n        obj .Save();\n        this .F();\n    }\n\n    void Save() {}\n}\n",
+			"F calls:this.Save,F calls_by_name:Save@obj"},
+		// Review of PR #267: where this is rebound it names another object,
+		// so this.f() inside f is a call through that object, not recursion.
+		{"kotlin rebound this.f inside f", NewKotlinChunker(), "M.kt",
+			"class A {\n    fun f() {\n        with(x) {\n            this.f()\n        }\n    }\n}\n\nclass B {\n    fun f() {}\n}\n",
+			"f calls:with,f calls_by_name:f@this"},
+		{"java anonymous this.f inside f", NewJavaChunker(), "A.java",
+			"class A {\n    void f() {\n        new B() {\n            void run() {\n                this.f();\n            }\n        };\n    }\n}\n\nclass B {\n    void f() {}\n}\n",
+			"f calls_by_name:f@this"},
 	}
 	for _, tc := range cases {
 		if got := strings.Join(byNameRefStrings(t, tc.c, tc.path, tc.src), ","); got != tc.want {

@@ -342,9 +342,10 @@ func (c *CSharpChunker) callTarget(call *gotreesitter.Node, content []byte) (nam
 		member := GetChildByFieldName(fn, "name", c.lang)
 		if name := c.simpleName(member, content); name != "" {
 			// base has no named node, so the receiver is the text before
-			// the member, less the . or -> between them.
+			// the member, less the . or -> between them and any space
+			// around it (this .Save() is this.Save()).
 			recv := oneLineReceiver(string(content[fn.StartByte():member.StartByte()]))
-			recv = strings.TrimSuffix(strings.TrimSuffix(recv, "."), "->")
+			recv = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(recv, "."), "->"))
 			if recv != "" {
 				return name, recv
 			}

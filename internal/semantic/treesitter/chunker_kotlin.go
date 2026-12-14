@@ -319,8 +319,8 @@ var _ semantic.RefExtractor = (*KotlinChunker)(nil)
 // super.f(), this@A.f(), and a this.f() that writes no calls edge) writes a
 // calls_by_name with the receiver as written (epic 28.2), a name match the
 // resolver never links, since it links on the last name alone. A call to the
-// caller's own name, bare or through this, is recursion and writes nothing;
-// unlike Python and Rust, a bare m() inside method m is the method itself
+// caller's own name, bare or through a this that still names the caller's
+// class, is recursion and writes nothing; unlike Python and Rust, a bare m() inside method m is the method itself
 // (owner decision, epic 28).
 //
 // An import belongs to the file's first chunk, as in GoChunker. Nothing is
@@ -419,14 +419,15 @@ func (c *KotlinChunker) walkRefs(node *gotreesitter.Node, content []byte, owners
 
 // addCall records call when the caller is a function chunk: a calls edge for
 // a bare name or a this. method of the caller's own class, a calls_by_name
-// for any other receiver, and nothing for recursion or a target with no name.
+// for any other receiver, and nothing for recursion (a bare call, or a this.
+// that still names the caller's class) or a target with no name.
 func (c *KotlinChunker) addCall(call *gotreesitter.Node, content []byte, owners []semantic.Chunk, thisOK bool, refs *[]semantic.ChunkRef) {
 	id := innermostChunk(owners, nodeLine(call))
 	name, receiver := c.callTarget(call, content)
 	if name == "" || !isFunctionChunk(owners, id) {
 		return
 	}
-	if receiver == "" || receiver == "this" {
+	if receiver == "" || (receiver == "this" && thisOK) {
 		for _, ch := range owners {
 			if ch.ID == id && ch.Name == name {
 				return

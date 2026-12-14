@@ -199,7 +199,8 @@ func (c *JavaChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, 
 // constructor: a calls edge for f() and for a this.f() the caller's own class
 // declares, and a calls_by_name for any other receiver, a this.f() it does not
 // declare or a this. that names another class included. A call to the
-// caller's own name, bare or through this, is recursion and records nothing.
+// caller's own name, bare or through a this. that still names the caller's
+// class, is recursion and records nothing.
 func (c *JavaChunker) addCall(call *gotreesitter.Node, content []byte, owners []semantic.Chunk, rebound bool, refs *[]semantic.ChunkRef) {
 	id := innermostChunk(owners, nodeLine(call))
 	name := GetNodeText(GetChildByFieldName(call, "name", c.lang), content)
@@ -208,7 +209,7 @@ func (c *JavaChunker) addCall(call *gotreesitter.Node, content []byte, owners []
 	}
 	obj := GetChildByFieldName(call, "object", c.lang)
 	isThis := obj != nil && obj.Type(c.lang) == "this"
-	if (obj == nil || isThis) && javaIsRecursion(owners, id, name) {
+	if (obj == nil || (isThis && !rebound)) && javaIsRecursion(owners, id, name) {
 		return
 	}
 	switch {
