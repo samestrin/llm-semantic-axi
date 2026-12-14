@@ -131,7 +131,7 @@ func TestPythonRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	got := storedRefs(t, storage)
 	want := map[string][]string{
 		// Top-level imports go to the file's first chunk, as GoChunker does.
-		"top":       {"calls:helper", "calls:load", "imports:load", "imports:path", "imports:save"},
+		"top": {"calls:helper", "calls:load", "imports:load", "imports:path", "imports:save"},
 		// app.route is a call through another object: a name match
 		// (epic 28.2 T2), never a calls edge.
 		"decorated": {"calls:helper", "calls:register", "calls_by_name:route"},
