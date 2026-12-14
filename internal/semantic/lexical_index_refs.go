@@ -90,6 +90,18 @@ func (idx *LexicalIndex) GetRefsByName(ctx context.Context, name string) ([]RefE
 	return getRefsByNameSQL(ctx, idx.db, name)
 }
 
+// GetNameMatchesByName returns the calls_by_name rows naming this method.
+func (idx *LexicalIndex) GetNameMatchesByName(ctx context.Context, name string) ([]RefEdge, error) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	if idx.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getNameMatchesByNameSQL(ctx, idx.db, name)
+}
+
 // SymbolLanguages reports the languages a symbol is indexed in.
 func (idx *LexicalIndex) SymbolLanguages(ctx context.Context, name string) ([]SymbolLanguage, error) {
 	idx.mu.RLock()
