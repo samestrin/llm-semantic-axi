@@ -415,9 +415,10 @@ public class Repo extends Base {
 // held no edges and callers/refs answered "not indexed for edges". It also
 // pins every no-edge case the plan names: a field initialiser and a static
 // block have no method to belong to; this(...), super(...) and new X() name a
-// constructor, not a method; this.missing() has no own-class method; this.
-// inside an anonymous class is that class; and get() inside get is the method
-// itself (owner decision, 2026-12-03), while the lambda keeps this.fetch().
+// constructor, not a method; and get() inside get is the method itself
+// (owner decision, 2026-12-03), while the lambda keeps this.fetch(). Since
+// epic 28.2, this.missing() (no own-class method) and this. inside an
+// anonymous class (that class, not Repo) are calls_by_name name matches.
 func TestJavaRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	storage, mgr, dir := newRefIndex(t, "java")
 	writePython(t, dir, "Repo.java", javaRefsFixture)
@@ -456,8 +457,9 @@ func TestJavaRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		// this(0), super(n) and new Helper() name constructors.
 		"method Repo": {"calls:init"},
 		// get() is get itself; this.missing() has no own-class method; the
-		// anonymous class's this.fetch() is not Repo's. The lambda's is.
-		"method get":   {"calls:helper", "calls:this.fetch", "calls:this.fetch"},
+		// anonymous class's this.fetch() is not Repo's, so both are name
+		// matches. The lambda's this.fetch() is Repo's.
+		"method get":   {"calls:helper", "calls:this.fetch", "calls:this.fetch", "calls_by_name:fetch", "calls_by_name:missing"},
 		"method fetch": {},
 		// The clean-parse text window holding the file's top-level lines
 		// (Epic 57 T2) is stored and owns no edge: its imports stay on the
@@ -504,7 +506,9 @@ func javaRefStrings(t *testing.T, src string) []string {
 // the resolver links this.f to any lone java chunk named f, so a this.f()
 // served by a superclass, a nested class or another class in the file would
 // otherwise gain a wrong callee. this. inside an anonymous or local class
-// names that class, so it records nothing; a lambda keeps the method's this.
+// names that class; a lambda keeps the method's this. Every this.g() that
+// writes no calls edge, and every other receiver, is a calls_by_name name
+// match (epic 28.2), which the resolver never links.
 func TestJavaRefs_ThisCallNeedsAMethodInTheCallersOwnClass(t *testing.T) {
 	cases := map[string]string{
 		"sameClass":  "class A {\n    void f() {\n        this.g();\n    }\n\n    void g() {}\n}\n",
@@ -517,9 +521,9 @@ func TestJavaRefs_ThisCallNeedsAMethodInTheCallersOwnClass(t *testing.T) {
 	}
 	want := map[string]string{
 		"sameClass": "f calls:this.g", "lambda": "f calls:this.g",
-		"otherClass": "", "nested": "", "anonymous": "", "local": "",
-		// Other receivers are plan 28.2.
-		"receivers": "",
+		"otherClass": "f calls_by_name:g", "nested": "f calls_by_name:g",
+		"anonymous": "f calls_by_name:g", "local": "f calls_by_name:g",
+		"receivers": "f calls_by_name:g,f calls_by_name:g,f calls_by_name:g",
 	}
 	for name, src := range cases {
 		if got := strings.Join(javaRefStrings(t, src), ","); got != want[name] {

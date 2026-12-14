@@ -444,7 +444,8 @@ func csharpRefStrings(t *testing.T, src string) []string {
 // wrong edge is worse than none:
 //   - new Widget(), : this(1) and : base(n) are constructor calls, no edge;
 //   - this.Missing() names no method of Repo, base.Load() and other.Save()
-//     name another object's method: no edge;
+//     name another object's method: no calls edge, only a calls_by_name name
+//     match (epic 28.2), which the resolver never links;
 //   - nameof(Save) is an operator, not a call;
 //   - Load() and this.Load() inside Load are recursion (owner decision
 //     2026-12-03: a bare m() inside method m is the method itself), and so is
@@ -473,7 +474,7 @@ func TestCSharpRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		"struct Repo": {"imports:Core", "imports:Data", "imports:List", "imports:Math", "imports:StringBuilder", "imports:Text"},
 		// Both constructors: Init() from one, this.Load() from the other.
 		"method Repo":    {"calls:Init", "calls:this.Load"},
-		"method Load":    {"calls:Fetch", "calls:Helper", "calls:Local", "calls:this.Save", "calls:this.Save"},
+		"method Load":    {"calls:Fetch", "calls:Helper", "calls:Local", "calls:this.Save", "calls:this.Save", "calls_by_name:Load", "calls_by_name:Missing", "calls_by_name:Save"},
 		"function Local": {"calls:Deep", "calls:this.Save"},
 		"method Save":    {},
 		// The clean-parse text window holding the usings above the namespace
@@ -531,7 +532,8 @@ func TestCSharpRefs_ConstructorCallsBelongToTheirConstructor(t *testing.T) {
 // lone cs chunk named F, so this.F() is recorded only when the caller's own
 // class holds a method F. A nested class's method does not count for the
 // outer class, nor the outer's for the nested one, and a method declared in
-// another class of the same file does not count at all.
+// another class of the same file does not count at all. Each such this.F()
+// is a calls_by_name name match instead (epic 28.2).
 func TestCSharpRefs_ThisCallNeedsAMethodOfTheCallersOwnClass(t *testing.T) {
 	src := `class Outer
 {
@@ -562,7 +564,7 @@ class Elsewhere
 }
 `
 	got := strings.Join(csharpRefStrings(t, src), ",")
-	if want := "Go calls:this.Inner,Run calls:this.Own"; got != want {
+	if want := "Go calls:this.Inner,Go calls_by_name:Own,Run calls:this.Own,Run calls_by_name:Inner,Run calls_by_name:Other"; got != want {
 		t.Errorf("refs = %q, want %q", got, want)
 	}
 }
@@ -679,7 +681,7 @@ func TestCSharpRefs_RoslynFixMethodReturnTypeCallers(t *testing.T) {
 }
 `
 	got := strings.Join(csharpRefStrings(t, src), ",")
-	want := "FixLocalFunction calls:FixMethodReturnType,FixMethod calls:FixMethodReturnType"
+	want := "FixLocalFunction calls:FixMethodReturnType,FixLocalFunction calls_by_name:WithoutAsyncModifier,FixMethod calls:FixMethodReturnType,FixMethod calls_by_name:WithoutAsyncModifier"
 	if got != want {
 		t.Errorf("refs = %q, want %q", got, want)
 	}

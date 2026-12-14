@@ -315,11 +315,13 @@ var _ semantic.RefExtractor = (*KotlinChunker)(nil)
 // belong to and writes no edge. A call is recorded for a bare name (helper(),
 // and Foo(), which may construct a Foo but is recorded like any bare call) and
 // for this.f() when the caller's own class holds a method f and this still
-// names that class (see walkRefs). Other receivers (obj.f(), super.f(),
-// this@A.f()) write no edge: the resolver links on the last name alone. A
-// call to the caller's own name, bare or through this, is recursion and
-// writes no self-edge; unlike Python and Rust, a bare m() inside method m is
-// the method itself (owner decision, epic 28).
+// names that class (see walkRefs). Every other receiver (obj.f(), obj?.f(),
+// super.f(), this@A.f(), and a this.f() that writes no calls edge) writes a
+// calls_by_name with the receiver as written (epic 28.2), a name match the
+// resolver never links, since it links on the last name alone. A call to the
+// caller's own name, bare or through a this that still names the caller's
+// class, is recursion and writes nothing; unlike Python and Rust, a bare m() inside method m is the method itself
+// (owner decision, epic 28).
 //
 // An import belongs to the file's first chunk, as in GoChunker. Nothing is
 // recorded for an import inside a fallback text window; a window covers only
@@ -415,50 +417,57 @@ func (c *KotlinChunker) walkRefs(node *gotreesitter.Node, content []byte, owners
 	})
 }
 
-// addCall records call when its target is a bare name or a this. method of
-// the caller's own class, the caller is a function chunk, and it is not
-// recursion.
+// addCall records call when the caller is a function chunk: a calls edge for
+// a bare name or a this. method of the caller's own class, a calls_by_name
+// for any other receiver, and nothing for recursion (a bare call, or a this.
+// that still names the caller's class) or a target with no name.
 func (c *KotlinChunker) addCall(call *gotreesitter.Node, content []byte, owners []semantic.Chunk, thisOK bool, refs *[]semantic.ChunkRef) {
 	id := innermostChunk(owners, nodeLine(call))
-	name := c.callName(call, content)
+	name, receiver := c.callTarget(call, content)
 	if name == "" || !isFunctionChunk(owners, id) {
 		return
 	}
-	if strings.HasPrefix(name, "this.") && (!thisOK || !containerHasMethod(owners, id, bareName(name))) {
-		return
-	}
-	for _, ch := range owners {
-		if ch.ID == id && ch.Name == bareName(name) {
-			return
+	if receiver == "" || (receiver == "this" && thisOK) {
+		for _, ch := range owners {
+			if ch.ID == id && ch.Name == name {
+				return
+			}
 		}
 	}
-	*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+	switch {
+	case receiver == "":
+		*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+	case receiver == "this" && thisOK && containerHasMethod(owners, id, name):
+		*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: "this." + name})
+	default:
+		*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCallsByName, RefName: name, Receiver: receiver})
+	}
 }
 
-// callName returns the name a call is recorded under: "f" for f(), "this.f"
-// for this.f(), and "" for any other target.
-func (c *KotlinChunker) callName(call *gotreesitter.Node, content []byte) string {
+// callTarget returns the name a call calls and its receiver as written: ("f",
+// "") for f(), ("f", "this") for this.f(), ("f", "a.b") for a.b.f() or
+// a.b?.f(), and ("f", "this@A") for this@A.f(). Both are "" for any other
+// target, such as an invoked lambda.
+func (c *KotlinChunker) callTarget(call *gotreesitter.Node, content []byte) (name, receiver string) {
 	if call.NamedChildCount() == 0 {
-		return ""
+		return "", ""
 	}
 	fn := call.NamedChild(0)
 	switch fn.Type(c.lang) {
 	case "simple_identifier":
-		return GetNodeText(fn, content)
+		return GetNodeText(fn, content), ""
 	case "navigation_expression":
 		if fn.NamedChildCount() != 2 {
-			return ""
+			return "", ""
 		}
 		recv, suffix := fn.NamedChild(0), fn.NamedChild(1)
-		// A labelled this@A carries the label as a child.
-		if recv.Type(c.lang) != "this_expression" || recv.NamedChildCount() != 0 {
-			return ""
-		}
 		if id := firstChildOfType(suffix, c.lang, "simple_identifier"); id != nil {
-			return "this." + GetNodeText(id, content)
+			if receiver := oneLineReceiver(GetNodeText(recv, content)); receiver != "" {
+				return GetNodeText(id, content), receiver
+			}
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // calleeName returns the last name of call's target: "forEach" for both

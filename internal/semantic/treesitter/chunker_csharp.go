@@ -195,12 +195,15 @@ var csharpTypes = map[string]bool{
 // everything its members call.
 //
 // A call is recorded for a bare name (Helper(), Helper<T>()) and for a this.
-// receiver (this.Save()) whose method the caller's own class declares. Other
-// receivers (obj.Get(), base.Get(), Type.Get()), nameof, and the constructor
-// calls new X(), : this(...) and : base(...) write no edge: the resolver links
-// on the last name alone. A bare m() or this.m() inside m is recursion and
-// writes no edge (owner decision 2026-12-03: in C# a bare m() inside method m
-// is the method itself, unlike the free-function rule isRecursion keeps).
+// receiver (this.Save()) whose method the caller's own class declares. nameof
+// and the constructor calls new X(), : this(...) and : base(...) write no
+// edge: the resolver links on the last name alone. Every other receiver
+// (obj.Get(), obj?.Get(), base.Get(), Type.Get(), and a this.Get() the class
+// does not declare) writes a calls_by_name with the receiver as written (epic
+// 28.2), a name match the resolver never links. A bare m() or this.m() inside
+// m is recursion and writes no edge (owner decision 2026-12-03: in C# a bare
+// m() inside method m is the method itself, unlike the free-function rule
+// isRecursion keeps).
 //
 // Every using directive belongs to the file's first chunk that is not a
 // namespace or a text window, as a top-level import does in GoChunker, and is
@@ -280,20 +283,25 @@ func (w *csharpRefWalk) walk(node *gotreesitter.Node, owner *semantic.Chunk, cla
 	})
 }
 
-// call records the edge for one invocation, if it names a target the index can
-// resolve.
+// call records the edge for one invocation: a calls edge for a bare name or a
+// this. method of the caller's own class, a calls_by_name for any other
+// receiver, and nothing for recursion or a target with no method name.
 func (w *csharpRefWalk) call(call *gotreesitter.Node, owner *semantic.Chunk, class *gotreesitter.Node) {
 	if owner == nil {
 		return
 	}
-	name := w.c.callName(call, w.content)
-	if name == "" || bareName(name) == owner.Name {
+	name, receiver := w.c.callTarget(call, w.content)
+	if name == "" || ((receiver == "" || receiver == "this") && name == owner.Name) {
 		return
 	}
-	if strings.HasPrefix(name, "this.") && !w.c.declaresMethod(class, bareName(name), w.content) {
-		return
+	switch {
+	case receiver == "":
+		w.refs = append(w.refs, semantic.ChunkRef{ChunkID: owner.ID, RefType: semantic.RefCalls, RefName: name})
+	case receiver == "this" && w.c.declaresMethod(class, name, w.content):
+		w.refs = append(w.refs, semantic.ChunkRef{ChunkID: owner.ID, RefType: semantic.RefCalls, RefName: "this." + name})
+	default:
+		w.refs = append(w.refs, semantic.ChunkRef{ChunkID: owner.ID, RefType: semantic.RefCallsByName, RefName: name, Receiver: receiver})
 	}
-	w.refs = append(w.refs, semantic.ChunkRef{ChunkID: owner.ID, RefType: semantic.RefCalls, RefName: name})
 }
 
 // declaresMethod reports whether the type declaration class declares a method
@@ -315,27 +323,44 @@ func (c *CSharpChunker) declaresMethod(class *gotreesitter.Node, name string, co
 	return found
 }
 
-// callName returns the name an invocation is recorded under, or "" when its
-// target is not a bare name or a this. method.
-func (c *CSharpChunker) callName(call *gotreesitter.Node, content []byte) string {
+// callTarget returns the method name an invocation calls and its receiver as
+// written: ("Helper", "") for Helper() or Helper<T>(), ("Save", "this") for
+// this.Save(), ("Get", "a.b") for a.b.Get() and ("Get", "a") for a?.Get().
+// Both are "" for nameof and for a target with no method name (a delegate
+// call such as handlers[0]()).
+func (c *CSharpChunker) callTarget(call *gotreesitter.Node, content []byte) (name, receiver string) {
 	fn := GetChildByFieldName(call, "function", c.lang)
 	if fn == nil {
-		return ""
+		return "", ""
 	}
 	switch fn.Type(c.lang) {
 	case "identifier", "generic_name":
 		if name := c.simpleName(fn, content); name != "nameof" {
-			return name
+			return name, ""
 		}
 	case "member_access_expression":
-		recv := GetChildByFieldName(fn, "expression", c.lang)
-		if recv != nil && recv.Type(c.lang) == "this" {
-			if name := c.simpleName(GetChildByFieldName(fn, "name", c.lang), content); name != "" {
-				return "this." + name
+		member := GetChildByFieldName(fn, "name", c.lang)
+		if name := c.simpleName(member, content); name != "" {
+			// base has no named node, so the receiver is the text before
+			// the member, less the . or -> between them and any space
+			// around it (this .Save() is this.Save()).
+			recv := oneLineReceiver(string(content[fn.StartByte():member.StartByte()]))
+			recv = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(recv, "."), "->"))
+			if recv != "" {
+				return name, recv
+			}
+		}
+	case "conditional_access_expression":
+		if fn.NamedChildCount() == 2 && fn.NamedChild(1).Type(c.lang) == "member_binding_expression" {
+			binding := fn.NamedChild(1)
+			if binding.NamedChildCount() > 0 {
+				if name := c.simpleName(binding.NamedChild(0), content); name != "" {
+					return name, oneLineReceiver(GetNodeText(fn.NamedChild(0), content))
+				}
 			}
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // simpleName returns the identifier of an identifier or a generic name
