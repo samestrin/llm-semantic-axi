@@ -129,10 +129,15 @@ var _ semantic.RefExtractor = (*JavaChunker)(nil)
 // "call" everything they call, and a call in a field initialiser or a static
 // block has no method to belong to. A call is recorded for a bare name (f())
 // and for a this. receiver (this.f()) whose method the caller's own class
-// declares. this. inside an anonymous or local class body names that class,
-// so it records nothing; a lambda keeps the method's this. Other receivers,
-// new X(), this(...) and super(...) write no edge: the resolver links on the
-// last name alone, so they would link to whatever lone chunk shares it.
+// declares. this. inside an anonymous or local class body names that class;
+// a lambda keeps the method's this. new X(), this(...) and super(...) write no
+// edge: the resolver links on the last name alone, so they would link to
+// whatever lone chunk shares it.
+//
+// Every other call with a receiver (obj.f(), a.b().f(), super.f(), A.f(), and
+// a this.f() that writes no calls edge) writes a calls_by_name with the
+// receiver as written (epic 28.2): a name match the resolver never links,
+// since without types the receiver's class is unknown.
 //
 // Unlike the shared recursion rule, a bare m() inside method m records no
 // edge: Java has no free functions, so it is the method calling itself (owner
@@ -176,14 +181,7 @@ func (c *JavaChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, 
 		case "class_body", "interface_body", "enum_body", "annotation_type_body":
 			childRebound = rebound || inMethod
 		case "method_invocation":
-			id := innermostChunk(owners, nodeLine(child))
-			name := c.callName(child, content, rebound)
-			if strings.HasPrefix(name, "this.") && !javaClassHasMethod(owners, id, bareName(name)) {
-				name = ""
-			}
-			if name != "" && isFunctionChunk(owners, id) && !javaIsRecursion(owners, id, name) {
-				*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
-			}
+			c.addCall(child, content, owners, rebound, refs)
 		case "import_declaration":
 			if innermostChunk(windows, nodeLine(child)) != "" {
 				return
@@ -197,21 +195,41 @@ func (c *JavaChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, 
 	})
 }
 
-// callName returns the name a method invocation is recorded under, or "" when
-// it has a receiver other than this, or a this. that names another class.
-func (c *JavaChunker) callName(call *gotreesitter.Node, content []byte, rebound bool) string {
+// addCall records call when the innermost chunk around it is a method or
+// constructor: a calls edge for f() and for a this.f() the caller's own class
+// declares, and a calls_by_name for any other receiver, a this.f() it does not
+// declare or a this. that names another class included. A call to the
+// caller's own name, bare or through this, is recursion and records nothing.
+func (c *JavaChunker) addCall(call *gotreesitter.Node, content []byte, owners []semantic.Chunk, rebound bool, refs *[]semantic.ChunkRef) {
+	id := innermostChunk(owners, nodeLine(call))
 	name := GetNodeText(GetChildByFieldName(call, "name", c.lang), content)
-	if name == "" {
-		return ""
+	if name == "" || !isFunctionChunk(owners, id) {
+		return
 	}
 	obj := GetChildByFieldName(call, "object", c.lang)
+	isThis := obj != nil && obj.Type(c.lang) == "this"
+	if (obj == nil || isThis) && javaIsRecursion(owners, id, name) {
+		return
+	}
 	switch {
 	case obj == nil:
-		return name
-	case obj.Type(c.lang) == "this" && !rebound:
-		return "this." + name
+		*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: name})
+	case isThis && !rebound && javaClassHasMethod(owners, id, name):
+		*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCalls, RefName: "this." + name})
+	default:
+		*refs = append(*refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCallsByName, RefName: name, Receiver: oneLineReceiver(GetNodeText(obj, content))})
 	}
-	return ""
+}
+
+// oneLineReceiver returns a receiver as written with a chain split over lines
+// joined back onto one: each line is trimmed and the lines run together, so
+// "o\n    .chain()" reads "o.chain()".
+func oneLineReceiver(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimSpace(line)
+	}
+	return strings.Join(lines, "")
 }
 
 // javaIsRecursion is isRecursion with the Java exception: a bare m() inside
