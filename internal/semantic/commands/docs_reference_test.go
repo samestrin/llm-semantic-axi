@@ -138,6 +138,79 @@ func TestLanguagesDocKeepsCallEdgeLimits(t *testing.T) {
 	}
 }
 
+// TestReceiverCallDocsSeparateNameMatchesFromCallers defends the epic 28.2
+// documentation contract: obj.f() is now a calls_by_name name match, shown by
+// callers in its own by_name list, not a resolved caller and not absent. Go is
+// deliberately different: its receiver and package calls stay calls edges.
+func TestReceiverCallDocsSeparateNameMatchesFromCallers(t *testing.T) {
+	page := readPublicDoc(t, "docs/languages.md")
+	readme := readPublicDoc(t, "README.md")
+	skill := readPublicDoc(t, "skills/llm-semantic/SKILL.md")
+
+	for _, want := range []string{
+		"`calls_by_name`",
+		"`by_name`",
+		"never resolved to a chunk",
+		"`--resolved-only`",
+		"Go keeps `recv.f()` and `pkg.Func()` as `calls` edges",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs/languages.md no longer states %s", want)
+		}
+	}
+	for _, prefix := range []string{
+		"JavaScript and TypeScript record a `calls` edge",
+		"Python records a `calls` edge",
+		"Rust records a `calls` edge",
+		"Java, C# and Kotlin record a `calls` edge",
+		"C, C++, PHP and Ruby record a `calls` edge",
+	} {
+		para := paragraphStartingWith(page, prefix)
+		if para == "" {
+			t.Errorf("docs/languages.md lost the paragraph starting %q", prefix)
+		} else if !strings.Contains(para, "`calls_by_name`") {
+			t.Errorf("docs/languages.md paragraph %q does not record receiver calls as calls_by_name", prefix)
+		}
+	}
+
+	for _, example := range []string{
+		"by_name[1]{file,name,receiver}:",
+		"run,s.store",
+		"total: 1",
+		"not proof of a call",
+	} {
+		if !strings.Contains(readme, example) {
+			t.Errorf("README.md callers example lacks %q", example)
+		}
+	}
+	for _, want := range []string{"`by_name`", "not proof of a call", "`--resolved-only`"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("skills/llm-semantic/SKILL.md lacks %q", want)
+		}
+	}
+
+	// These are the real pre-28.2 claims this task removes. Keep CHANGELOG.md
+	// out of the scan: its old release entries are history, not current limits.
+	for name, doc := range map[string]string{
+		"docs/languages.md": page,
+		"skills/llm-semantic/SKILL.md": skill,
+	} {
+		for _, old := range []string{
+			"`obj.foo()`, `a.b.foo()` and `super.foo()` are not recorded",
+			"`obj.foo()` and `a.b.foo()` are not recorded",
+			"`obj.f()`, path calls (`Type::f()`, `Self::f()`) and macros are not recorded",
+			"`obj.f()`, `p->f()`, `Type::f()`, a template call",
+			"`$f()`, `$obj->f()`, `new X()`, `parent::f()`, `Foo::f()`",
+			"`obj.f`, `@x.f`, `Foo.f` and `super` record no edge",
+			"calls through another object (`obj.foo()`, `a.b.foo()`), `super.foo()`",
+		} {
+			if strings.Contains(doc, old) {
+				t.Errorf("%s still carries the pre-receiver-call claim %q", name, old)
+			}
+		}
+	}
+}
+
 // TestLanguagesDocStatesDeclarationFileImportName defends epic 46 T2 (debt row
 // 62f906132636c993): the JS/TS imports paragraph must state the rule T1's test
 // pins in code -- a declaration-file import is named without the `.d`, so
