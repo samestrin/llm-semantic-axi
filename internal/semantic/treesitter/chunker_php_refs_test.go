@@ -230,7 +230,8 @@ func TestPHPRefs_NoOwnerYieldsNoEdge(t *testing.T) {
 // method, a static closure or a static arrow function, nor does it name the
 // caller's class inside an anonymous class; a plain closure or arrow function
 // keeps it. $f(), new X() and a namespaced \f() or N\f() name nothing the
-// index can resolve. $obj->f(), $obj?->f(), parent::f(), Foo::f() and an
+// index can resolve, nor does a dynamic method name ($o->$m(), K::$m()).
+// $obj->f(), $obj?->f(), parent::f(), Foo::f() and an
 // unresolved $this->, self:: or static:: call write no calls edge, only a
 // calls_by_name name match with the receiver as written (epic 28.2 T4).
 func TestPHPRefs_ReceiverRules(t *testing.T) {
@@ -245,6 +246,7 @@ func TestPHPRefs_ReceiverRules(t *testing.T) {
 		"thisMissing":    cls("$this->x(); self::x(); static::x();"),
 		"varCall":        cls("$f = 'n'; $f();"),
 		"objCall":        cls("$o->n(); $o?->n();"),
+		"dynamicMethod":  cls("$m = 'n'; $o->$m(); $o?->$m(); K::$m();"),
 		"newCall":        cls("new K();"),
 		"parentCall":     cls("parent::n();"),
 		"namedScope":     cls("K::n(); Other::n();"),
@@ -266,10 +268,12 @@ func TestPHPRefs_ReceiverRules(t *testing.T) {
 		"selfOwn": "m calls:self.n", "staticOwn": "m calls:static.n",
 		"thisMissing": "m calls_by_name:x on $this,m calls_by_name:x on self,m calls_by_name:x on static",
 		"varCall":     "", "newCall": "", "qualified": "",
-		"objCall":    "m calls_by_name:n on $o,m calls_by_name:n on $o",
-		"parentCall": "m calls_by_name:n on parent",
-		"namedScope": "m calls_by_name:n on K,m calls_by_name:n on Other",
-		"closure":    "m calls:this.n", "arrow": "m calls:this.n",
+		// A dynamic method name names no method, not even a name match.
+		"dynamicMethod": "",
+		"objCall":       "m calls_by_name:n on $o,m calls_by_name:n on $o",
+		"parentCall":    "m calls_by_name:n on parent",
+		"namedScope":    "m calls_by_name:n on K,m calls_by_name:n on Other",
+		"closure":       "m calls:this.n", "arrow": "m calls:this.n",
 		"staticClosure":  "m calls_by_name:n on $this,m calls:self.n",
 		"staticArrow":    "m calls_by_name:n on $this",
 		"anonymousClass": "",
