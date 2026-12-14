@@ -185,11 +185,15 @@ func TestReceiverCall_SameNameIsNotRecursion(t *testing.T) {
 
 // Defends where a name match is attributed: like a calls edge, to the
 // innermost function holding it (never to a class that spans the method),
-// and with no edge from a place that has no function to belong to in the
-// language's own rule (a Rust static initialiser).
+// a file-scope call where that language puts a file-scope call (JavaScript's
+// <module> chunk, Python's first chunk), and with no edge from a place that
+// has no function to belong to in the language's own rule (a Rust static
+// initialiser).
 func TestReceiverCall_AttributedToTheInnermostFunction(t *testing.T) {
 	assertRows(t, receiverCallRows(t, "a.js", "class C {\n    m(o) {\n        o.f();\n    }\n}\n"), "m calls_by_name f on o")
 	assertRows(t, receiverCallRows(t, "a.py", "class C:\n    def m(self, o):\n        o.f()\n"), "m calls_by_name f on o")
+	assertRows(t, receiverCallRows(t, "a.js", "app.listen(80);\n"), "<module> calls_by_name listen on app")
+	assertRows(t, receiverCallRows(t, "a.py", "def first():\n    pass\n\napp.run()\n"), "first calls_by_name run on app")
 	assertRows(t, receiverCallRows(t, "a.rs", "static T: u32 = o.f();\n\nfn first() {}\n"))
 }
 
