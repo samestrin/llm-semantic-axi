@@ -144,8 +144,10 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	// A failed write to stderr is dropped: each one reports a failure that
+	// already gives a nonzero exit, which it cannot change.
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "edge-audit: expected audit or select")
+		_, _ = fmt.Fprintln(stderr, "edge-audit: expected audit or select")
 		return 2
 	}
 	var err error
@@ -155,14 +157,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "select":
 		err = runSelectCommand(args[1:], stdout)
 	default:
-		fmt.Fprintf(stderr, "edge-audit: unknown command %q; expected audit or select\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "edge-audit: unknown command %q; expected audit or select\n", args[0])
 		return 2
 	}
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 2
 		}
-		fmt.Fprintf(stderr, "edge-audit: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "edge-audit: %v\n", err)
 		return 1
 	}
 	return 0
@@ -290,12 +292,14 @@ func openIndex(dir string) (*semantic.SQLiteStorage, error) {
 		return nil, fmt.Errorf("open index %s: %w", dir, err)
 	}
 	stats, err := storage.Stats(context.Background())
+	// The audit only reads an index, so a failed close loses nothing; the
+	// error being returned is the one to report.
 	if err != nil {
-		storage.Close()
+		_ = storage.Close()
 		return nil, fmt.Errorf("read index stats %s: %w", dir, err)
 	}
 	if stats.ChunksTotal == 0 {
-		storage.Close()
+		_ = storage.Close()
 		return nil, fmt.Errorf("index %s holds no chunks", dir)
 	}
 	return storage, nil
@@ -309,12 +313,13 @@ func runAudit(ctx context.Context, oldDir, newDir string, queries QuerySet) (Rep
 	if err != nil {
 		return Report{}, fmt.Errorf("old: %w", err)
 	}
-	defer oldStorage.Close()
+	// Both indexes are only read, so a failed close loses nothing.
+	defer func() { _ = oldStorage.Close() }()
 	newStorage, err := openIndex(newDir)
 	if err != nil {
 		return Report{}, fmt.Errorf("new: %w", err)
 	}
-	defer newStorage.Close()
+	defer func() { _ = newStorage.Close() }()
 
 	// Each catalog is built on the first query that needs it, so an audit with
 	// no edge queries loads nothing and a load error names that first query.
@@ -585,7 +590,8 @@ func selectQuerySet(ctx context.Context, oldDir string, corpus Corpus) (QuerySet
 	if err != nil {
 		return QuerySet{}, err
 	}
-	defer storage.Close()
+	// The index is only read, so a failed close loses nothing.
+	defer func() { _ = storage.Close() }()
 	queries := QuerySet{Version: querySetVersion, Corpus: corpus, Selection: defaultSelection()}
 	if noEdgeChunker[corpus.Language] {
 		queries.Languages = []LanguageQueries{{Language: corpus.Language, Queries: []string{}}}

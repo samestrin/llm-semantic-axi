@@ -49,37 +49,45 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx := context.Background()
 
+	// A failed write to stderr is dropped: each one reports a failure that
+	// already gives a nonzero exit, or is a progress line. Writes to stdout
+	// carry the result and are checked.
 	if *generate {
 		if *apiURL == "" {
-			fmt.Fprintln(stderr, "quality: -generate needs an embedding endpoint: set LLM_SEMANTIC_API_URL or pass -api-url")
+			_, _ = fmt.Fprintln(stderr, "quality: -generate needs an embedding endpoint: set LLM_SEMANTIC_API_URL or pass -api-url")
 			return 1
 		}
-		fmt.Fprintf(stderr, "embedding the corpus and queries with %s at %s\n", *model, *apiURL)
+		_, _ = fmt.Fprintf(stderr, "embedding the corpus and queries with %s at %s\n", *model, *apiURL)
 		cache, err := quality.Regenerate(ctx, cfg, *apiURL, *model)
+		if err == nil {
+			_, err = fmt.Fprintf(stdout, "wrote %s: model %s, %d dimensions, %d vectors\n", cfg.CachePath, cache.Model, cache.Dimensions, cache.Len())
+		}
 		if err != nil {
-			fmt.Fprintln(stderr, "quality:", err)
+			_, _ = fmt.Fprintln(stderr, "quality:", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "wrote %s: model %s, %d dimensions, %d vectors\n", cfg.CachePath, cache.Model, cache.Dimensions, cache.Len())
 		return 0
 	}
 
 	results, err := quality.Bench(ctx, cfg)
 	if err != nil {
-		fmt.Fprintln(stderr, "quality:", err)
+		_, _ = fmt.Fprintln(stderr, "quality:", err)
 		return 1
 	}
 	if err := quality.WriteSummary(stdout, results); err != nil {
-		fmt.Fprintln(stderr, "quality:", err)
+		_, _ = fmt.Fprintln(stderr, "quality:", err)
 		return 1
 	}
 	if *write {
 		path := filepath.Join(*dir, quality.ResultsFile)
-		if err := quality.WriteResults(path, results); err != nil {
-			fmt.Fprintln(stderr, "quality:", err)
+		err := quality.WriteResults(path, results)
+		if err == nil {
+			_, err = fmt.Fprintf(stdout, "\nwrote %s and %s\n", path, filepath.Join(*dir, quality.ReportFile))
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "quality:", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "\nwrote %s and %s\n", path, filepath.Join(*dir, quality.ReportFile))
 	}
 	return 0
 }

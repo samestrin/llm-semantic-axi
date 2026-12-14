@@ -441,12 +441,14 @@ func TestRunFilesListsOnlyErroredPaths(t *testing.T) {
 		t.Fatalf("run() without -files = %d, want 0; stderr=%q", code, plainErr.String())
 	}
 	var want bytes.Buffer
-	printTable(&want, []row{{
+	if err := printTable(&want, []row{{
 		language: "python",
 		root:     root,
 		hash:     listHash([]string{"pkg/bad.py", "pkg/good.py"}),
 		errors:   1,
-	}}, gotreesitterVersion())
+	}}, gotreesitterVersion()); err != nil {
+		t.Fatal(err)
+	}
 	if plain.String() != want.String() {
 		t.Fatalf("output without -files changed:\ngot  %q\nwant %q", plain.String(), want.String())
 	}
@@ -546,7 +548,9 @@ func TestPrintTableVersionFallback(t *testing.T) {
 		{language: "rust", root: "/r", version: "v9.9.9", hash: "bbbb", errors: 4},
 	}
 	var buf bytes.Buffer
-	printTable(&buf, rows, "v0.13.4")
+	if err := printTable(&buf, rows, "v0.13.4"); err != nil {
+		t.Fatal(err)
+	}
 
 	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 	if len(lines) != 3 {

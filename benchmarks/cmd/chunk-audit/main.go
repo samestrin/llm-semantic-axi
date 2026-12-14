@@ -72,31 +72,50 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// A failed write to stderr is dropped: each one reports a failure that
+	// already gives a nonzero exit, which it cannot change.
 	if fs.NArg() == 0 {
-		fmt.Fprintln(stderr, "chunk-audit: no files given")
+		_, _ = fmt.Fprintln(stderr, "chunk-audit: no files given")
 		return 2
 	}
 
 	factory := semantic.NewChunkerFactory()
 	treesitter.RegisterAll(factory)
 
-	fmt.Fprintf(stdout, "gotreesitter %s\n", gotreesitterVersion())
+	if _, err := fmt.Fprintf(stdout, "gotreesitter %s\n", gotreesitterVersion()); err != nil {
+		_, _ = fmt.Fprintf(stderr, "chunk-audit: %v\n", err)
+		return 1
+	}
 	for _, path := range fs.Args() {
 		content, err := os.ReadFile(filepath.Join(*dir, path))
 		if err != nil {
-			fmt.Fprintf(stderr, "chunk-audit: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "chunk-audit: %v\n", err)
 			return 1
 		}
 		if err := audit(stdout, factory, path, content); err != nil {
-			fmt.Fprintf(stderr, "chunk-audit: %s: %v\n", path, err)
+			_, _ = fmt.Fprintf(stderr, "chunk-audit: %s: %v\n", path, err)
 			return 1
 		}
 	}
 	return 0
 }
 
-// audit writes the full report for one file.
-func audit(w io.Writer, factory *semantic.ChunkerFactory, path string, content []byte) error {
+// printer writes a report and keeps the first write error, so a report the
+// writer refused ends in an error rather than an audit that looks finished.
+type printer struct {
+	w   io.Writer
+	err error
+}
+
+func (p *printer) printf(format string, args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintf(p.w, format, args...)
+	}
+}
+
+// audit writes the full report for one file and returns the first write that
+// failed.
+func audit(out io.Writer, factory *semantic.ChunkerFactory, path string, content []byte) error {
 	ext := strings.TrimPrefix(filepath.Ext(path), ".")
 	c, ok := factory.GetChunker(ext)
 	if !ok {
@@ -111,20 +130,21 @@ func audit(w io.Writer, factory *semantic.ChunkerFactory, path string, content [
 		return fmt.Errorf("no grammar known for extension %q", ext)
 	}
 
-	fmt.Fprintf(w, "\n==== %s\n", path)
-	fmt.Fprintln(w, "-- source")
+	w := &printer{w: out}
+	w.printf("\n==== %s\n", path)
+	w.printf("-- source\n")
 	lines := strings.Split(string(content), "\n")
 	for i, l := range lines {
-		fmt.Fprintf(w, "%4d| %s\n", i+1, l)
+		w.printf("%4d| %s\n", i+1, l)
 	}
 
-	fmt.Fprintln(w, "-- tree")
+	w.printf("-- tree\n")
 	tree, err := treesitter.ParseSource(content, lang())
 	if err != nil {
-		fmt.Fprintf(w, "parse error: %v\n", err)
+		w.printf("parse error: %v\n", err)
 	} else {
 		root := tree.RootNode()
-		fmt.Fprintf(w, "has_error=%t stopped_early=%t\n%s\n", root.HasError(), tree.ParseStoppedEarly(), root.SExpr(lang()))
+		w.printf("has_error=%t stopped_early=%t\n%s\n", root.HasError(), tree.ParseStoppedEarly(), root.SExpr(lang()))
 		tree.Release()
 	}
 
@@ -133,38 +153,38 @@ func audit(w io.Writer, factory *semantic.ChunkerFactory, path string, content [
 		inner = u.Unwrap()
 	}
 	chunks, err := inner.Chunk(path, content)
-	fmt.Fprintf(w, "-- chunker (%T)\nerr=%v parse_tree_error=%t\n", inner, err, errors.Is(err, treesitter.ErrParseTree))
+	w.printf("-- chunker (%T)\nerr=%v parse_tree_error=%t\n", inner, err, errors.Is(err, treesitter.ErrParseTree))
 	writeChunks(w, chunks)
 
 	chunks, reason, err := fc.ChunkWithFallback(path, content)
-	fmt.Fprintf(w, "-- fallback\nreason=%q err=%v\n", reason, err)
+	w.printf("-- fallback\nreason=%q err=%v\n", reason, err)
 	writeChunks(w, chunks)
 
-	fmt.Fprintln(w, "-- coverage (fallback chunks)")
+	w.printf("-- coverage (fallback chunks)\n")
 	writeCoverage(w, path, lines, chunks)
 
-	fmt.Fprintln(w, "-- refs (fallback chunks)")
+	w.printf("-- refs (fallback chunks)\n")
 	re, ok := c.(semantic.RefExtractor)
 	if !ok {
-		fmt.Fprintln(w, "not a ref extractor")
-		return nil
+		w.printf("not a ref extractor\n")
+		return w.err
 	}
 	refs, err := re.ExtractRefs(path, content, chunks)
-	fmt.Fprintf(w, "err=%v refs=%d\n", err, len(refs))
+	w.printf("err=%v refs=%d\n", err, len(refs))
 	for _, r := range refs {
-		fmt.Fprintf(w, "%s %s %q target=%q\n", r.ChunkID, r.RefType, r.RefName, r.RefTargetID)
+		w.printf("%s %s %q target=%q\n", r.ChunkID, r.RefType, r.RefName, r.RefTargetID)
 	}
-	return nil
+	return w.err
 }
 
 // writeChunks prints every field of every chunk that a stored chunk is
 // identified or found by.
-func writeChunks(w io.Writer, chunks []semantic.Chunk) {
-	fmt.Fprintf(w, "chunks=%d\n", len(chunks))
+func writeChunks(w *printer, chunks []semantic.Chunk) {
+	w.printf("chunks=%d\n", len(chunks))
 	for i, c := range chunks {
-		fmt.Fprintf(w, "[%d] id=%s type=%s name=%q lines=%d-%d signature=%q\n", i, c.ID, c.Type, c.Name, c.StartLine, c.EndLine, c.Signature)
+		w.printf("[%d] id=%s type=%s name=%q lines=%d-%d signature=%q\n", i, c.ID, c.Type, c.Name, c.StartLine, c.EndLine, c.Signature)
 		for _, l := range strings.Split(c.Content, "\n") {
-			fmt.Fprintf(w, "      | %s\n", l)
+			w.printf("      | %s\n", l)
 		}
 	}
 }
@@ -173,7 +193,7 @@ func writeChunks(w io.Writer, chunks []semantic.Chunk) {
 // line range holds it, and ends with the non-blank lines none of them hold. In
 // a PHP file a `<?php` open tag alone is marked open-tag and not listed: the
 // fallback gives it no window on purpose, since it holds no code.
-func writeCoverage(w io.Writer, path string, lines []string, chunks []semantic.Chunk) {
+func writeCoverage(w *printer, path string, lines []string, chunks []semantic.Chunk) {
 	isPHP := slices.Contains(treesitter.NewPHPChunker().SupportedExtensions(), strings.TrimPrefix(filepath.Ext(path), "."))
 	var uncovered []int
 	for i, l := range lines {
@@ -195,9 +215,9 @@ func writeCoverage(w io.Writer, path string, lines []string, chunks []semantic.C
 			mark = "UNCOVERED"
 			uncovered = append(uncovered, n)
 		}
-		fmt.Fprintf(w, "%4d %-9s| %s\n", n, mark, l)
+		w.printf("%4d %-9s| %s\n", n, mark, l)
 	}
-	fmt.Fprintf(w, "uncovered_nonblank_lines=%v\n", uncovered)
+	w.printf("uncovered_nonblank_lines=%v\n", uncovered)
 }
 
 // readBuildInfo is debug.ReadBuildInfo, a variable so a test can stand in a
