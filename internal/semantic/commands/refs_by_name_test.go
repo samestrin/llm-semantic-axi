@@ -126,7 +126,7 @@ func TestCallersTOONAddsByNameList(t *testing.T) {
 	for _, want := range []string{
 		"callers[1]{file,name,ref}:\n  \"c.go:3\",Direct,Save\n",
 		"by_name[2]{file,name,receiver}:\n  \"a.py:10\",run,s.store\n  \"d.py:5\",flush,self.db\n",
-		"note: " + byNameNote,
+		"note: \"" + byNameNote + "\"\n",
 		"total: 1\n",
 	} {
 		if !strings.Contains(out, want) {

@@ -233,6 +233,38 @@ func getCallersByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdg
 	`, name)
 }
 
+// getNameMatchesByNameSQL returns the calls_by_name rows naming this method,
+// each carrying the location of the chunk the call is made from and the
+// receiver as written. No row is linked to a chunk, so none is filtered by one:
+// the match is on the method name alone.
+func getNameMatchesByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.receiver, ''),
+		       COALESCE(c.file_path, ''), COALESCE(c.name, ''),
+		       COALESCE(c.start_line, 0), COALESCE(c.end_line, 0)
+		FROM chunk_refs r
+		JOIN chunks c ON c.id = r.chunk_id
+		WHERE r.ref_type = '`+string(RefCallsByName)+`'
+		  AND r.ref_name = ?
+		ORDER BY c.file_path, c.start_line, r.receiver
+	`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var edges []RefEdge
+	for rows.Next() {
+		var e RefEdge
+		if err := rows.Scan(&e.ChunkID, &e.RefType, &e.RefName, &e.Receiver,
+			&e.FilePath, &e.Name, &e.StartLine, &e.EndLine); err != nil {
+			return nil, err
+		}
+		edges = append(edges, e)
+	}
+	return edges, rows.Err()
+}
+
 // getRefsByNameSQL returns the edges leaving any chunk with this name, each
 // carrying the location of the chunk it points at. Unresolved edges are kept
 // and carry no location. A calls_by_name row is a name match, not an edge, so

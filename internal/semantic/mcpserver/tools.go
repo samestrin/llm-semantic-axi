@@ -636,11 +636,15 @@ func GetToolDefinitions() []ToolDefinition {
 		// 11. Callers - query the indexed call graph
 		{
 			Name:        ToolPrefix + "callers",
-			Description: "List the functions and methods that call a symbol, using the call graph recorded while indexing.",
+			Description: "List the functions and methods that call a symbol, using the call graph recorded while indexing. Calls through another object (obj.f()) follow in a separate by_name list: name matches, not proof of a call.",
 			InputSchema: buildSchema(map[string]schemaProperty{
 				"symbol": {
 					Type:        "string",
 					Description: "Symbol name to find callers of (e.g., a function or method name)",
+				},
+				"resolved_only": {
+					Type:        "boolean",
+					Description: "List resolved callers only, without the by_name name matches",
 				},
 			}, []string{"symbol"}),
 		},
