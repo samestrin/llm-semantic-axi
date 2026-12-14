@@ -67,6 +67,12 @@ type RefStorage interface {
 	// which is empty for a reference to something outside the index.
 	GetRefsByName(ctx context.Context, name string) ([]RefEdge, error)
 
+	// GetNameMatchesByName retrieves the calls_by_name rows naming a method
+	// with the given name, each carrying the location of the calling chunk and
+	// the receiver text. They are name matches, not resolved calls: nothing
+	// ties the receiver to any chunk named name.
+	GetNameMatchesByName(ctx context.Context, name string) ([]RefEdge, error)
+
 	// SymbolLanguages reports each language a chunk with this name is indexed
 	// in, and whether the index holds any edge, and any call edge, leaving a
 	// chunk of that language. It is what tells an empty callers or refs answer

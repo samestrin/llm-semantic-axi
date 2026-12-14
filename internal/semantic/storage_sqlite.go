@@ -347,6 +347,18 @@ func (s *SQLiteStorage) GetRefsByName(ctx context.Context, name string) ([]RefEd
 	return getRefsByNameSQL(ctx, s.db, name)
 }
 
+// GetNameMatchesByName returns the calls_by_name rows naming this method.
+func (s *SQLiteStorage) GetNameMatchesByName(ctx context.Context, name string) ([]RefEdge, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getNameMatchesByNameSQL(ctx, s.db, name)
+}
+
 // SymbolLanguages reports the languages a symbol is indexed in.
 func (s *SQLiteStorage) SymbolLanguages(ctx context.Context, name string) ([]SymbolLanguage, error) {
 	s.mu.RLock()

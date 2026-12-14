@@ -35,7 +35,9 @@ func (c *TypeScriptChunker) ExtractRefs(path string, content []byte, chunks []se
 // owner: it spans the whole file, and on a one-line file it would otherwise
 // win the tie innermostChunk breaks. A construction (`new Foo()`) is a call to
 // its constructor. Recursion writes no edge, by the rule isRecursion states
-// for every language. Text windows the fallback put in for code that did not
+// for every language. A member call on another receiver (`obj.get()`) is a
+// calls_by_name name match with its receiver (jsReceiverCall), never a calls
+// edge, and is attributed as a call is. Text windows the fallback put in for code that did not
 // parse get no edges, since the tree there is not reliable; such a file has no
 // `<module>` chunk either. Imports go to the first chunk, as Go's do, or to
 // `<module>` when the file has no other, whatever form records them: import
@@ -101,6 +103,20 @@ func extractJSRefs(lang *gotreesitter.Language, content []byte, chunks []semanti
 					break
 				}
 				name = jsCallName(fn, lang, content)
+				if name == "" {
+					if method, receiver := jsReceiverCall(fn, lang, content); method != "" {
+						// A name match, not a call to one chunk, so the
+						// recursion rule does not apply: store.save()
+						// inside save is another object's save.
+						id := innermostChunk(parsed, int(n.StartPoint().Row)+1)
+						if id == "" {
+							id = moduleID
+						}
+						if id != "" {
+							refs = append(refs, semantic.ChunkRef{ChunkID: id, RefType: semantic.RefCallsByName, RefName: method, Receiver: receiver})
+						}
+					}
+				}
 			}
 			if name != "" {
 				id := innermostChunk(parsed, int(n.StartPoint().Row)+1)
@@ -167,7 +183,8 @@ func jsStaticModuleArg(call *gotreesitter.Node, lang *gotreesitter.Language, con
 // (`obj.get()`, `super.get()`, `a.b.get()`) gives "": the resolver links on
 // the text after the last dot, so it would link to any lone chunk named
 // "get" though nothing ties obj to it. A callee with no name (a call result,
-// a computed member) gives "" too. No edge is recorded for "". Module loads
+// a computed member) gives "" too. No calls edge is recorded for "";
+// jsReceiverCall turns a named member call into a name match. Module loads
 // (require, dynamic import) never reach here; extractJSRefs handles them.
 func jsCallName(fn *gotreesitter.Node, lang *gotreesitter.Language, content []byte) string {
 	if fn == nil {
@@ -185,6 +202,37 @@ func jsCallName(fn *gotreesitter.Node, lang *gotreesitter.Language, content []by
 		return "this." + GetNodeText(prop, content)
 	}
 	return ""
+}
+
+// jsReceiverCall returns the method name and the receiver text of a member
+// call on a receiver other than `this` (`obj.get()`, `a.b.get()`,
+// `super.get()`, `this.cache.get()`), which extractJSRefs records as a
+// calls_by_name name match. It gives "" when the receiver is not a chain of
+// names (a call result, a subscript, any other expression), since following a
+// call chain is out of scope, and for a computed member, which has no name.
+func jsReceiverCall(fn *gotreesitter.Node, lang *gotreesitter.Language, content []byte) (method, receiver string) {
+	if fn == nil || fn.Type(lang) != "member_expression" {
+		return "", ""
+	}
+	prop := GetChildByFieldName(fn, "property", lang)
+	obj := GetChildByFieldName(fn, "object", lang)
+	if prop == nil || obj == nil || obj.Type(lang) == "this" || !jsNameChain(obj, lang) {
+		return "", ""
+	}
+	return GetNodeText(prop, content), GetNodeText(obj, content)
+}
+
+// jsNameChain reports whether n is a name, `this`, `super`, or a member
+// access on one of those (`a.b`, `this.cache`).
+func jsNameChain(n *gotreesitter.Node, lang *gotreesitter.Language) bool {
+	switch n.Type(lang) {
+	case "identifier", "this", "super":
+		return true
+	case "member_expression":
+		obj := GetChildByFieldName(n, "object", lang)
+		return obj != nil && jsNameChain(obj, lang)
+	}
+	return false
 }
 
 // jsImportSuffixes are the module extensions and test conventions stripped

@@ -13,9 +13,10 @@ import (
 
 func callersCmd() *cobra.Command {
 	var (
-		jsonOutput bool
-		minOutput  bool
-		full       bool
+		jsonOutput   bool
+		minOutput    bool
+		full         bool
+		resolvedOnly bool
 	)
 
 	cmd := &cobra.Command{
@@ -27,17 +28,22 @@ Answers come from the call graph recorded while indexing, so the index has to be
 current. A call is attributed only when its name and syntactic scope identify
 exactly one indexed symbol, because a confidently wrong answer is worse than none.
 
+Calls through another object, such as obj.Save(), follow in a separate by_name
+list with the receiver as written. Without type information they are name
+matches, not proof of a call; --resolved-only leaves them out.
+
 Example:
   llm-semantic callers ResolveRefs`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCallers(cmd.Context(), args[0], jsonOutput, minOutput, full)
+			return runCallersWith(cmd.Context(), args[0], jsonOutput, minOutput, full, resolvedOnly)
 		},
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&minOutput, "min", false, "Minimal output format")
 	cmd.Flags().BoolVar(&full, "full", false, "Return every field of each result")
+	cmd.Flags().BoolVar(&resolvedOnly, "resolved-only", false, "List resolved callers only, without the by_name name matches")
 
 	return cmd
 }
@@ -72,23 +78,46 @@ Example:
 	return cmd
 }
 
+// runCallers answers callers with the by_name name matches included.
 func runCallers(ctx context.Context, symbol string, jsonOutput, minOutput, full bool) error {
+	return runCallersWith(ctx, symbol, jsonOutput, minOutput, full, false)
+}
+
+// runCallersWith is runCallers with --resolved-only, which leaves out the
+// by_name name matches.
+func runCallersWith(ctx context.Context, symbol string, jsonOutput, minOutput, full, resolvedOnly bool) error {
 	rs, cleanup, err := openRefStorage(ctx)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
-	return writeCallers(ctx, os.Stdout, os.Stderr, rs, symbol, jsonOutput, minOutput, full)
+	return writeCallersWith(ctx, os.Stdout, os.Stderr, rs, symbol, jsonOutput, minOutput, full, resolvedOnly)
 }
 
 // writeCallers answers runCallers from an opened call graph view.
 func writeCallers(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full bool) error {
+	return writeCallersWith(ctx, w, errW, rs, symbol, jsonOutput, minOutput, full, false)
+}
+
+// writeCallersWith answers runCallersWith from an opened call graph view. A
+// failed name-match lookup fails the answer: printing it without by_name would
+// read as "no name matches".
+func writeCallersWith(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full, resolvedOnly bool) error {
 	edges, err := rs.GetCallersByName(ctx, symbol)
 	if err != nil {
 		return fmt.Errorf("failed to look up callers of %q: %w", symbol, err)
 	}
 	edges = dedupeCallerEdges(edges)
+
+	var byName []semantic.RefEdge
+	if !resolvedOnly {
+		byName, err = rs.GetNameMatchesByName(ctx, symbol)
+		if err != nil {
+			return fmt.Errorf("failed to look up name matches for %q: %w", symbol, err)
+		}
+		byName = dedupeCallerEdges(byName)
+	}
 
 	zero, err := diagnoseWhenUsed(ctx, rs, symbol, "callers of", true, len(edges), jsonOutput, minOutput)
 	if err != nil {
@@ -96,7 +125,7 @@ func writeCallers(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage
 	}
 
 	stale := refStaleness(ctx, rs)
-	return formatCallers(w, errW, symbol, edges, zero, &stale, jsonOutput, minOutput, full)
+	return formatCallers(w, errW, symbol, edges, byName, zero, &stale, jsonOutput, minOutput, full)
 }
 
 func runRefs(ctx context.Context, symbol string, jsonOutput, minOutput, full bool) error {
@@ -265,14 +294,19 @@ func openRefStorage(ctx context.Context) (semantic.RefStorage, func(), error) {
 	return rs, func() { storage.Close() }, nil
 }
 
-// formatCallers prints the callers of symbol. zero is the diagnosis of an
-// empty answer; with none, the empty text can only say the symbol may not be
-// indexed.
-func formatCallers(w, errW io.Writer, symbol string, edges []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) error {
+// byNameNote says what a by_name row is wherever by_name is printed.
+const byNameNote = "name matches: calls to a method with this name through a receiver whose type is not known, not proof of a call"
+
+// formatCallers prints the callers of symbol, then byName, the name matches,
+// in their own list. zero is the diagnosis of an empty answer; with none, the
+// empty text can only say the symbol may not be indexed. With no name matches
+// the output is exactly the resolved answer.
+func formatCallers(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) error {
 	if jsonOutput || minOutput || GlobalAXIOutput {
-		return writeCallersJSON(w, errW, symbol, edges, zero, stale, minOutput, full)
+		return writeCallersJSON(w, errW, symbol, edges, byName, zero, stale, minOutput, full)
 	}
 	defer writeStalenessLine(w, stale)
+	defer writeNameMatches(w, symbol, byName)
 
 	if len(edges) == 0 {
 		if zero != nil {
@@ -290,7 +324,19 @@ func formatCallers(w, errW io.Writer, symbol string, edges []semantic.RefEdge, z
 	return nil
 }
 
-func writeCallersJSON(w, errW io.Writer, symbol string, edges []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, minimal, full bool) error {
+// writeNameMatches prints the plain by_name block, and nothing when there are
+// no name matches.
+func writeNameMatches(w io.Writer, symbol string, byName []semantic.RefEdge) {
+	if len(byName) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\n%d name match(es) for %s (%s)\n\n", len(byName), symbol, byNameNote)
+	for _, e := range byName {
+		fmt.Fprintf(w, "  %s:%d  %s  receiver %s\n", e.FilePath, e.StartLine, e.Name, e.Receiver)
+	}
+}
+
+func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, minimal, full bool) error {
 	// The default TOON row is the AXI shape (EST-6829): location as path:line,
 	// the caller's name and the written reference — three fields. The edge type
 	// is always "calls" here, so it is what --full restores, not what the
@@ -330,9 +376,45 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges []semantic.RefEdge
 	} else {
 		payload["count"] = len(callers)
 	}
+	addNameMatches(payload, byName, shaped, minimal)
 	addZeroEdges(payload, zero)
 	addStaleness(errW, payload, stale)
 	return emitJSON(w, payload, true)
+}
+
+// addNameMatches adds by_name and its note, additive keys in every structured
+// format (owner decision, EST-12104: --json keeps symbol, count and callers as
+// they were). The rows take the callers row shapes plus the receiver. With no
+// name matches nothing is added, so the payload is the resolved answer alone;
+// total and count never include a name match.
+func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, shaped, minimal bool) {
+	if len(byName) == 0 {
+		return
+	}
+	rows := make([]map[string]interface{}, 0, len(byName))
+	for _, e := range byName {
+		var entry map[string]interface{}
+		if shaped {
+			entry = map[string]interface{}{
+				"file": fmt.Sprintf("%s:%d", e.FilePath, e.StartLine),
+				"name": e.Name,
+			}
+		} else {
+			entry = map[string]interface{}{
+				"file": e.FilePath,
+				"line": e.StartLine,
+				"name": e.Name,
+			}
+			if !minimal {
+				entry["type"] = string(e.RefType)
+				entry["ref"] = e.RefName
+			}
+		}
+		entry["receiver"] = e.Receiver
+		rows = append(rows, entry)
+	}
+	payload["by_name"] = rows
+	payload["note"] = byNameNote
 }
 
 // dedupeCallerEdges collapses call sites that share a caller chunk. Each
@@ -342,16 +424,17 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges []semantic.RefEdge
 // change (plan 28's scope).
 func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
 	type callerKey struct {
-		file    string
-		line    int
-		name    string
-		ref     string
-		refType semantic.RefType
+		file     string
+		line     int
+		name     string
+		ref      string
+		refType  semantic.RefType
+		receiver string
 	}
 	seen := make(map[callerKey]bool, len(edges))
 	out := make([]semantic.RefEdge, 0, len(edges))
 	for _, e := range edges {
-		k := callerKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType}
+		k := callerKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType, e.Receiver}
 		if seen[k] {
 			continue
 		}

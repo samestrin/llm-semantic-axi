@@ -25,7 +25,7 @@ bootstrap();
 `
 
 // jsModuleCallLibSource declares the callees. console.log is a member call,
-// which records no edge, so this file's chunks store none.
+// which records no calls edge, only a calls_by_name name match (epic 28.2 T2).
 const jsModuleCallLibSource = `function init(port) {
     console.log(port);
 }
@@ -64,8 +64,8 @@ func TestRunIndexStoresModuleLevelCallEdges(t *testing.T) {
 	if got := storedRefRows(t, byFile["app.js"]); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("app.js edges:\n  got  %q\n  want %q", got, want)
 	}
-	if got := storedRefRows(t, byFile["lib.js"]); len(got) != 0 {
-		t.Errorf("lib.js edges = %q, want none: a member call records no edge", got)
+	if got := storedRefRows(t, byFile["lib.js"]); strings.Join(got, "\n") != "init calls_by_name log" {
+		t.Errorf("lib.js edges = %q, want only the name match: a member call records no calls edge", got)
 	}
 }
 
