@@ -186,9 +186,13 @@ var _ semantic.RefExtractor = (*CppChunker)(nil)
 // locally in the caller (see cScope), is a function-like macro this file
 // defines, or names the caller itself. this->f() is recorded as this.f only
 // when the caller's own class holds a method f in this file, as Java, C# and
-// Kotlin do (epic 28 Q1). Every other target writes no edge: the resolver
+// Kotlin do (epic 28 Q1). No other target writes a calls edge: the resolver
 // links on the last name alone, so obj.f(), p->f(), Type::f(), f<T>() and an
 // explicit operator call would link to whatever lone chunk shares that name.
+// Instead obj.f(), p->f(), any other this->f(), Type::f() and ns::f() are
+// recorded as a calls_by_name name match with the receiver text before the
+// method (obj, p, this, Type, a::B); f<T>() and an operator call write
+// nothing.
 //
 // An #include is named by cIncludeName and belongs to the function_definition
 // it sits in, or else to the file's first named chunk; one inside a text
@@ -447,16 +451,32 @@ func (w *cppRefWalk) call(call *gotreesitter.Node, scopes []cScope, fn string, s
 			return
 		}
 	case "field_expression":
-		recv := GetChildByFieldName(target, "argument", lang)
-		field := GetChildByFieldName(target, "field", lang)
-		if recv == nil || recv.Type(lang) != "this" || field == nil || field.Type(lang) != "field_identifier" {
+		method, recv := cFieldCall(target, lang, w.content)
+		if method == "" {
 			return
 		}
-		method := GetNodeText(field, w.content)
-		if methods, _ := w.members(self); !methods[method] {
+		if methods, _ := w.members(self); recv != "this" || !methods[method] {
+			w.nameMatch(fn, method, recv)
 			return
 		}
 		name = "this." + method
+	case "qualified_identifier":
+		// Type::f() or ns::f(): the scope is the receiver, through every
+		// qualifier, and the last name the method.
+		last := target
+		for {
+			next := GetChildByFieldName(last, "name", lang)
+			if next == nil || next.Type(lang) != "qualified_identifier" {
+				break
+			}
+			last = next
+		}
+		scope := GetChildByFieldName(last, "scope", lang)
+		method := GetChildByFieldName(last, "name", lang)
+		if scope != nil && method != nil && method.Type(lang) == "identifier" {
+			w.nameMatch(fn, GetNodeText(method, w.content), string(w.content[target.StartByte():scope.EndByte()]))
+		}
+		return
 	default:
 		return
 	}
@@ -464,6 +484,11 @@ func (w *cppRefWalk) call(call *gotreesitter.Node, scopes []cScope, fn string, s
 		return
 	}
 	w.refs = append(w.refs, semantic.ChunkRef{ChunkID: fn, RefType: semantic.RefCalls, RefName: name})
+}
+
+// nameMatch records a call through a receiver as a calls_by_name name match.
+func (w *cppRefWalk) nameMatch(fn, method, recv string) {
+	w.refs = append(w.refs, semantic.ChunkRef{ChunkID: fn, RefType: semantic.RefCallsByName, RefName: method, Receiver: recv})
 }
 
 // members returns the names of the member functions and of the data members

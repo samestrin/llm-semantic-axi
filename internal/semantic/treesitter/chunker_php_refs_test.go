@@ -11,9 +11,10 @@ import (
 // phpRefsFixture covers each shape epic 28.1 T3 names: a bare call, $this->,
 // self:: and static:: calls to a method of the caller's own class, plain,
 // aliased and grouped use statements, and the calls that must write no edge:
-// recursion, $f(), $obj->f(), new X(), parent::f(), Foo::f(), $this-> to a
-// method the class does not hold, $this-> inside a static method, and a
-// top-level script call.
+// recursion, $f(), new X() and a top-level script call. $obj->f(),
+// parent::f(), Foo::f(), $this-> to a method the class does not hold and
+// $this-> inside a static method are calls_by_name name matches (epic 28.2
+// T4), never calls edges.
 const phpRefsFixture = `<?php
 namespace App\Service;
 
@@ -62,9 +63,9 @@ run([]);
 // indexes it (through the registered, Fallback-wrapped chunker) stores call
 // and import edges. Before T3 PHPChunker had no ExtractRefs, so a PHP index
 // held no edges and callers/refs answered "not indexed for edges". It also
-// pins the no-edge cases: $f(), $obj->f(), new X(), parent::f() and Foo::f()
-// name nothing the index can resolve, and run([]) at the top of the script
-// has no function to belong to.
+// pins the no-edge cases: $f() and new X() name nothing the index can
+// resolve, $obj->f(), parent::f() and Foo::f() are only name matches, and
+// run([]) at the top of the script has no function to belong to.
 func TestPHPRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	storage, mgr, dir := newRefIndex(t, "php")
 	writePython(t, dir, "thing.php", phpRefsFixture)
@@ -77,13 +78,15 @@ func TestPHPRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		// use statements go to the file's first chunk, named by the last
 		// segment, the alias ignored; helper(v - 1) inside helper is
 		// recursion.
-		"helper":   {"imports:Arrays", "imports:Strings", "imports:User", "imports:format_name"},
-		"run":      {"calls:helper", "calls:process"},
-		"Thing":    {},
-		"save":     {"calls:helper", "calls:self.log", "calls:static.boot", "calls:this.validate"},
+		"helper": {"imports:Arrays", "imports:Strings", "imports:User", "imports:format_name"},
+		"run":    {"calls:helper", "calls:process", "calls_by_name:boot", "calls_by_name:save"},
+		"Thing":  {},
+		"save": {"calls:helper", "calls:self.log", "calls:static.boot", "calls:this.validate",
+			"calls_by_name:missing", "calls_by_name:save"},
 		"validate": {},
-		// A static method has no $this; self:: still names its class.
-		"log":  {"calls:self.boot"},
+		// A static method has no $this, so $this->validate() is only a
+		// name match; self:: still names its class.
+		"log":  {"calls:self.boot", "calls_by_name:validate"},
 		"boot": {},
 	}
 	for name, edges := range want {
@@ -167,7 +170,7 @@ func TestPHPRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
 }
 
 // phpRefStrings extracts refs with a bare PHPChunker and renders each as
-// "chunk type:name".
+// "chunk type:name", plus " on receiver" for a calls_by_name.
 func phpRefStrings(t *testing.T, src string) []string {
 	t.Helper()
 	c := NewPHPChunker()
@@ -185,7 +188,7 @@ func phpRefStrings(t *testing.T, src string) []string {
 	}
 	var got []string
 	for _, r := range refs {
-		got = append(got, names[r.ChunkID]+" "+string(r.RefType)+":"+r.RefName)
+		got = append(got, refString(names[r.ChunkID], r))
 	}
 	return got
 }
@@ -226,8 +229,11 @@ func TestPHPRefs_NoOwnerYieldsNoEdge(t *testing.T) {
 // otherwise reach any lone php chunk named f. $this is not bound in a static
 // method, a static closure or a static arrow function, nor does it name the
 // caller's class inside an anonymous class; a plain closure or arrow function
-// keeps it. $f(), $obj->f(), $obj?->f(), new X(), parent::f(), Foo::f() and a
-// namespaced \f() or N\f() name nothing the index can resolve.
+// keeps it. $f(), new X() and a namespaced \f() or N\f() name nothing the
+// index can resolve, nor does a dynamic method name ($o->$m(), K::$m()).
+// $obj->f(), $obj?->f(), parent::f(), Foo::f() and an
+// unresolved $this->, self:: or static:: call write no calls edge, only a
+// calls_by_name name match with the receiver as written (epic 28.2 T4).
 func TestPHPRefs_ReceiverRules(t *testing.T) {
 	cls := func(body string) string {
 		return "<?php\nclass K {\n    public function m($o) {\n" + body + "\n    }\n\n    public function n() {}\n}\n"
@@ -240,6 +246,7 @@ func TestPHPRefs_ReceiverRules(t *testing.T) {
 		"thisMissing":    cls("$this->x(); self::x(); static::x();"),
 		"varCall":        cls("$f = 'n'; $f();"),
 		"objCall":        cls("$o->n(); $o?->n();"),
+		"dynamicMethod":  cls("$m = 'n'; $o->$m(); $o?->$m(); K::$m();"),
 		"newCall":        cls("new K();"),
 		"parentCall":     cls("parent::n();"),
 		"namedScope":     cls("K::n(); Other::n();"),
@@ -259,16 +266,23 @@ func TestPHPRefs_ReceiverRules(t *testing.T) {
 	want := map[string]string{
 		"thisOwn": "m calls:this.n", "thisNullsafe": "m calls:this.n",
 		"selfOwn": "m calls:self.n", "staticOwn": "m calls:static.n",
-		"thisMissing": "", "varCall": "", "objCall": "", "newCall": "",
-		"parentCall": "", "namedScope": "", "qualified": "",
-		"closure": "m calls:this.n", "arrow": "m calls:this.n",
-		"staticClosure": "m calls:self.n", "staticArrow": "",
+		"thisMissing": "m calls_by_name:x on $this,m calls_by_name:x on self,m calls_by_name:x on static",
+		"varCall":     "", "newCall": "", "qualified": "",
+		// A dynamic method name names no method, not even a name match.
+		"dynamicMethod": "",
+		"objCall":       "m calls_by_name:n on $o,m calls_by_name:n on $o",
+		"parentCall":    "m calls_by_name:n on parent",
+		"namedScope":    "m calls_by_name:n on K,m calls_by_name:n on Other",
+		"closure":       "m calls:this.n", "arrow": "m calls:this.n",
+		"staticClosure":  "m calls_by_name:n on $this,m calls:self.n",
+		"staticArrow":    "m calls_by_name:n on $this",
 		"anonymousClass": "",
 		// Its constructor arguments are evaluated in m, where $this is K.
 		"anonymousArgs": "m calls:this.n,m calls:q",
-		"staticMethod":  "m calls:static.n",
+		"staticMethod":  "m calls_by_name:n on $this,m calls:static.n",
 		"trait":         "m calls:this.n",
-		"otherClass":    "", "freeFunction": "",
+		"otherClass":    "m calls_by_name:n on $this",
+		"freeFunction":  "m calls_by_name:n on $this,m calls_by_name:n on self",
 		// A receiver call to m inside m is recursion; a bare m() is the
 		// free function m, not the method, and keeps its edge.
 		"recursion": "m calls:m",

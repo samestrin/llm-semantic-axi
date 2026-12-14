@@ -106,7 +106,10 @@ var _ semantic.RefExtractor = (*RubyChunker)(nil)
 // its instance (see rubyRefs.visit). A bare identifier is never a call: Ruby
 // cannot tell f from a local variable f without the parse-time locals, so a
 // call without parentheses to a name the def binds before it writes no edge
-// either. Other receivers (obj.f, @x.f, Foo.f) and super write nothing. A call
+// either. A call through any other receiver (obj.f, @x.f, Foo.f, Foo::f, or
+// self.f for a method the class does not hold) writes no calls edge, only a
+// calls_by_name name match with the receiver text (obj, @x, Foo, self); super
+// writes nothing. A call
 // from a method to itself, bare or through self, is recursion and writes no
 // self-edge: in Ruby a bare f() inside method f is the method itself.
 //
@@ -225,7 +228,8 @@ func (w *rubyRefs) visit(n *gotreesitter.Node, s rubyScope) {
 }
 
 // addCall records call when its target is a bare method name or a self. method
-// of the caller's own class, and records a require as an import instead.
+// of the caller's own class, a call through any other receiver as a
+// calls_by_name name match, and a require as an import instead.
 func (w *rubyRefs) addCall(call *gotreesitter.Node, s rubyScope) {
 	lang := w.c.lang
 	method := GetChildByFieldName(call, "method", lang)
@@ -246,12 +250,12 @@ func (w *rubyRefs) addCall(call *gotreesitter.Node, s rubyScope) {
 		if from, ok := s.locals[name]; ok && !parens && from <= call.StartByte() {
 			return
 		}
-	case recv.Type(lang) == "self":
-		if !s.self[name] {
-			return
-		}
+	case recv.Type(lang) == "self" && s.self[name]:
 		name = "self." + name
 	default:
+		if s.fn != "" {
+			w.refs = append(w.refs, semantic.ChunkRef{ChunkID: s.fn, RefType: semantic.RefCallsByName, RefName: name, Receiver: GetNodeText(recv, w.content)})
+		}
 		return
 	}
 	if s.fn == "" || w.isSelfCall(s.fn, bareName(name)) {

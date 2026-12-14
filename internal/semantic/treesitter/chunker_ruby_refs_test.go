@@ -11,9 +11,10 @@ import (
 // rubyRefsFixture covers each shape epic 28.1 T4 names: require and
 // require_relative, a bare call with and without parentheses, self.f to a
 // method of the caller's own class, and the calls that must write no edge: a
-// bare identifier, a local variable named like a method, self.f to a method
-// the class does not hold, self.f in a class method, a receiver call, and a
-// top-level script call.
+// bare identifier, a local variable named like a method, and a top-level
+// script call. self.f to a method the class does not hold, self.f in a class
+// method and a receiver call are calls_by_name name matches (epic 28.2 T4),
+// never calls edges.
 const rubyRefsFixture = `require 'json'
 require_relative "../lib/util/strbuf.rb"
 
@@ -44,9 +45,10 @@ end
 // indexes it (through the registered, Fallback-wrapped chunker) stores call
 // and import edges. Before T4 RubyChunker had no ExtractRefs, so a Ruby index
 // held no edges and callers/refs answered "not indexed for edges". It also
-// pins the no-edge cases: a bare flush may be a local variable, self.missing
-// names no method of Repo, self.persist in a class method is Repo itself, and
-// a top-level call has no method to belong to.
+// pins the no-edge cases: a bare flush may be a local variable, and a
+// top-level call has no method to belong to. self.missing names no method of
+// Repo, self.persist in a class method is Repo itself, and other.persist has
+// an unknown receiver, so each is only a name match.
 func TestRubyRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	storage, mgr, dir := newRefIndex(t, "rb")
 	writePython(t, dir, "repo.rb", rubyRefsFixture)
@@ -58,10 +60,11 @@ func TestRubyRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	want := map[string][]string{
 		// Requires go to the file's first named chunk, named by the path's
 		// last segment.
-		"Repo":    {"imports:json", "imports:strbuf"},
-		"save":    {"calls:log", "calls:self.persist", "calls:validate"},
+		"Repo": {"imports:json", "imports:strbuf"},
+		"save": {"calls:log", "calls:self.persist", "calls:validate",
+			"calls_by_name:missing", "calls_by_name:persist"},
 		"persist": {},
-		"build":   {},
+		"build":   {"calls_by_name:persist"},
 	}
 	for name, edges := range want {
 		if strings.Join(got[name], ",") != strings.Join(edges, ",") {
@@ -144,7 +147,7 @@ func TestRubyRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
 }
 
 // rubyRefStrings extracts refs with a bare RubyChunker and renders each as
-// "chunk type:name".
+// "chunk type:name", plus " on receiver" for a calls_by_name.
 func rubyRefStrings(t *testing.T, src string) []string {
 	t.Helper()
 	c := NewRubyChunker()
@@ -162,7 +165,7 @@ func rubyRefStrings(t *testing.T, src string) []string {
 	}
 	var got []string
 	for _, r := range refs {
-		got = append(got, names[r.ChunkID]+" "+string(r.RefType)+":"+r.RefName)
+		got = append(got, refString(names[r.ChunkID], r))
 	}
 	return got
 }
@@ -235,7 +238,9 @@ func TestRubyRefs_LocalVariableNamedLikeAMethodRecordsNoEdge(t *testing.T) {
 	want := map[string]string{
 		"bareIdentifier": "", "assigned": "", "assignedMinus": "", "param": "",
 		"optionalParam": "", "keywordParam": "", "multiAssign": "", "opAssign": "",
-		"blockParam": "", "rescueVar": "", "forVar": "",
+		"rescueVar": "", "forVar": "",
+		// xs.each is a receiver call, a name match (epic 28.2 T4).
+		"blockParam":    "m calls_by_name:each on xs",
 		"parens":        "m calls:helper",
 		"assignedAfter": "m calls:helper",
 		"otherMethod":   "b calls:helper",
@@ -258,9 +263,10 @@ func TestRubyRefs_LocalVariableNamedLikeAMethodRecordsNoEdge(t *testing.T) {
 // self (instance_eval, instance_exec, class_eval, define_method, Class.new or
 // Struct.new with a block, and their kin class_exec, module_eval,
 // module_exec, Module.new and Data.define) self is another object, so self.f
-// records no edge there; an ordinary block, a lambda and another
-// constructor's block (Thread.new) keep it. A receiver other than self and a setter
-// (self.f = 1) record nothing.
+// records no calls edge there, only a calls_by_name name match on self (epic
+// 28.2 T4); an ordinary block, a lambda and another constructor's block
+// (Thread.new) keep it. A receiver other than self is a name match too, and
+// a setter (self.f = 1) records nothing.
 func TestRubyRefs_SelfCallOnlyToTheCallersOwnClass(t *testing.T) {
 	cases := map[string]string{
 		"ownClass":       "class A\n  def m\n    self.f\n  end\n  def f\n  end\nend\n",
@@ -293,27 +299,36 @@ func TestRubyRefs_SelfCallOnlyToTheCallersOwnClass(t *testing.T) {
 		"bareSelfMethod": "class A\n  def m\n    f()\n  end\n  def f\n  end\nend\n",
 	}
 	want := map[string]string{
-		"ownClass":   "m calls:self.f",
-		"ownModule":  "m calls:self.f",
-		"privateDef": "m calls:self.f",
-		"safeNav":    "m calls:self.f",
-		"notHeld":    "", "classMethodF": "", "topLevel": "",
-		"defSelf": "", "classLtLtSelf": "",
-		"instanceEval": "", "instanceExec": "", "classEval": "",
-		// define_method(:x) is itself a bare call; only the self.f in its
-		// block is dropped.
-		"defineMethod": "m calls:define_method",
-		"classNew":     "", "structNew": "", "moduleNew": "", "rootClassNew": "", "classExec": "",
+		"ownClass":      "m calls:self.f",
+		"ownModule":     "m calls:self.f",
+		"privateDef":    "m calls:self.f",
+		"safeNav":       "m calls:self.f",
+		"notHeld":       "m calls_by_name:f on self",
+		"classMethodF":  "m calls_by_name:f on self",
+		"topLevel":      "m calls_by_name:f on self",
+		"defSelf":       "m calls_by_name:f on self",
+		"classLtLtSelf": "m calls_by_name:f on self",
+		"instanceEval":  "m calls_by_name:instance_eval on o,m calls_by_name:f on self",
+		"instanceExec":  "m calls_by_name:instance_exec on o,m calls_by_name:f on self",
+		"classEval":     "m calls_by_name:class_eval on K,m calls_by_name:f on self",
+		// define_method(:x) is itself a bare call; the self.f in its block
+		// is only a name match.
+		"defineMethod": "m calls:define_method,m calls_by_name:f on self",
+		"classNew":     "m calls_by_name:new on Class,m calls_by_name:f on self",
+		"structNew":    "m calls_by_name:new on Struct,m calls_by_name:f on self",
+		"moduleNew":    "m calls_by_name:new on Module,m calls_by_name:f on self",
+		"rootClassNew": "m calls_by_name:new on ::Class,m calls_by_name:f on self",
+		"classExec":    "m calls_by_name:class_exec on K,m calls_by_name:f on self",
 		// Only the constructors whose block is a class body rebind self.
-		"otherNew":       "m calls:self.f",
+		"otherNew":       "m calls_by_name:new on Thread,m calls:self.f",
 		"privateCaller":  "m calls:self.f,m calls:g",
-		"ordinaryBlock":  "m calls:self.f",
+		"ordinaryBlock":  "m calls_by_name:each on xs,m calls:self.f",
 		"lambda":         "m calls:self.f",
-		"bareInRebind":   "m calls:g",
-		"otherReceiver":  "",
+		"bareInRebind":   "m calls_by_name:instance_eval on o,m calls:g",
+		"otherReceiver":  "m calls_by_name:f on other,m calls_by_name:f on @x,m calls_by_name:f on A",
 		"setter":         "",
-		"nestedClassF":   "",
-		"outerClassF":    "",
+		"nestedClassF":   "m calls_by_name:f on self",
+		"outerClassF":    "m calls_by_name:f on self",
 		"bareSelfMethod": "m calls:f",
 	}
 	for name, src := range cases {

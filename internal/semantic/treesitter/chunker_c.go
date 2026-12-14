@@ -99,9 +99,10 @@ var _ semantic.RefExtractor = (*CChunker)(nil)
 // A call belongs to the function_definition around it, found in the syntax
 // tree rather than by line, so two functions on one line keep their own calls:
 // a call in a file-scope initialiser or a fallback text window has no function
-// to belong to and writes no edge. A call is recorded for a bare
-// name (helper()) alone; a call through a field (p->f(), s.f()) or a
-// dereference ((*fp)()) names nothing the index can resolve. A bare f() is
+// to belong to and writes no edge. A calls edge is recorded for a bare
+// name (helper()) alone. A call through a field (p->f(), s.f()) names nothing
+// the index can resolve, so it is recorded as a calls_by_name name match with
+// its receiver text (p, s); a dereference ((*fp)()) writes nothing. A bare f() is
 // dropped when f is bound locally in the caller, as in Python (see cScope),
 // when f is a function-like macro this file defines, and inside function f
 // itself (recursion). A function-like macro defined in another file cannot be
@@ -161,6 +162,9 @@ func (c *CChunker) walkRefs(node *gotreesitter.Node, content []byte, owners, win
 			if name != "" && fn != "" &&
 				!macros[name] && !cShadows(scopes, name, child.StartByte()) && !isRecursion(owners, fn, name) {
 				*refs = append(*refs, semantic.ChunkRef{ChunkID: fn, RefType: semantic.RefCalls, RefName: name})
+			}
+			if method, recv := cFieldCall(GetChildByFieldName(child, "function", c.lang), c.lang, content); method != "" && fn != "" {
+				*refs = append(*refs, semantic.ChunkRef{ChunkID: fn, RefType: semantic.RefCallsByName, RefName: method, Receiver: recv})
 			}
 
 		case "preproc_include":
@@ -279,6 +283,21 @@ func (c *CChunker) callName(call *gotreesitter.Node, content []byte) string {
 		return ""
 	}
 	return GetNodeText(fn, content)
+}
+
+// cFieldCall returns the field a call through a field names (f for s.f() or
+// p->f()) and the receiver text before it as written, or "" for any other
+// call target. It is a free function so the C++ chunker can share it.
+func cFieldCall(target *gotreesitter.Node, lang *gotreesitter.Language, content []byte) (method, recv string) {
+	if target == nil || target.Type(lang) != "field_expression" {
+		return "", ""
+	}
+	arg := GetChildByFieldName(target, "argument", lang)
+	field := GetChildByFieldName(target, "field", lang)
+	if arg == nil || field == nil || field.Type(lang) != "field_identifier" {
+		return "", ""
+	}
+	return GetNodeText(field, content), GetNodeText(arg, content)
 }
 
 // cIncludeName returns the name an #include path is recorded under: the
