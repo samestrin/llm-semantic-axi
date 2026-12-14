@@ -10,6 +10,13 @@ const (
 	RefImports    RefType = "imports"
 	RefUsesType   RefType = "uses_type"
 	RefImplements RefType = "implements"
+
+	// RefCallsByName is a call through another object, such as obj.f(),
+	// a.b.f() or Type::f(): RefName is the method name and Receiver the text
+	// before it as written. Without type information the call cannot be tied
+	// to one chunk, so it is a name match, never a resolved call: resolution
+	// never links it, and refs does not list it.
+	RefCallsByName RefType = "calls_by_name"
 )
 
 // ChunkRef represents a reference from one chunk to another symbol.
@@ -18,6 +25,7 @@ type ChunkRef struct {
 	RefType     RefType `json:"ref_type"`
 	RefName     string  `json:"ref_name"`                // symbol name (e.g., "fmt.Println", "UserService")
 	RefTargetID string  `json:"ref_target_id,omitempty"` // resolved chunk ID (nullable, resolved post-index)
+	Receiver    string  `json:"receiver,omitempty"`      // receiver text as written, calls_by_name only (e.g., "s.store")
 }
 
 // RefExtractor is an optional interface that chunkers can implement
