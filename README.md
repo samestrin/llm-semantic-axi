@@ -143,6 +143,22 @@ $ llm-semantic callers EnrichForEmbedding --plain
 
 Every command accepts `--help`. A long run of options is in `llm-semantic <command> --help`.
 
+### `callers` and receiver calls
+
+`callers` keeps resolved callers separate from calls through another object, such as `s.store.Save()`. The latter are `calls_by_name` name matches in `by_name`, with the receiver as written. Without type information they are not proof of a call and do not increase `total`; `--resolved-only` leaves them out. This trimmed default TOON answer has one resolved caller and one name match:
+
+```text
+callers[1]{file,name,ref}:
+  "c.go:3",Direct,Save
+by_name[1]{file,name,receiver}:
+  "a.py:10",run,s.store
+note: "name matches: calls to a method with this name through a receiver whose type is not known, not proof of a call"
+symbol: Save
+total: 1
+```
+
+Go is the exception: its existing `recv.f()` and `pkg.Func()` references remain `calls` edges rather than name matches. [docs/languages.md](docs/languages.md) gives the per-language rules.
+
 ### What `index` reads
 
 Every file `index` and `index-update` read is sent to the embedding API, so they read only what belongs to the project:
@@ -277,7 +293,7 @@ The tool was extracted from [samestrin/llm-tools](https://github.com/samestrin/l
 
 ## Limits
 
-- **`callers` and `refs` record call edges for Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby only.** In Markdown, HTML and other text files, an empty answer means "not indexed for edges", not "no callers"; the output says so. Even in those twelve languages some call shapes are not recorded, so an empty answer is not proof. [docs/languages.md](docs/languages.md) lists what each language records.
+- **`callers` and `refs` record call edges for Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby only.** `callers` also lists unresolved receiver calls separately as `by_name` name matches, which are not proof of a call. In Markdown, HTML and other text files, an empty answer means "not indexed for edges", not "no callers"; the output says so. Even in those twelve languages some call shapes are not recorded, so an empty answer is not proof. [docs/languages.md](docs/languages.md) lists what each language records.
 - An index built before a language gained call edges has none for it until `llm-semantic index --force`.
 - There is no bundled embedding model. `index` and `search` fail without a reachable endpoint, and the quality of `search` is the quality of the model you point it at.
 - `--json` keeps its pre-AXI schema: no truncation, no `total`, no zero-result message. Those are in the default TOON output and `--plain` only.

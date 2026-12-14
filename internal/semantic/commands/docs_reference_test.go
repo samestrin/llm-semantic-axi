@@ -90,9 +90,9 @@ func TestLanguagesDocKeepsCallEdgeLimits(t *testing.T) {
 
 	// Every edge-recording language keeps its own limits and its own "not proof".
 	for _, prefix := range []string{
-		"JavaScript and TypeScript record a call",
-		"Python records a call",
-		"Rust records a call",
+		"JavaScript and TypeScript record a `calls` edge",
+		"Python records a `calls` edge",
+		"Rust records a `calls` edge",
 	} {
 		para := paragraphStartingWith(page, prefix)
 		if para == "" {
@@ -122,7 +122,7 @@ func TestLanguagesDocKeepsCallEdgeLimits(t *testing.T) {
 	// (epic 40 T5). The page must name that owner and must not regress to
 	// saying the call records no edge, which would tell a user an empty
 	// `callers` answer is proof when the edge is there.
-	jsPara := paragraphStartingWith(page, "JavaScript and TypeScript record a call")
+	jsPara := paragraphStartingWith(page, "JavaScript and TypeScript record a `calls` edge")
 	if strings.Contains(jsPara, "has no caller chunk and records no edge") {
 		t.Error("docs/languages.md still says a module-level call has no caller chunk and records no edge")
 	}
@@ -192,7 +192,7 @@ func TestReceiverCallDocsSeparateNameMatchesFromCallers(t *testing.T) {
 	// These are the real pre-28.2 claims this task removes. Keep CHANGELOG.md
 	// out of the scan: its old release entries are history, not current limits.
 	for name, doc := range map[string]string{
-		"docs/languages.md": page,
+		"docs/languages.md":            page,
 		"skills/llm-semantic/SKILL.md": skill,
 	} {
 		for _, old := range []string{
@@ -246,9 +246,9 @@ func TestLanguagesDocStatesDeclarationFileImportName(t *testing.T) {
 // index-update for edges that will never arrive.
 func TestLanguagesDocStatesPythonLocalBindings(t *testing.T) {
 	page := readPublicDoc(t, "docs/languages.md")
-	para := paragraphStartingWith(page, "Python records a call")
+	para := paragraphStartingWith(page, "Python records a `calls` edge")
 	if para == "" {
-		t.Fatal("docs/languages.md lost the paragraph starting `Python records a call`")
+		t.Fatal("docs/languages.md lost the paragraph starting `Python records a `calls` edge`")
 	}
 	for _, want := range []string{
 		// Every binding kind T1 collects.
