@@ -158,6 +158,20 @@ func TestReceiverCallDocsSeparateNameMatchesFromCallers(t *testing.T) {
 			t.Errorf("docs/languages.md no longer states %s", want)
 		}
 	}
+
+	// The overview must not imply that this.foo(), self.foo() or cls.foo()
+	// become by_name rows when unresolved: those forms stay calls edges.
+	overview := paragraphStartingWith(page, "In the tree-sitter languages below,")
+	for _, want := range []string{
+		"receiver call through another object (`obj.f()`, `a.b.f()`, `Type::f()`)",
+		"JavaScript and TypeScript `this.foo()` and Python `self.foo()`/`cls.foo()` remain `calls` edges",
+		"they do not become `by_name` rows",
+	} {
+		if !strings.Contains(overview, want) {
+			t.Errorf("docs/languages.md receiver-call overview lacks %q", want)
+		}
+	}
+
 	for _, prefix := range []string{
 		"JavaScript and TypeScript record a `calls` edge",
 		"Python records a `calls` edge",
