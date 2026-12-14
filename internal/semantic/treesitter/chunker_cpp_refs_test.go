@@ -16,9 +16,10 @@ var cppRefExtensions = []string{"cpp", "h"}
 // quoted includes, this->f() on the caller's own class (inline and out of
 // line, a lambda keeping this), and the calls that must write no edge:
 // recursion, a call through a function-pointer parameter and a local pointer,
-// a same-file function-like macro, obj.f(), p->f(), Type::f(), a template
-// call, this->f() for a method the class does not hold, and calls in a field
-// initialiser and at namespace scope.
+// a same-file function-like macro, a template call, and calls in a field
+// initialiser and at namespace scope. obj.f(), p->f(), Type::f(), ns::f() and
+// this->f() for a method the class does not hold are calls_by_name name
+// matches (epic 28.2 T4), never calls edges.
 const cppRefsFixture = `#include <sys/stat.h>
 #include "util/strbuf.h"
 
@@ -74,8 +75,9 @@ static int run(int (*cb)(int), Widget *p, Widget w) {
 // stores call and import edges. Before T2 CppChunker had no ExtractRefs, so a
 // C++ index held no edges and callers/refs answered "not indexed for edges".
 // It also pins the no-edge cases: a call through a pointer, a macro of this
-// file, a receiver other than this, a qualified or template call, and a call
-// outside every function name nothing the index can resolve.
+// file, a template call, and a call outside every function name nothing the
+// index can resolve, and a receiver other than this or a qualified call is
+// only a name match.
 func TestCppRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 	for _, ext := range cppRefExtensions {
 		t.Run(ext, func(t *testing.T) {
@@ -92,13 +94,15 @@ func TestCppRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 				"app":    {},
 				"Widget": {"imports:stat", "imports:strbuf"},
 				// this->paint() twice (the lambda keeps this) and the bare
-				// helper(1); this->inherited() names no method of Widget.
-				"draw": {"calls:helper", "calls:this.paint", "calls:this.paint"},
+				// helper(1); this->inherited() names no method of Widget, so
+				// it is a name match.
+				"draw": {"calls:helper", "calls:this.paint", "calls:this.paint", "calls_by_name:inherited"},
 				// Out of line, Widget's body is in this file: this->draw()
 				// counts and this->paint() inside paint is recursion.
 				"paint":  {"calls:this.draw"},
 				"helper": {},
-				"run":    {"calls:helper", "calls:process"},
+				"run": {"calls:helper", "calls:process", "calls_by_name:create",
+					"calls_by_name:move", "calls_by_name:paint", "calls_by_name:paint"},
 			}
 			for name, edges := range want {
 				if strings.Join(got[name], ",") != strings.Join(edges, ",") {
@@ -211,7 +215,7 @@ func cppRefStrings(t *testing.T, src string) []string {
 		}
 		got := []string{}
 		for _, r := range refs {
-			got = append(got, names[r.ChunkID]+" "+string(r.RefType)+":"+r.RefName)
+			got = append(got, refString(names[r.ChunkID], r))
 		}
 		if i == 0 {
 			first = got
@@ -295,8 +299,10 @@ func TestCppRefs_LocalBindingsAndMacrosRecordNoEdge(t *testing.T) {
 
 // Defends epic 28.1 T2's no-edge list: a template call, an explicit operator
 // call, obj.f(), p->f(), Type::f() and ns::f() name nothing the resolver can
-// link safely (it links on the last name alone), so each writes no edge,
-// while a bare call beside them keeps its own.
+// link safely (it links on the last name alone), so each writes no calls
+// edge, while a bare call beside them keeps its own. The receiver and
+// qualified calls are calls_by_name name matches instead (epic 28.2 T4),
+// with the receiver as written, every qualifier included.
 func TestCppRefs_ReceiverQualifiedTemplateAndOperatorCallsRecordNoEdge(t *testing.T) {
 	cases := map[string]string{
 		"template":  "void f() {\n    convert<int>(1);\n}\n",
@@ -308,9 +314,23 @@ func TestCppRefs_ReceiverQualifiedTemplateAndOperatorCallsRecordNoEdge(t *testin
 		"nsCall":    "void f() {\n    std::sort(a, b);\n}\n",
 		"derefThis": "struct S {\n    void f() {\n        (*this).g();\n    }\n    void g() {}\n};\n",
 		"bareKept":  "void f(T obj) {\n    obj.g();\n    g();\n}\n",
+		"nested":    "void f() {\n    a::B::g();\n}\n",
+		"chain":     "void f(T a) {\n    a.b->g();\n}\n",
+		"global":    "void f() {\n    ::g();\n}\n",
+		"tmplType":  "void f() {\n    B<int>::g();\n}\n",
+		"tmplName":  "void f() {\n    B::g<int>();\n}\n",
+		"tmplField": "void f(T a) {\n    a.template g<int>();\n}\n",
 	}
 	want := map[string]string{
-		"bareKept": "f calls:g",
+		"dot":       "f calls_by_name:g on obj",
+		"arrow":     "f calls_by_name:g on p",
+		"typeCall":  "f calls_by_name:g on Type",
+		"nsCall":    "f calls_by_name:sort on std",
+		"derefThis": "f calls_by_name:g on (*this)",
+		"bareKept":  "f calls_by_name:g on obj,f calls:g",
+		"nested":    "f calls_by_name:g on a::B",
+		"chain":     "f calls_by_name:g on a.b",
+		"tmplType":  "f calls_by_name:g on B<int>",
 	}
 	for name, src := range cases {
 		if got := strings.Join(cppRefStrings(t, src), ","); got != want[name] {
@@ -326,7 +346,8 @@ func TestCppRefs_ReceiverQualifiedTemplateAndOperatorCallsRecordNoEdge(t *testin
 // in the same file (and is the only class of that name there). A base class's
 // method, a data member, a nested class's method or a method of a class
 // declared elsewhere is not one this->f() can be tied to, so it writes no
-// edge. A lambda keeps this.
+// calls edge, only a calls_by_name name match on this (epic 28.2 T4). A
+// lambda keeps this.
 func TestCppRefs_ThisCallRecordedOnlyForTheCallersOwnClass(t *testing.T) {
 	cases := map[string]string{
 		"inlineHeld":      "struct S {\n    void a() {\n        this->b();\n    }\n    void b() {}\n};\n",
@@ -357,6 +378,13 @@ func TestCppRefs_ThisCallRecordedOnlyForTheCallersOwnClass(t *testing.T) {
 		"outOfLineNested": "a calls:this.b",
 		"outOfLineTmpl":   "a calls:this.b",
 		"refReturn":       "a calls:this.b,a calls:this.c",
+		"notHeld":         "a calls_by_name:b on this",
+		"dataMember":      "a calls_by_name:b on this",
+		"fnPtrMember":     "a calls_by_name:b on this",
+		"nestedMethod":    "a calls_by_name:b on this",
+		"outOfLineOther":  "a calls_by_name:b on this",
+		"outOfLineTwo":    "a calls_by_name:b on this",
+		"freeFunction":    "a calls_by_name:b on this",
 	}
 	for name, src := range cases {
 		if got := strings.Join(cppRefStrings(t, src), ","); got != want[name] {

@@ -11,8 +11,8 @@ import (
 // cRefsFixture covers each shape epic 28.1 T1 names: a bare call, angled and
 // quoted includes, and the calls that must write no edge: recursion, a call
 // through a function-pointer parameter, through a local pointer and through
-// a dereference, a same-file function-like macro, a field call, and a call in
-// a file-scope initialiser.
+// a dereference, a same-file function-like macro, and a call in a file-scope
+// initialiser; a field call is a calls_by_name name match (epic 28.2 T4).
 const cRefsFixture = `#include <sys/stat.h>
 #include "util/strbuf.h"
 
@@ -61,7 +61,8 @@ func TestCRefs_IndexedThroughTheRegisteredChunker(t *testing.T) {
 		"Point": {"imports:stat", "imports:strbuf"},
 		// helper(v - 1) inside helper is recursion.
 		"helper": {},
-		"run":    {"calls:helper", "calls:process"},
+		// p->ops.save() is a name match, never a calls edge.
+		"run": {"calls:helper", "calls:process", "calls_by_name:save"},
 	}
 	for name, edges := range want {
 		if strings.Join(got[name], ",") != strings.Join(edges, ",") {
@@ -144,7 +145,7 @@ func TestCRefs_NoEdgeFromAFallbackTextWindow(t *testing.T) {
 }
 
 // cRefStrings extracts refs with a bare CChunker and renders each as
-// "chunk type:name".
+// "chunk type:name", plus " on receiver" for a calls_by_name.
 func cRefStrings(t *testing.T, src string) []string {
 	t.Helper()
 	c := NewCChunker()
@@ -162,7 +163,7 @@ func cRefStrings(t *testing.T, src string) []string {
 	}
 	var got []string
 	for _, r := range refs {
-		got = append(got, names[r.ChunkID]+" "+string(r.RefType)+":"+r.RefName)
+		got = append(got, refString(names[r.ChunkID], r))
 	}
 	return got
 }
@@ -198,8 +199,9 @@ func TestCRefs_NoOwnerYieldsNoEdge(t *testing.T) {
 // function f, so it writes no edge; the resolver would otherwise link it to
 // any lone c chunk named f. C scopes are lexical blocks, so a local declared
 // after the call, or in a block the call is outside of, does not shadow it,
-// and a block-scope prototype declares the function itself. A field call, a
-// dereference and a same-file function-like macro write nothing either; a
+// and a block-scope prototype declares the function itself. A dereference and
+// a same-file function-like macro write nothing either, and a field call is
+// only a calls_by_name name match (epic 28.2 T4), never a calls edge; a
 // macro defined in another file cannot be told apart from a function and
 // keeps its edge.
 func TestCRefs_LocalBindingsAndMacrosRecordNoEdge(t *testing.T) {
@@ -227,7 +229,8 @@ func TestCRefs_LocalBindingsAndMacrosRecordNoEdge(t *testing.T) {
 		"outerBlock": "", "forInit": "",
 		"innerBlockOver": "f calls:h", "forInitOver": "f calls:h", "declaredAfter": "f calls:h",
 		"localPrototype": "f calls:h", "otherFunction": "b calls:h",
-		"deref": "", "field": "", "sameFileMacro": "",
+		"deref": "", "sameFileMacro": "",
+		"field": "f calls_by_name:g on p,f calls_by_name:g on s",
 		// Only a function-like macro is named by the rule; an object-like one
 		// keeps its edge, as a call through it reads as a call to M.
 		"objectMacro":    "f calls:M",

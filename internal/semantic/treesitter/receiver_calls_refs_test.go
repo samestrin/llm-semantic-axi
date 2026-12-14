@@ -27,6 +27,16 @@ func extractRefsFor(t *testing.T, c refChunker, path, src string) []semantic.Chu
 	return refs
 }
 
+// refString renders a ref as "chunk type:name", plus " on receiver" for a
+// calls_by_name, so a test sees what the name match was made through.
+func refString(chunk string, r semantic.ChunkRef) string {
+	s := chunk + " " + string(r.RefType) + ":" + r.RefName
+	if r.RefType == semantic.RefCallsByName {
+		s += " on " + r.Receiver
+	}
+	return s
+}
+
 // assertOneNameMatch fails unless refs hold exactly one calls_by_name, for
 // method under receiver recv and never linked to a chunk, and no calls edge.
 func assertOneNameMatch(t *testing.T, refs []semantic.ChunkRef, method, recv string) {
