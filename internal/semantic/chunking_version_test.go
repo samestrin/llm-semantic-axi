@@ -129,9 +129,11 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	// package clause, imports and stray comments adds chunks for unchanged Go
 	// source, which raises it to 7 (Epic 59 T2). Dropping the PHP text window
 	// that holds only the <?php open tag removes a chunk for unchanged PHP
-	// source, which raises it to 8 (Epic 60 T1).
-	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 8 {
-		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 8", GotreesitterVersion, CurrentChunkingVersion)
+	// source, which raises it to 8 (Epic 60 T1). Recording receiver calls
+	// (obj.f()) as calls_by_name adds refs for unchanged JavaScript,
+	// TypeScript, Python and Rust source, which raises it to 9 (Epic 28.2 T2).
+	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 9 {
+		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 9", GotreesitterVersion, CurrentChunkingVersion)
 	}
 }
 
@@ -148,7 +150,9 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 // kotlin` misses; without the version 7 bump, a version 6 index would never gain the
 // Go const, var and window chunks Epic 59 T2 adds for unchanged Go files; without the
 // version 8 bump, a version 7 index would keep the open-tag-only PHP windows Epic 60 T1
-// stops producing for unchanged PHP files.
+// stops producing for unchanged PHP files; without the version 9 bump, a version 8
+// index would never gain the calls_by_name refs Epic 28.2 T2 records for unchanged
+// files, so callers would answer an empty name-match list that reads as "none".
 func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 	olds := []struct {
 		name   string
@@ -162,6 +166,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 		{"v5", false, LastIndex{ChunkingVersion: 5, ParserVersion: "v0.58.0"}, "chunking version 5 (gotreesitter v0.58.0)"},
 		{"v6", false, LastIndex{ChunkingVersion: 6, ParserVersion: "v0.58.0"}, "chunking version 6 (gotreesitter v0.58.0)"},
 		{"v7", false, LastIndex{ChunkingVersion: 7, ParserVersion: "v0.58.0"}, "chunking version 7 (gotreesitter v0.58.0)"},
+		{"v8", false, LastIndex{ChunkingVersion: 8, ParserVersion: "v0.58.0"}, "chunking version 8 (gotreesitter v0.58.0)"},
 	}
 	for name, newBackend := range chunkingBackends() {
 		for _, old := range olds {
@@ -198,7 +203,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 					if !errors.Is(err, ErrChunkingVersionMismatch) {
 						t.Fatalf("shipped binary on a version %d index: error = %v, want ErrChunkingVersionMismatch", recorded, err)
 					}
-					for _, want := range []string{old.want, "version 8 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
+					for _, want := range []string{old.want, "version 9 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
 						if !strings.Contains(err.Error(), want) {
 							t.Errorf("error %q does not name %q", err, want)
 						}
@@ -211,8 +216,8 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 				if _, err := shipped.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
 					t.Fatalf("Index(--force) error = %v", err)
 				}
-				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 8 || got.ParserVersion != "v0.58.0" {
-					t.Errorf("after --force: record = %+v, want chunking version 8 and parser v0.58.0", *got)
+				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 9 || got.ParserVersion != "v0.58.0" {
+					t.Errorf("after --force: record = %+v, want chunking version 9 and parser v0.58.0", *got)
 				}
 			})
 		}
@@ -241,8 +246,37 @@ func TestCheckStaleness_ShippedBinaryReportsAVersion7IndexStale(t *testing.T) {
 			if s.State != StalenessStale || s.Reason != StalenessReasonChunkerChanged {
 				t.Fatalf("State = %q, Reason = %q; want stale, %q", s.State, s.Reason, StalenessReasonChunkerChanged)
 			}
-			if s.IndexedChunkingVersion != 7 || s.CurrentChunkingVersion != 8 || s.LegacyChunking {
-				t.Errorf("versions = indexed %d, current %d, legacy %v; want 7, 8, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking)
+			if s.IndexedChunkingVersion != 7 || s.CurrentChunkingVersion != CurrentChunkingVersion || s.LegacyChunking {
+				t.Errorf("versions = indexed %d, current %d, legacy %v; want 7, %d, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking, CurrentChunkingVersion)
+			}
+		})
+	}
+}
+
+// TestCheckStaleness_ShippedBinaryReportsAVersion8IndexStale defends the version 9
+// bump on the search side: a version 8 index holds no calls_by_name refs, which Epic
+// 28.2 T2 records for receiver calls, so the binary as built reports it stale with
+// reason chunker_changed even at the indexed commit with a clean tree. Without the
+// bump the index would read as fresh while callers answered an empty name-match list
+// that reads as "none", not "not indexed".
+func TestCheckStaleness_ShippedBinaryReportsAVersion8IndexStale(t *testing.T) {
+	chunk := Chunk{ID: "c1", FilePath: "/a.py", Name: "a", Type: ChunkFunction, Language: "py", Content: "def a():\n    obj.f()"}
+	for name, newBackend := range chunkingBackends() {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := t.TempDir()
+			gitRun(t, repo, "init")
+			commitGoFile(t, repo, "one.go", "One")
+			b := newBackend(t)
+			mustCreate(t, b.storage, chunk)
+			mustSetLast(t, b.storage, LastIndex{Commit: gitHead(t, repo), IndexedAt: recordedIndexTime, Root: repo, ChunkingVersion: 8, ParserVersion: "v0.58.0"})
+
+			s := CheckStaleness(ctx, b.storage, repo)
+			if s.State != StalenessStale || s.Reason != StalenessReasonChunkerChanged {
+				t.Fatalf("State = %q, Reason = %q; want stale, %q", s.State, s.Reason, StalenessReasonChunkerChanged)
+			}
+			if s.IndexedChunkingVersion != 8 || s.CurrentChunkingVersion != 9 || s.LegacyChunking {
+				t.Errorf("versions = indexed %d, current %d, legacy %v; want 8, 9, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking)
 			}
 		})
 	}
