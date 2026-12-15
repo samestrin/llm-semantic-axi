@@ -119,14 +119,17 @@ func TestRunModesUsesOnlyCachedEmbeddings(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"results":[`)
+		body := []byte(`{"results":[`)
 		for i := range req.Documents {
 			if i > 0 {
-				fmt.Fprint(w, ",")
+				body = append(body, ',')
 			}
-			fmt.Fprintf(w, `{"index":%d,"relevance_score":%f}`, i, float64(i+1)/float64(len(req.Documents)))
+			body = fmt.Appendf(body, `{"index":%d,"relevance_score":%f}`, i, float64(i+1)/float64(len(req.Documents)))
 		}
-		fmt.Fprint(w, `]}`)
+		body = append(body, `]}`...)
+		if _, err := w.Write(body); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer reranker.Close()
 
@@ -260,7 +263,11 @@ func TestHybridRowFailsWhenLexicalLegFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	emb := embedder{benchmarks.HashEmbedder{Dims: 8}}
 	vec, _ := emb.Embed(context.Background(), "tree-sitter")
 	if err := storage.Create(context.Background(), semantic.Chunk{ID: "a", FilePath: filepath.Join(root, "a.go"), Name: "A", Type: semantic.ChunkFunction, Content: "tree-sitter"}, vec); err != nil {

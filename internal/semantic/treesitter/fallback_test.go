@@ -570,7 +570,11 @@ func TestFallback_CleanParseIndexesLinesOutsideNamedChunks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	// The factory the CLI builds: GoChunker bare, tree-sitter chunkers wrapped.
 	factory := semantic.NewChunkerFactory()
 	MustRegister(factory, semantic.NewGoChunker())

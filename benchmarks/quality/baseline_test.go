@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -49,9 +50,26 @@ func scoreCommitted() (_ *Results, err error) {
 	original := http.DefaultTransport
 	http.DefaultTransport = loopbackOnlyTransport{base: original}
 	defer func() { http.DefaultTransport = original }()
+	// The fake's write error is returned once the server has closed, so a
+	// failed response cannot score as a clean run.
+	var (
+		writeMu  sync.Mutex
+		writeErr error
+	)
+	defer func() {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if err == nil && writeErr != nil {
+			err = fmt.Errorf("reranker fake: %w", writeErr)
+		}
+	}()
 	reranker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"results":[]}`)
+		if _, err := fmt.Fprint(w, `{"results":[]}`); err != nil {
+			writeMu.Lock()
+			writeErr = errors.Join(writeErr, err)
+			writeMu.Unlock()
+		}
 	}))
 	defer reranker.Close()
 
@@ -78,7 +96,11 @@ func scoreCommitted() (_ *Results, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if rmErr := os.RemoveAll(tmp); err == nil && rmErr != nil {
+			err = fmt.Errorf("remove temp dir: %w", rmErr)
+		}
+	}()
 	reports, err := RunModes(ctx, RunConfig{
 		CorpusRoot:     root,
 		DBPath:         filepath.Join(tmp, "quality.db"),

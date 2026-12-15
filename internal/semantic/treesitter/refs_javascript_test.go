@@ -149,7 +149,11 @@ func TestJSRefs_MemberAndDynamicCallsDoNotLinkToALoneChunk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	files := map[string]string{
 		"util.ts": "export function get() {}\n",
@@ -507,7 +511,11 @@ func TestJSRefs_CallersFooListsTheConstructingFunction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	files := map[string]string{
 		"foo.ts": "export class Foo {}\n",
