@@ -158,10 +158,10 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 		// Check if model is loading
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			body, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close() // The loading response is discarded before retrying.
 
 			var errResp huggingFaceErrorResponse
-			json.Unmarshal(body, &errResp)
+			_ = json.Unmarshal(body, &errResp) // Missing retry metadata uses the default delay.
 
 			if e.config.WaitForModel && attempt < maxRetries-1 {
 				// Wait and retry
@@ -183,7 +183,7 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 		}
 		break
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // The response body is read-only; read errors are returned.
 
 	// Read response body
 	body, err := io.ReadAll(resp.Body)
@@ -194,7 +194,7 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 	// Check for error response
 	if resp.StatusCode != http.StatusOK {
 		var errResp huggingFaceErrorResponse
-		json.Unmarshal(body, &errResp)
+		_ = json.Unmarshal(body, &errResp) // A malformed error body falls back to the HTTP status.
 		if errResp.Error != "" {
 			return nil, fmt.Errorf("HuggingFace API error: %s", errResp.Error)
 		}

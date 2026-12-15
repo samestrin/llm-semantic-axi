@@ -45,7 +45,7 @@ func writeTestCache(t *testing.T, root string) string {
 		recorder.texts[query] = true
 	}
 	for text := range recorder.texts {
-		v := recorder.embedder.h.Vector(text)
+		v := recorder.h.Vector(text)
 		vectors[text] = make([]float32, len(v))
 		for i, x := range v {
 			vectors[text][i] = float32(x)

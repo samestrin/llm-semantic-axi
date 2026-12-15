@@ -149,14 +149,14 @@ func (r *Reranker) Rerank(ctx context.Context, query string, documents []string)
 			break
 		}
 		if resp != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close() // The retry response is discarded.
 		}
 	}
 
 	if lastErr != nil {
 		return nil, fmt.Errorf("failed to send request: %w", redactURLError(lastErr))
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // The response body is read-only; read errors are returned.
 
 	// Read response body
 	body, err := io.ReadAll(resp.Body)

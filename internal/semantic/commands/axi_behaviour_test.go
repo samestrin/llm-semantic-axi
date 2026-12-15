@@ -169,7 +169,11 @@ func TestIndexStatusWithNoIndexFailsInEveryMode(t *testing.T) {
 
 			var buf strings.Builder
 			f := output.New(GlobalJSONOutput, GlobalMinOutput, &buf)
-			if code := f.PrintError(runErr); code == 0 {
+			code, writeErr := f.PrintError(runErr)
+			if writeErr != nil {
+				t.Fatalf("PrintError: %v", writeErr)
+			}
+			if code == 0 {
 				t.Errorf("exit code = 0, want non-zero")
 			}
 			m.want(t, buf.String())

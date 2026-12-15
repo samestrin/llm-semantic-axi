@@ -30,7 +30,9 @@ func assertMissingIndexHelp(t *testing.T, err error, wantPhrase string) {
 		var sb strings.Builder
 		f := output.New(false, false, &sb)
 		f.AXI = axi
-		f.PrintError(err)
+		if _, writeErr := f.PrintError(err); writeErr != nil {
+			t.Fatalf("PrintError: %v", writeErr)
+		}
 		if got := strings.Contains(sb.String(), "help["); got != want {
 			t.Errorf("axi=%v: help present = %v, want %v:\n%s", axi, got, want, sb.String())
 		}

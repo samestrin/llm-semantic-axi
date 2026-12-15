@@ -317,7 +317,7 @@ func newPoisonedEmbedder(t *testing.T, marker string) *fakeEmbedder {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		fe.handle(w, r)
 	}))
-	t.Cleanup(fe.Server.Close)
+	t.Cleanup(fe.Close)
 	return fe
 }
 

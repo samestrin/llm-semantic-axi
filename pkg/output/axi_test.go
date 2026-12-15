@@ -119,11 +119,11 @@ func TestAXIStripsAControlByte(t *testing.T) {
 	buf := new(bytes.Buffer)
 	f := New(false, false, buf)
 	f.AXI = true
-	r := axiResult{Count: 1, Rows: []axiRow{{File: "a.go", Line: 1, Match: "[31mred[0m"}}}
+	r := axiResult{Count: 1, Rows: []axiRow{{File: "a.go", Line: 1, Match: "\x1b[31mred\x1b[0m"}}}
 	if err := f.Print(r, nil); err != nil {
 		t.Fatalf("Print: %v", err)
 	}
-	if strings.ContainsRune(buf.String(), '') {
+	if strings.ContainsRune(buf.String(), '\x1b') {
 		t.Error("a raw escape reached the terminal")
 	}
 	if !strings.Contains(buf.String(), "red") {
@@ -138,7 +138,11 @@ func TestAXIErrorStillReturnsTheClassifiedExitCode(t *testing.T) {
 	buf := new(bytes.Buffer)
 	f := New(false, false, buf)
 	f.AXI = true
-	if got := f.PrintError(errors.New("unknown flag: --bogus")); got != int(goaxi.ExitUsage) {
+	got, writeErr := f.PrintError(errors.New("unknown flag: --bogus"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
+	if got != int(goaxi.ExitUsage) {
 		t.Errorf("PrintError = %d, want %d", got, int(goaxi.ExitUsage))
 	}
 	if strings.ContainsRune(buf.String(), '{') {

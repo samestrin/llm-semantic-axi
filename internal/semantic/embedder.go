@@ -181,7 +181,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 		// message survive the loop; they were lost as "read on closed
 		// response body".
 		body, lastErr = io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close() // The response body is read-only; read errors are returned.
 		if lastErr != nil {
 			lastErr = fmt.Errorf("failed to read response: %w", lastErr)
 			resp = nil
@@ -199,7 +199,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 	// Check for error response
 	if resp.StatusCode != http.StatusOK {
 		var errResp errorResponse
-		json.Unmarshal(body, &errResp)
+		_ = json.Unmarshal(body, &errResp) // A malformed error body falls back to the HTTP status.
 		if errResp.Error.Message != "" {
 			return nil, fmt.Errorf("API error: status %d: %s", resp.StatusCode, errResp.Error.Message)
 		}

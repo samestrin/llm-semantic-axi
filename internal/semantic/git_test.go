@@ -91,6 +91,9 @@ func TestGitChangedFiles(t *testing.T) {
 	if len(changed) != 1 || changed[0] != "added.go" {
 		t.Errorf("changed = %v, want [added.go]", changed)
 	}
+	if len(deleted) != 0 {
+		t.Errorf("deleted after modify = %v, want []", deleted)
+	}
 
 	// Delete a file
 	os.Remove(filepath.Join(tmpDir, "added.go"))

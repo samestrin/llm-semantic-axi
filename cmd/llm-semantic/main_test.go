@@ -342,6 +342,31 @@ func runMainIn(t *testing.T, dir string, args ...string) (stdout, stderr string,
 	return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
 }
 
+func TestMain_FailedErrorWriteExitsNonzeroAndReportsOnStderr(t *testing.T) {
+	// If stdout rejects the structured error document, main must still fail and
+	// leave a best-effort diagnostic on stderr rather than losing the failure.
+	full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	if err != nil {
+		t.Skipf("open /dev/full: %v", err)
+	}
+	t.Cleanup(func() { _ = full.Close() })
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMain_Helper$", "--", "search", "--nope", "--json")
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), mainHelperEnv+"=1")
+	cmd.Stdout = full
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("main error = %v, want a nonzero exit", err)
+	}
+	if !strings.Contains(stderr.String(), "could not write error output") {
+		t.Errorf("stderr = %q, want the failed-write diagnostic", stderr.String())
+	}
+}
+
 func TestMain_AXIErrorIsTOONOnStdout(t *testing.T) {
 	// Defends technical-debt row 6b: with --axi, a failed command printed a
 	// plain "Error: ..." on stderr and left stdout empty, because main() built

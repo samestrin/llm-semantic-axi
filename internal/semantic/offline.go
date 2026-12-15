@@ -142,7 +142,7 @@ func (o *OfflineEmbedder) keywordEmbedding(text string) []float32 {
 	// Tokenize and normalize
 	text = strings.ToLower(text)
 	words := strings.FieldsFunc(text, func(r rune) bool {
-		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_')
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_'
 	})
 
 	// Create a bag-of-words style embedding with position awareness

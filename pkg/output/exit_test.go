@@ -106,10 +106,18 @@ func TestPrintErrorReturnsTheClassifiedCode(t *testing.T) {
 	// PrintError is what every CLI passes to os.Exit, so the classification has
 	// to reach the process status and not stop at a helper nobody calls.
 	f := New(false, false, discard{})
-	if got := f.PrintError(errors.New("unknown flag: --bogus")); got != int(goaxi.ExitUsage) {
+	got, writeErr := f.PrintError(errors.New("unknown flag: --bogus"))
+	if writeErr != nil {
+		t.Fatalf("PrintError(usage): %v", writeErr)
+	}
+	if got != int(goaxi.ExitUsage) {
 		t.Errorf("PrintError(usage) = %d, want %d", got, int(goaxi.ExitUsage))
 	}
-	if got := f.PrintError(errors.New("open /nope: no such file or directory")); got != int(goaxi.ExitError) {
+	got, writeErr = f.PrintError(errors.New("open /nope: no such file or directory"))
+	if writeErr != nil {
+		t.Fatalf("PrintError(runtime): %v", writeErr)
+	}
+	if got != int(goaxi.ExitError) {
 		t.Errorf("PrintError(runtime) = %d, want %d", got, int(goaxi.ExitError))
 	}
 }

@@ -126,10 +126,12 @@ func TestLexicalSearch_PartialMatch(t *testing.T) {
 
 	// Verify results are sorted by relevance (BM25 - lower is better)
 	for i := 1; i < len(results); i++ {
-		if results[i].Score < results[i-1].Score {
-			// BM25 scores are negative, more negative = more relevant
-			// So we expect scores to increase (become less negative) as relevance decreases
-			// But our LexicalSearch should normalize this to descending order
+		// BM25 scores are negative, more negative = more relevant.
+		// LexicalSearch negates them so the best match carries the highest
+		// score, matching vector search: scores must not rise down the list.
+		if results[i].Score > results[i-1].Score {
+			t.Errorf("results not in descending score order: [%d]=%v > [%d]=%v",
+				i, results[i].Score, i-1, results[i-1].Score)
 		}
 	}
 }
