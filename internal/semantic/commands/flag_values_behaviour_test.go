@@ -56,7 +56,9 @@ func TestBadFlagValuesExitTwoBeforeAnyWork(t *testing.T) {
 	for _, args := range cases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			newWorkspace(t)
-			os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644)
+			if err := os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			fe := newFakeEmbedder(t)
 			useEmbedder(t, fe)
 
@@ -114,7 +116,9 @@ func TestIndexDirTildeIsExpanded(t *testing.T) {
 	dir := newWorkspace(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644)
+	if err := os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	fe := newFakeEmbedder(t)
 	useEmbedder(t, fe)
 

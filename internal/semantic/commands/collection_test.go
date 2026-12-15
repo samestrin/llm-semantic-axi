@@ -97,19 +97,18 @@ func TestResolveCollectionName(t *testing.T) {
 	// Save original values
 	origCollectionName := collectionName
 	origIndexDir := indexDir
-	origEnv := os.Getenv("QDRANT_COLLECTION")
 
-	// Cleanup
-	defer func() {
+	// Cleanup. Each subtest sets QDRANT_COLLECTION through t.Setenv, which
+	// restores the variable (unset included) when that subtest ends.
+	t.Cleanup(func() {
 		collectionName = origCollectionName
 		indexDir = origIndexDir
-		os.Setenv("QDRANT_COLLECTION", origEnv)
-	}()
+	})
 
 	t.Run("priority 1: explicit collection flag", func(t *testing.T) {
 		collectionName = "explicit_collection"
 		indexDir = ".index/code"
-		os.Setenv("QDRANT_COLLECTION", "env_collection")
+		t.Setenv("QDRANT_COLLECTION", "env_collection")
 
 		result := resolveCollectionName()
 		if result != "explicit_collection" {
@@ -120,7 +119,7 @@ func TestResolveCollectionName(t *testing.T) {
 	t.Run("priority 2: derive from index-dir", func(t *testing.T) {
 		collectionName = ""
 		indexDir = ".index/myproject"
-		os.Setenv("QDRANT_COLLECTION", "env_collection")
+		t.Setenv("QDRANT_COLLECTION", "env_collection")
 
 		result := resolveCollectionName()
 		if result != "myproject" {
@@ -131,7 +130,7 @@ func TestResolveCollectionName(t *testing.T) {
 	t.Run("priority 3: environment variable", func(t *testing.T) {
 		collectionName = ""
 		indexDir = ".index" // default, won't derive
-		os.Setenv("QDRANT_COLLECTION", "env_collection")
+		t.Setenv("QDRANT_COLLECTION", "env_collection")
 
 		result := resolveCollectionName()
 		if result != "env_collection" {
@@ -142,7 +141,10 @@ func TestResolveCollectionName(t *testing.T) {
 	t.Run("priority 4: default llm_semantic", func(t *testing.T) {
 		collectionName = ""
 		indexDir = ".index"
-		os.Unsetenv("QDRANT_COLLECTION")
+		t.Setenv("QDRANT_COLLECTION", "")
+		if err := os.Unsetenv("QDRANT_COLLECTION"); err != nil {
+			t.Fatal(err)
+		}
 
 		result := resolveCollectionName()
 		if result != "llm_semantic" {
@@ -153,7 +155,7 @@ func TestResolveCollectionName(t *testing.T) {
 	t.Run("empty index-dir falls back to env", func(t *testing.T) {
 		collectionName = ""
 		indexDir = ""
-		os.Setenv("QDRANT_COLLECTION", "fallback_env")
+		t.Setenv("QDRANT_COLLECTION", "fallback_env")
 
 		result := resolveCollectionName()
 		if result != "fallback_env" {
@@ -164,7 +166,10 @@ func TestResolveCollectionName(t *testing.T) {
 	t.Run("default index-dir with no env uses default", func(t *testing.T) {
 		collectionName = ""
 		indexDir = ".index"
-		os.Unsetenv("QDRANT_COLLECTION")
+		t.Setenv("QDRANT_COLLECTION", "")
+		if err := os.Unsetenv("QDRANT_COLLECTION"); err != nil {
+			t.Fatal(err)
+		}
 
 		result := resolveCollectionName()
 		if result != "llm_semantic" {
@@ -177,19 +182,21 @@ func TestResolveCollectionName_EdgeCases(t *testing.T) {
 	// Save original values
 	origCollectionName := collectionName
 	origIndexDir := indexDir
-	origEnv := os.Getenv("QDRANT_COLLECTION")
 
-	// Cleanup
-	defer func() {
+	// Cleanup. Each subtest sets QDRANT_COLLECTION through t.Setenv, which
+	// restores the variable (unset included) when that subtest ends.
+	t.Cleanup(func() {
 		collectionName = origCollectionName
 		indexDir = origIndexDir
-		os.Setenv("QDRANT_COLLECTION", origEnv)
-	}()
+	})
 
 	t.Run("whitespace-only collection name treated as empty", func(t *testing.T) {
 		collectionName = "   "
 		indexDir = ".index/code"
-		os.Unsetenv("QDRANT_COLLECTION")
+		t.Setenv("QDRANT_COLLECTION", "")
+		if err := os.Unsetenv("QDRANT_COLLECTION"); err != nil {
+			t.Fatal(err)
+		}
 
 		result := resolveCollectionName()
 		// Since collectionName is "   " (not empty), it will be used as-is
@@ -202,7 +209,10 @@ func TestResolveCollectionName_EdgeCases(t *testing.T) {
 	t.Run("deep nested path", func(t *testing.T) {
 		collectionName = ""
 		indexDir = "/very/deep/nested/path/to/indexes/final_collection"
-		os.Unsetenv("QDRANT_COLLECTION")
+		t.Setenv("QDRANT_COLLECTION", "")
+		if err := os.Unsetenv("QDRANT_COLLECTION"); err != nil {
+			t.Fatal(err)
+		}
 
 		result := resolveCollectionName()
 		if result != "final_collection" {

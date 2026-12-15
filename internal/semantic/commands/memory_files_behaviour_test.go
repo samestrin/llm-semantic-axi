@@ -12,17 +12,28 @@ import (
 // embedder is called.
 func TestMemoryImportRefusesANonRegularOrHugeSource(t *testing.T) {
 	newWorkspace(t)
-	big, _ := os.Create("big.yaml")
-	big.Truncate(maxImportSourceSize + 1)
-	big.Close()
-	os.Symlink("/dev/zero", "zero.yaml")
+	big, err := os.Create("big.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := big.Truncate(maxImportSourceSize + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := big.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/dev/zero", "zero.yaml"); err != nil {
+		t.Fatal(err)
+	}
 	// Opening a FIFO blocks until a writer appears, so it must be refused
 	// before it is opened (review of EST-8336).
 	sources := []string{"/dev/zero", "zero.yaml", "big.yaml", "."}
 	if ok, err := mkfifo("pipe.yaml"); err != nil {
 		t.Fatal(err)
 	} else if ok {
-		os.Symlink("pipe.yaml", "pipe-link.yaml")
+		if err := os.Symlink("pipe.yaml", "pipe-link.yaml"); err != nil {
+			t.Fatal(err)
+		}
 		sources = append(sources, "pipe.yaml", "pipe-link.yaml")
 	}
 	for _, src := range sources {
@@ -51,11 +62,19 @@ func TestMemoryImportRefusesANonRegularOrHugeSource(t *testing.T) {
 // is refused even with it. Both are refused before the embedder is called.
 func TestMemoryStoreFilePathRefusesOverwriteAndSymlink(t *testing.T) {
 	newWorkspace(t)
-	os.WriteFile("existing.md", []byte("keep me"), 0o644)
+	if err := os.WriteFile("existing.md", []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	victim := t.TempDir() + "/victim.md"
-	os.WriteFile(victim, []byte("keep me"), 0o644)
-	os.Symlink(victim, "link.md")
-	os.Symlink(t.TempDir()+"/absent.md", "dangling.md")
+	if err := os.WriteFile(victim, []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, "link.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir()+"/absent.md", "dangling.md"); err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		path  string
@@ -97,7 +116,9 @@ func TestMemoryStoreFilePathForceOverwrites(t *testing.T) {
 	newWorkspace(t)
 	fe := newFakeEmbedder(t)
 	useEmbedder(t, fe)
-	os.WriteFile("existing.md", []byte("old"), 0o644)
+	if err := os.WriteFile("existing.md", []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := executeRoot(t, "memory", "store", "-q", "q1", "-a", "a1", "-f", "new/m.md", "--api-url", fe.URL); err != nil {
 		t.Fatalf("new path: %v", err)

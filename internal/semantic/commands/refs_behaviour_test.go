@@ -224,7 +224,9 @@ func TestCallersOfAPreEdgeJSTSIndexIsNotIndexedForEdges(t *testing.T) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		t.Fatal("the fixture stored no edges to clear, so the test proves nothing")
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	withAXI(t)
 
 	for name, run := range map[string]func() error{
@@ -314,7 +316,9 @@ func TestCallersOfAPrePythonEdgeIndexIsNotIndexedForEdges(t *testing.T) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		t.Fatal("the fixture stored no edges to clear, so the test proves nothing")
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	withAXI(t)
 
 	for name, run := range map[string]func() error{
@@ -470,7 +474,9 @@ func TestCallersOfAPreRustEdgeIndexIsNotIndexedForEdges(t *testing.T) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		t.Fatal("the fixture stored no edges to clear, so the test proves nothing")
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	withAXI(t)
 
 	for name, run := range map[string]func() error{

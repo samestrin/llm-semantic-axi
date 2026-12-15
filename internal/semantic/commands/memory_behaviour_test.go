@@ -21,7 +21,11 @@ func seedRetrievals(t *testing.T, id, query string, score float32, times int) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	for i := 0; i < times; i++ {
 		err := storage.TrackMemoryRetrievalBatch(context.Background(),
 			[]semantic.MemoryRetrieval{{MemoryID: id, Score: score}}, query)
@@ -63,7 +67,11 @@ func TestMemoryStoreRoundTripsThroughTheIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	entry, err := storage.GetMemory(context.Background(), id)
 	if err != nil {
 		t.Fatalf("the reported id %q is not in the index: %v", id, err)
@@ -138,7 +146,11 @@ func TestMemoryStoreCutsTheEchoedAnswerUnderTOON(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reopen index: %v", err)
 			}
-			defer storage.Close()
+			defer func() {
+				if err := storage.Close(); err != nil {
+					t.Errorf("close storage: %v", err)
+				}
+			}()
 			entries, err := storage.ListMemory(context.Background(), semantic.MemoryListOptions{})
 			if err != nil {
 				t.Fatalf("ListMemory: %v", err)
@@ -306,7 +318,11 @@ func TestMemorySearchRecordsTheRetrieval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	stats, err := storage.GetAllMemoryStats(context.Background())
 	if err != nil {
 		t.Fatalf("GetAllMemoryStats: %v", err)
@@ -556,7 +572,9 @@ func TestZeroResultsMemoryStoreEmptySurfacesAListFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	storage.Close()
+	if err := storage.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := zeroResultsMemoryStoreEmpty(context.Background(), storage, 0); err == nil {
 		t.Error("a failed check over a closed memory store returned no error")
@@ -681,7 +699,11 @@ func TestMemoryPromoteAppendsUnderTheSectionAndMarksTheEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	entry, err := storage.GetMemory(context.Background(), "mem-promote")
 	if err != nil {
 		t.Fatalf("GetMemory: %v", err)
@@ -833,7 +855,11 @@ func TestMemoryImportStoresEveryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	first, err := storage.GetMemory(context.Background(), "clar-1")
 	if err != nil {
 		t.Fatalf("clar-1 was not imported: %v", err)
@@ -1117,7 +1143,11 @@ func TestMemoryDeleteRemovesTheRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	if _, err := storage.GetMemory(context.Background(), "mem-gone"); err == nil {
 		t.Error("the entry is still in the index after delete")
 	}
@@ -1482,7 +1512,9 @@ func TestMemoryPruneDeletesOldLogEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMemoryRetrievalHistory: %v", err)
 	}
-	storage.Close()
+	if err := storage.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if len(before) != 2 {
 		t.Fatalf("expected two log rows to prune, got %d", len(before))
 	}
@@ -1505,7 +1537,9 @@ func TestMemoryPruneDeletesOldLogEntries(t *testing.T) {
 		t.Fatalf("reopen index: %v", err)
 	}
 	after, err := reopened.GetMemoryRetrievalHistory(context.Background(), "mem-1", 50)
-	reopened.Close()
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err != nil {
 		t.Fatalf("GetMemoryRetrievalHistory: %v", err)
 	}
@@ -1550,7 +1584,11 @@ func ageRetrievals(t *testing.T, days int) {
 	if err != nil {
 		t.Fatalf("open index: %v", err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close db: %v", err)
+		}
+	}()
 	if _, err := db.Exec(`UPDATE retrieval_log SET timestamp = datetime('now', '-' || ? || ' days')`, days); err != nil {
 		t.Fatalf("age retrieval log: %v", err)
 	}
@@ -1563,7 +1601,11 @@ func retrievalRows(t *testing.T, id string) int {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	rows, err := storage.GetMemoryRetrievalHistory(context.Background(), id, 50)
 	if err != nil {
 		t.Fatalf("GetMemoryRetrievalHistory: %v", err)

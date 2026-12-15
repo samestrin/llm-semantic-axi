@@ -34,7 +34,9 @@ func TestCallersAndRefsNameAChunkWithNoRecordedLanguage(t *testing.T) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		t.Fatal("the fixture held no chunks to null, so the test proves nothing")
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	runs := map[string]func() error{
 		"callers": func() error { return runCallers(context.Background(), "py_helper", false, false, false) },

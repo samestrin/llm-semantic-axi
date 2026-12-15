@@ -208,7 +208,11 @@ func seedMemories(t *testing.T, entries ...semantic.MemoryEntry) string {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	for _, e := range entries {
 		vec := make([]float32, fakeEmbedderDim)

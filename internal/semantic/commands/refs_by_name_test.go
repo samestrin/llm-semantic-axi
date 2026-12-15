@@ -29,7 +29,11 @@ func byNameStorage(t *testing.T) semantic.RefStorage {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 
 	for _, c := range []semantic.Chunk{
 		{ID: "save", FilePath: "b.go", Type: semantic.ChunkMethod, Name: "Save", Content: "x", StartLine: 1, EndLine: 2, Language: "go"},

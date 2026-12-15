@@ -258,7 +258,11 @@ func TestIndexUpdateSkipsWhileAnotherRunHoldsTheLock(t *testing.T) {
 	if err != nil || !locked {
 		t.Fatalf("could not take the lock the test needs to hold: locked=%v err=%v", locked, err)
 	}
-	defer held.Unlock()
+	defer func() {
+		if err := held.Unlock(); err != nil {
+			t.Errorf("unlock held: %v", err)
+		}
+	}()
 
 	out := captureStdout(t, func() {
 		if err := runIndexUpdate(context.Background(), ".", updateOpts{noGit: true}); err != nil {
@@ -408,7 +412,11 @@ func TestIndexUpdateCountsAndNamesAFileItCouldNotProcess(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewSQLiteStorage: %v", err)
 			}
-			defer storage.Close()
+			defer func() {
+				if err := storage.Close(); err != nil {
+					t.Errorf("close storage: %v", err)
+				}
+			}()
 			indexed, err := storage.ListIndexedFiles(context.Background())
 			if err != nil {
 				t.Fatalf("ListIndexedFiles: %v", err)
@@ -466,7 +474,11 @@ func TestIndexUpdateRecoversIncompleteForcedRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	last, err := storage.GetLastIndex(ctx)
 	if err != nil || last == nil || !last.Incomplete || last.ChunkingVersion != semantic.CurrentChunkingVersion {
 		t.Fatalf("record after forced failure = %+v, err %v; want incomplete at the current version", last, err)

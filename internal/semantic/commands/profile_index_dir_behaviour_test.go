@@ -59,7 +59,11 @@ func filesIndexedIn(t *testing.T, dir string) map[string]bool {
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	files, err := storage.ListIndexedFiles(context.Background())
 	if err != nil {
 		t.Fatalf("ListIndexedFiles: %v", err)

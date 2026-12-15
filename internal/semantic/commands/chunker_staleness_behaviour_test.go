@@ -34,7 +34,11 @@ func recordChunkingVersion(t *testing.T, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	last, err := storage.GetLastIndex(ctx)
 	if err != nil || last == nil {
 		t.Fatalf("GetLastIndex() = %v, %v; want the record the index wrote", last, err)
@@ -247,7 +251,9 @@ func TestIndexStatusFailsWhenTheChunkingVersionCannotBeRead(t *testing.T) {
 	if _, err := db.Exec(`UPDATE index_metadata SET value = '{not json' WHERE key = 'last_index'`); err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	captureStdout(t, func() {
 		if err := runIndexStatus(context.Background(), true); err == nil {

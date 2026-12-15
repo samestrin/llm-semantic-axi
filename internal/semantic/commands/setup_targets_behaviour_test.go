@@ -193,7 +193,9 @@ func TestSetupEachTargetRepairsAMovedBinary(t *testing.T) {
 func TestSetupRepairCollapsesDuplicatesAndLeavesForeignHooks(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, codexHooksRel)
-	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	existing := `{"hooks":{"SessionStart":[
 		{"hooks":[{"type":"command","command":"/gone/llm-semantic index-status || true"}]},
 		{"hooks":[{"type":"command","command":"llm-semantic"},{"type":"command","command":"echo keep"}]},
@@ -202,7 +204,9 @@ func TestSetupRepairCollapsesDuplicatesAndLeavesForeignHooks(t *testing.T) {
 		{"hooks":[{"type":"command","command":"/x/other-tool index-status || true"}]},
 		{"hooks":[{"type":"command","command":"'/a' '/b/llm-semantic' index-status || true"}]}
 	]}}`
-	os.WriteFile(p, []byte(existing), 0o644)
+	if err := os.WriteFile(p, []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := runSetup(&bytes.Buffer{}, dir, setupOptions{targets: []string{"codex"}}); err != nil {
 		t.Fatal(err)
@@ -357,8 +361,12 @@ func TestSetupCodexConfigMergeKeepsEverythingElse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			p := filepath.Join(dir, codexConfigRel)
-			os.MkdirAll(filepath.Dir(p), 0o755)
-			os.WriteFile(p, []byte(existing), 0o644)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(existing), 0o644); err != nil {
+				t.Fatal(err)
+			}
 
 			if err := runSetup(&bytes.Buffer{}, dir, setupOptions{targets: []string{"codex"}}); err != nil {
 				t.Fatal(err)
@@ -417,8 +425,12 @@ func TestSetupCodexConfigHooksLineKeepsTrailingComment(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			p := filepath.Join(dir, codexConfigRel)
-			os.MkdirAll(filepath.Dir(p), 0o755)
-			os.WriteFile(p, []byte(tc[0]), 0o644)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(tc[0]), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if err := runSetup(&bytes.Buffer{}, dir, setupOptions{targets: []string{"codex"}}); err != nil {
 				t.Fatal(err)
 			}
@@ -478,8 +490,12 @@ func TestSetupRefusesCodexConfigItCannotMergeSafely(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			p := filepath.Join(dir, codexConfigRel)
-			os.MkdirAll(filepath.Dir(p), 0o755)
-			os.WriteFile(p, []byte(existing), 0o644)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(existing), 0o644); err != nil {
+				t.Fatal(err)
+			}
 
 			if err := runSetup(&bytes.Buffer{}, dir, setupOptions{}); err == nil {
 				t.Fatal("expected an error")
@@ -499,9 +515,13 @@ func TestSetupCodexConfigAlreadyOnIsUnchanged(t *testing.T) {
 	withPlain(t)
 	dir := t.TempDir()
 	p := filepath.Join(dir, codexConfigRel)
-	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	existing := "features = { hooks = true }\n"
-	os.WriteFile(p, []byte(existing), 0o644)
+	if err := os.WriteFile(p, []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	if err := runSetup(&out, dir, setupOptions{targets: []string{"codex"}}); err != nil {
 		t.Fatal(err)

@@ -13,9 +13,13 @@ func TestIndexRefusesASymlinkedIndexDir(t *testing.T) {
 	for _, args := range [][]string{{"index", "."}, {"index-update", "--no-git"}, {"search", "x"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			newWorkspace(t)
-			os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644)
+			if err := os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			outside := t.TempDir()
-			os.WriteFile(outside+"/semantic.db", nil, 0o644)
+			if err := os.WriteFile(outside+"/semantic.db", nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.Symlink(outside, ".index"); err != nil {
 				t.Fatal(err)
 			}
