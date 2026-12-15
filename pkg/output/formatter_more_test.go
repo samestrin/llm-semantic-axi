@@ -3,6 +3,7 @@ package output
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -364,6 +365,80 @@ func TestPrintJSON_ReportsAValueItCannotMarshal(t *testing.T) {
 			}
 			if buf.Len() != 0 {
 				t.Errorf("a partial payload was written before failing: %q", buf.String())
+			}
+		})
+	}
+}
+
+// --- write failures ---
+
+type failingWriter struct {
+	err error
+}
+
+func (w failingWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestPrint_JSONReturnsWriteErrors(t *testing.T) {
+	// A failed JSON write means no result document reached the caller. Returning
+	// nil would report a successful command after emitting nothing.
+	writeErr := errors.New("write failed")
+	for name, minimal := range map[string]bool{"pretty": false, "minimal": true} {
+		t.Run(name, func(t *testing.T) {
+			f := New(true, minimal, failingWriter{err: writeErr})
+			if err := f.Print(TestOutput{Name: "test"}, nil); !errors.Is(err, writeErr) {
+				t.Errorf("Print error = %v, want %v", err, writeErr)
+			}
+		})
+	}
+}
+
+func TestPrintLineReturnsWriteErrors(t *testing.T) {
+	// Callers must be able to distinguish a printed key/value pair from one lost
+	// to a failed writer.
+	writeErr := errors.New("write failed")
+	f := New(false, false, failingWriter{err: writeErr})
+	if err := f.PrintLine("key", "value"); !errors.Is(err, writeErr) {
+		t.Errorf("PrintLine error = %v, want %v", err, writeErr)
+	}
+}
+
+func TestPrintSectionReturnsWriteErrors(t *testing.T) {
+	// Section output is user-visible output too; its write failure must not be
+	// discarded.
+	writeErr := errors.New("write failed")
+	f := New(false, false, failingWriter{err: writeErr})
+	if err := f.PrintSection("Results"); !errors.Is(err, writeErr) {
+		t.Errorf("PrintSection error = %v, want %v", err, writeErr)
+	}
+}
+
+func TestPrintErrorReturnsWriteErrors(t *testing.T) {
+	// A failed structured error write must reach main, while the classified exit
+	// code remains available for the process status.
+	writeErr := errors.New("write failed")
+	for _, tc := range []struct {
+		name    string
+		json    bool
+		minimal bool
+		axi     bool
+	}{
+		{name: "TOON", axi: true},
+		{name: "pretty JSON", json: true},
+		{name: "minimal JSON", json: true, minimal: true},
+		{name: "text"},
+		{name: "minimal text", minimal: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := New(tc.json, tc.minimal, failingWriter{err: writeErr})
+			f.AXI = tc.axi
+			code, err := f.PrintError(errors.New("original failure"))
+			if code != 1 {
+				t.Errorf("PrintError code = %d, want 1", code)
+			}
+			if !errors.Is(err, writeErr) {
+				t.Errorf("PrintError error = %v, want %v", err, writeErr)
 			}
 		})
 	}
