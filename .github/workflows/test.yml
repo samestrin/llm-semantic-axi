@@ -63,9 +63,12 @@ jobs:
         run: go test -race -coverprofile=coverage.txt -covermode=atomic ./...
 
       - uses: actions/upload-artifact@v4
+        if: failure()
+        continue-on-error: true # extra only: a failed upload must not fail the check
         with:
           name: coverage-profile
           path: coverage.txt
+          retention-days: 3
 
   coverage:
     needs: test
