@@ -16,7 +16,11 @@ func newRefsHarness(t *testing.T) (*SQLiteStorage, *IndexManager, string) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 
 	factory := NewChunkerFactory()
 	factory.Register("go", NewGoChunker())

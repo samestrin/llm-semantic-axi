@@ -24,9 +24,11 @@ func TestNewReranker_RequiresAPIURL(t *testing.T) {
 func TestNewReranker_DefaultModel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(rerankResponse{
+		if err := json.NewEncoder(w).Encode(rerankResponse{
 			Results: []rerankResult{},
-		})
+		}); err != nil {
+			t.Errorf("fake reranker: encode response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -91,7 +93,9 @@ func TestReranker_Rerank(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(response)
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Errorf("fake reranker: encode response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -152,7 +156,9 @@ func TestReranker_EmptyDocuments(t *testing.T) {
 func TestReranker_APIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("Internal Server Error"))
+		if _, err := w.Write([]byte("Internal Server Error")); err != nil {
+			t.Errorf("fake reranker: write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -179,9 +185,11 @@ func TestReranker_AuthorizationHeader(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedAuth = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(rerankResponse{
+		if err := json.NewEncoder(w).Encode(rerankResponse{
 			Results: []rerankResult{{Index: 0, RelevanceScore: 0.5}},
-		})
+		}); err != nil {
+			t.Errorf("fake reranker: encode response: %v", err)
+		}
 	}))
 	defer server.Close()
 

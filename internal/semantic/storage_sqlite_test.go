@@ -16,7 +16,11 @@ func TestSQLiteStorage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to create SQLite storage: %v", err)
 		}
-		return storage, func() { storage.Close() }
+		return storage, func() {
+			if err := storage.Close(); err != nil {
+				t.Errorf("close storage: %v", err)
+			}
+		}
 	})
 }
 
@@ -26,7 +30,11 @@ func TestSQLiteStorageMemory(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to create SQLite storage: %v", err)
 		}
-		return storage, func() { storage.Close() }
+		return storage, func() {
+			if err := storage.Close(); err != nil {
+				t.Errorf("close storage: %v", err)
+			}
+		}
 	})
 }
 
@@ -207,7 +215,11 @@ func TestSQLiteStorage_CalibrationMetadata_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := t.Context()
 
@@ -226,7 +238,11 @@ func TestSQLiteStorage_CalibrationMetadata_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := t.Context()
 
@@ -282,7 +298,11 @@ func TestSQLiteStorage_CalibrationMetadata_Overwrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := t.Context()
 
@@ -332,7 +352,11 @@ func TestSQLiteStorage_ConcurrentReads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -396,7 +420,11 @@ func TestSQLiteStorage_ConcurrentWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -453,7 +481,11 @@ func TestSQLiteStorage_ConcurrentReadWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -542,7 +574,11 @@ func TestSQLiteStorage_TrackMemoryRetrieval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create SQLite storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -587,7 +623,11 @@ func TestSQLiteStorage_TrackMemoryRetrievalBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create SQLite storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -632,7 +672,11 @@ func TestSQLiteStorage_GetMemoryRetrievalHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create SQLite storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -671,7 +715,11 @@ func TestSQLiteStorage_UpdateMemoryStatsStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create SQLite storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -707,7 +755,11 @@ func TestSQLiteStorage_PruneMemoryRetrievalLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create SQLite storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -766,7 +818,11 @@ func TestSQLiteStorage_MemoryStatsInterface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create SQLite storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Verify SQLiteStorage implements MemoryStatsTracker
 	var _ MemoryStatsTracker = storage

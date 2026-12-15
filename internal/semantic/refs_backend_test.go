@@ -16,7 +16,11 @@ func TestLexicalIndex_RefStorage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	defer idx.Close()
+	defer func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close idx: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -100,13 +104,19 @@ func TestLexicalIndex_UpgradesLegacyDatabase(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("seed legacy db: %v", err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
 
 	idx, err := NewLexicalIndex(path, 4)
 	if err != nil {
 		t.Fatalf("opening a legacy sidecar must succeed: %v", err)
 	}
-	defer idx.Close()
+	defer func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close idx: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
@@ -180,13 +190,19 @@ func TestSQLiteStorage_UpgradesLegacyChunkRefs(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("seed legacy db: %v", err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
 
 	storage, err := NewSQLiteStorage(path, 0)
 	if err != nil {
 		t.Fatalf("opening a legacy database must succeed: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 	rs := RefStorage(storage)
@@ -227,8 +243,12 @@ func TestQdrantStorage_RefStorage(t *testing.T) {
 		t.Fatalf("NewQdrantStorage: %v", err)
 	}
 	defer func() {
-		storage.DeleteCollection()
-		storage.Close()
+		if err := storage.DeleteCollection(); err != nil {
+			t.Errorf("delete collection: %v", err)
+		}
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
 	}()
 
 	ctx := context.Background()

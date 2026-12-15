@@ -16,7 +16,11 @@ func memoryFilterFixture(t *testing.T) *SQLiteStorage {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 
 	ctx := context.Background()
 	entries := []MemoryWithEmbedding{
@@ -273,7 +277,11 @@ func TestDeleteByDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 	seed := []Chunk{

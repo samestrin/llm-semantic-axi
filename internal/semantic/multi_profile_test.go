@@ -34,17 +34,29 @@ func TestMultiProfileSearcher_TwoProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create code storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
 	storage2, err := NewSQLiteStorage(filepath.Join(tmpDir, "docs.db"), 4)
 	if err != nil {
 		t.Fatalf("Failed to create docs storage: %v", err)
 	}
-	defer storage2.Close()
+	defer func() {
+		if err := storage2.Close(); err != nil {
+			t.Errorf("close storage2: %v", err)
+		}
+	}()
 
 	// Add test data to each storage
-	storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc", Domain: "code"}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage2.Create(ctx, Chunk{ID: "docs-1", Name: "DocsFunc", Domain: "docs"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc", Domain: "code"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage1.Create: %v", err)
+	}
+	if err := storage2.Create(ctx, Chunk{ID: "docs-1", Name: "DocsFunc", Domain: "docs"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage2.Create: %v", err)
+	}
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 
@@ -93,17 +105,29 @@ func TestMultiProfileSearcher_ParallelExecution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create code storage: %v", err)
 	}
-	defer baseStorage1.Close()
+	defer func() {
+		if err := baseStorage1.Close(); err != nil {
+			t.Errorf("close baseStorage1: %v", err)
+		}
+	}()
 
 	baseStorage2, err := NewSQLiteStorage(filepath.Join(tmpDir, "docs.db"), 4)
 	if err != nil {
 		t.Fatalf("Failed to create docs storage: %v", err)
 	}
-	defer baseStorage2.Close()
+	defer func() {
+		if err := baseStorage2.Close(); err != nil {
+			t.Errorf("close baseStorage2: %v", err)
+		}
+	}()
 
 	// Add test data
-	baseStorage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4})
-	baseStorage2.Create(ctx, Chunk{ID: "docs-1", Name: "DocsFunc"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := baseStorage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("baseStorage1.Create: %v", err)
+	}
+	if err := baseStorage2.Create(ctx, Chunk{ID: "docs-1", Name: "DocsFunc"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("baseStorage2.Create: %v", err)
+	}
 
 	// Wrap with 50ms delay each
 	delay := 50 * time.Millisecond
@@ -156,9 +180,15 @@ func TestMultiProfileSearcher_SingleProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
-	storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage1.Create: %v", err)
+	}
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 
@@ -190,9 +220,15 @@ func TestMultiProfileSearcher_EmptyProfilesUsesDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
-	storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage1.Create: %v", err)
+	}
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 
@@ -226,7 +262,11 @@ func TestMultiProfileSearcher_UnknownProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 
@@ -258,8 +298,14 @@ func TestMultiProfileSearcher_PartialFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage1.Close()
-	storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4})
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
+	if err := storage1.Create(ctx, Chunk{ID: "code-1", Name: "CodeFunc"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage1.Create: %v", err)
+	}
 
 	// Create failing storage
 	failingStorage := &mockFailingStorage{err: errors.New("database error")}
@@ -300,17 +346,29 @@ func TestMultiProfileSearcher_ResultDeduplication(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create code storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
 	storage2, err := NewSQLiteStorage(filepath.Join(tmpDir, "docs.db"), 4)
 	if err != nil {
 		t.Fatalf("Failed to create docs storage: %v", err)
 	}
-	defer storage2.Close()
+	defer func() {
+		if err := storage2.Close(); err != nil {
+			t.Errorf("close storage2: %v", err)
+		}
+	}()
 
 	// Same chunk ID in both storages with different scores
-	storage1.Create(ctx, Chunk{ID: "shared-chunk", Name: "SharedFunc"}, []float32{0.9, 0.1, 0, 0}) // higher score
-	storage2.Create(ctx, Chunk{ID: "shared-chunk", Name: "SharedFunc"}, []float32{0.5, 0.5, 0, 0}) // lower score
+	if err := storage1.Create(ctx, Chunk{ID: "shared-chunk", Name: "SharedFunc"}, []float32{0.9, 0.1, 0, 0}); err != nil { // higher score
+		t.Fatalf("storage1.Create: %v", err)
+	}
+	if err := storage2.Create(ctx, Chunk{ID: "shared-chunk", Name: "SharedFunc"}, []float32{0.5, 0.5, 0, 0}); err != nil { // lower score
+		t.Fatalf("storage2.Create: %v", err)
+	}
 
 	// Query embedding closer to storage1's embedding
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
@@ -350,18 +408,32 @@ func TestMultiProfileSearcher_ResultsSortedByScore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create code storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
 	storage2, err := NewSQLiteStorage(filepath.Join(tmpDir, "docs.db"), 4)
 	if err != nil {
 		t.Fatalf("Failed to create docs storage: %v", err)
 	}
-	defer storage2.Close()
+	defer func() {
+		if err := storage2.Close(); err != nil {
+			t.Errorf("close storage2: %v", err)
+		}
+	}()
 
 	// Add chunks with different scores
-	storage1.Create(ctx, Chunk{ID: "code-high", Name: "High"}, []float32{0.99, 0.01, 0, 0})
-	storage1.Create(ctx, Chunk{ID: "code-low", Name: "Low"}, []float32{0.1, 0.9, 0, 0})
-	storage2.Create(ctx, Chunk{ID: "docs-mid", Name: "Mid"}, []float32{0.7, 0.3, 0, 0})
+	if err := storage1.Create(ctx, Chunk{ID: "code-high", Name: "High"}, []float32{0.99, 0.01, 0, 0}); err != nil {
+		t.Fatalf("storage1.Create: %v", err)
+	}
+	if err := storage1.Create(ctx, Chunk{ID: "code-low", Name: "Low"}, []float32{0.1, 0.9, 0, 0}); err != nil {
+		t.Fatalf("storage1.Create: %v", err)
+	}
+	if err := storage2.Create(ctx, Chunk{ID: "docs-mid", Name: "Mid"}, []float32{0.7, 0.3, 0, 0}); err != nil {
+		t.Fatalf("storage2.Create: %v", err)
+	}
 
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
 
@@ -398,18 +470,30 @@ func TestMultiProfileSearcher_TopKAppliedAfterMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create code storage: %v", err)
 	}
-	defer storage1.Close()
+	defer func() {
+		if err := storage1.Close(); err != nil {
+			t.Errorf("close storage1: %v", err)
+		}
+	}()
 
 	storage2, err := NewSQLiteStorage(filepath.Join(tmpDir, "docs.db"), 4)
 	if err != nil {
 		t.Fatalf("Failed to create docs storage: %v", err)
 	}
-	defer storage2.Close()
+	defer func() {
+		if err := storage2.Close(); err != nil {
+			t.Errorf("close storage2: %v", err)
+		}
+	}()
 
 	// Add multiple chunks to each
 	for i := 0; i < 5; i++ {
-		storage1.Create(ctx, Chunk{ID: string(rune('a' + i)), Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4})
-		storage2.Create(ctx, Chunk{ID: string(rune('f' + i)), Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4})
+		if err := storage1.Create(ctx, Chunk{ID: string(rune('a' + i)), Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+			t.Fatalf("storage1.Create: %v", err)
+		}
+		if err := storage2.Create(ctx, Chunk{ID: string(rune('f' + i)), Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+			t.Fatalf("storage2.Create: %v", err)
+		}
 	}
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
@@ -444,8 +528,14 @@ func TestMultiProfileSearcher_ContextCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer baseStorage1.Close()
-	baseStorage1.Create(context.Background(), Chunk{ID: "code-1", Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4})
+	defer func() {
+		if err := baseStorage1.Close(); err != nil {
+			t.Errorf("close baseStorage1: %v", err)
+		}
+	}()
+	if err := baseStorage1.Create(context.Background(), Chunk{ID: "code-1", Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("baseStorage1.Create: %v", err)
+	}
 
 	// Wrap with long delay
 	storage1 := &mockDelayStorage{Storage: baseStorage1, delay: 500 * time.Millisecond}

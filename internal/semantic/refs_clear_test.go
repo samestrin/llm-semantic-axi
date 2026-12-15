@@ -51,7 +51,11 @@ func TestLexicalIndex_ClearRemovesRefs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	defer idx.Close()
+	defer func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close idx: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 

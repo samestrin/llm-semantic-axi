@@ -31,8 +31,12 @@ func TestQdrantStorage(t *testing.T) {
 
 		// Cleanup function deletes the test collection
 		cleanup := func() {
-			storage.DeleteCollection()
-			storage.Close()
+			if err := storage.DeleteCollection(); err != nil {
+				t.Errorf("delete collection: %v", err)
+			}
+			if err := storage.Close(); err != nil {
+				t.Errorf("close storage: %v", err)
+			}
 		}
 
 		return storage, cleanup
@@ -65,8 +69,12 @@ func TestQdrantStorageMemory(t *testing.T) {
 
 		// Cleanup function deletes the test collection
 		cleanup := func() {
-			storage.DeleteCollection()
-			storage.Close()
+			if err := storage.DeleteCollection(); err != nil {
+				t.Errorf("delete collection: %v", err)
+			}
+			if err := storage.Close(); err != nil {
+				t.Errorf("close storage: %v", err)
+			}
 		}
 
 		return storage, cleanup
@@ -76,10 +84,14 @@ func TestQdrantStorageMemory(t *testing.T) {
 func TestQdrantStorage_ConfigValidation(t *testing.T) {
 	// Ensure QDRANT_INSECURE is unset for tests that expect API key validation
 	origInsecure := os.Getenv("QDRANT_INSECURE")
-	os.Unsetenv("QDRANT_INSECURE")
+	if err := os.Unsetenv("QDRANT_INSECURE"); err != nil {
+		t.Fatalf("unset QDRANT_INSECURE: %v", err)
+	}
 	defer func() {
 		if origInsecure != "" {
-			os.Setenv("QDRANT_INSECURE", origInsecure)
+			if err := os.Setenv("QDRANT_INSECURE", origInsecure); err != nil {
+				t.Errorf("restore QDRANT_INSECURE: %v", err)
+			}
 		}
 	}()
 
@@ -147,8 +159,7 @@ func TestQdrantStorage_ConfigValidation(t *testing.T) {
 
 	// Test QDRANT_INSECURE=true allows empty API key
 	t.Run("missing API key with QDRANT_INSECURE=true", func(t *testing.T) {
-		os.Setenv("QDRANT_INSECURE", "true")
-		defer os.Unsetenv("QDRANT_INSECURE")
+		t.Setenv("QDRANT_INSECURE", "true")
 
 		config := QdrantConfig{
 			URL:            "https://example.qdrant.io:6334",

@@ -53,7 +53,11 @@ func TestSQLiteStorage_GetNameMatchesByName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	for _, c := range callsByNameChunks {
 		if err := storage.Create(context.Background(), c, []float32{1, 0, 0, 0}); err != nil {
 			t.Fatalf("Create %s: %v", c.ID, err)
@@ -67,7 +71,11 @@ func TestLexicalIndex_GetNameMatchesByName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	defer idx.Close()
+	defer func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close idx: %v", err)
+		}
+	}()
 	if err := idx.IndexBatch(context.Background(), callsByNameChunks); err != nil {
 		t.Fatalf("IndexBatch: %v", err)
 	}
@@ -93,7 +101,9 @@ func TestGetNameMatchesByName_ClosedStorage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	storage.Close()
+	if err := storage.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 	if _, err := storage.GetNameMatchesByName(context.Background(), "Save"); err != ErrStorageClosed {
 		t.Errorf("closed SQLiteStorage error = %v, want ErrStorageClosed", err)
 	}
@@ -102,7 +112,9 @@ func TestGetNameMatchesByName_ClosedStorage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	idx.Close()
+	if err := idx.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 	if _, err := idx.GetNameMatchesByName(context.Background(), "Save"); err != ErrStorageClosed {
 		t.Errorf("closed LexicalIndex error = %v, want ErrStorageClosed", err)
 	}

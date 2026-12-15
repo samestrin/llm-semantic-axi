@@ -51,7 +51,11 @@ func TestQdrantStorage_EnsureCollectionCreatesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewQdrantStorage: %v", err)
 	}
-	defer first.Close()
+	defer func() {
+		if err := first.Close(); err != nil {
+			t.Errorf("close first: %v", err)
+		}
+	}()
 
 	if !fq.hasCollection("ensure") {
 		t.Fatal("expected the collection to be created on construction")
@@ -68,7 +72,11 @@ func TestQdrantStorage_EnsureCollectionCreatesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewQdrantStorage (second): %v", err)
 	}
-	defer second.Close()
+	defer func() {
+		if err := second.Close(); err != nil {
+			t.Errorf("close second: %v", err)
+		}
+	}()
 
 	if n := fq.callCount("CreateCollection"); n != 1 {
 		t.Errorf("CreateCollection called %d times after reuse, want 1", n)
@@ -125,7 +133,7 @@ func TestQdrantStorage_NewWrapsFieldIndexFailure(t *testing.T) {
 
 	storage, err := NewQdrantStorage(QdrantConfig{APIKey: "test-key", URL: url, CollectionName: "noindex", EmbeddingDim: 4, FTSDataDir: t.TempDir()})
 	if err == nil {
-		storage.Close()
+		_ = storage.Close() // already failing; the close error would add nothing
 		t.Fatal("expected construction to fail when the chunk_id index cannot be created")
 	}
 	if !strings.Contains(err.Error(), "failed to create chunk_id index") {
@@ -148,7 +156,7 @@ func TestQdrantStorage_NewWrapsEnsureCollectionFailure(t *testing.T) {
 		FTSDataDir:     t.TempDir(),
 	})
 	if err == nil {
-		storage.Close()
+		_ = storage.Close() // already failing; the close error would add nothing
 		t.Fatal("expected construction to fail when the collection cannot be listed")
 	}
 	if !strings.Contains(err.Error(), "failed to ensure collection") {
@@ -214,7 +222,11 @@ func TestQdrantStorage_InMemoryFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewQdrantStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	chunk := Chunk{ID: "mem-1", FilePath: "/a.go", Type: ChunkFunction, Name: "Alpha", Content: "func Alpha() { retryBudget() }", Language: "go"}
 	if err := storage.Create(context.Background(), chunk, []float32{1, 0, 0, 0}); err != nil {
@@ -1828,7 +1840,11 @@ func TestQdrantStorage_NewQdrantStorageFromEnv(t *testing.T) {
 
 	storage, err := NewQdrantStorageFromEnv(4)
 	if err == nil {
-		defer storage.Close()
+		defer func() {
+			if err := storage.Close(); err != nil {
+				t.Errorf("close storage: %v", err)
+			}
+		}()
 		t.Fatal("expected NewQdrantStorageFromEnv to fail without an FTS data dir")
 	}
 	if !strings.Contains(err.Error(), "FTSDataDir is required") {

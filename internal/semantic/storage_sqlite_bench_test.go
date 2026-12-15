@@ -17,7 +17,11 @@ func BenchmarkSearchMemory_LargeIndex(b *testing.B) {
 	if err != nil {
 		b.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			b.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Create a large number of memory entries (10,000)
 	const numEntries = 10000
@@ -95,7 +99,11 @@ func BenchmarkSearchMemory_BatchBoundaries(b *testing.B) {
 			if err != nil {
 				b.Fatalf("Failed to create storage: %v", err)
 			}
-			defer storage.Close()
+			defer func() {
+				if err := storage.Close(); err != nil {
+					b.Errorf("close storage: %v", err)
+				}
+			}()
 
 			// Create entries for this test
 			entries := make([]MemoryWithEmbedding, tt.numEntries)

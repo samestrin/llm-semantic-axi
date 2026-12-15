@@ -98,7 +98,11 @@ func prefilterFixture(t *testing.T) *SQLiteStorage {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 
 	ctx := context.Background()
 	seed := []struct {
