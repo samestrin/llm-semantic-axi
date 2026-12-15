@@ -231,7 +231,11 @@ func TestWrapReadError_PermissionDenied(t *testing.T) {
 	if err := os.WriteFile(path, []byte("test"), 0000); err != nil {
 		t.Fatalf("failed to create test file: %v", err)
 	}
-	defer os.Chmod(path, 0644) // Cleanup
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0644); err != nil {
+			t.Error(err)
+		}
+	})
 
 	_, osErr := os.ReadFile(path)
 	if osErr == nil {

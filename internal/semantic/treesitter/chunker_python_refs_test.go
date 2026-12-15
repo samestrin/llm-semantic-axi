@@ -70,7 +70,11 @@ func newRefIndex(t *testing.T, ext string) (*semantic.SQLiteStorage, *semantic.I
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	factory := semantic.NewChunkerFactory()
 	RegisterAll(factory)

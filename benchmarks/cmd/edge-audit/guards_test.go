@@ -19,7 +19,9 @@ func TestOpenIndexRejectsZeroByteDatabase(t *testing.T) {
 	}
 	storage, err := openIndex(dir)
 	if storage != nil {
-		storage.Close()
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
 		t.Fatal("zero-byte database opened successfully")
 	}
 	if err == nil || !strings.Contains(err.Error(), "not a non-empty regular file") {

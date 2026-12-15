@@ -228,7 +228,11 @@ func TestSelectLanguageQueriesRanksAndSamplesDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer storage.Close()
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	got, err := selectLanguageQueries(context.Background(), storage, "go", 1, 0)
 	if err != nil {
@@ -266,7 +270,11 @@ func TestSelectLanguageQueriesBreaksCallerTiesByName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer storage.Close()
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	got, err := selectLanguageQueries(context.Background(), storage, "go", 1, 0)
 	if err != nil {

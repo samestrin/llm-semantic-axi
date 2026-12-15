@@ -48,7 +48,9 @@ func TestCacheServesOpenAIRequestsAndRejectsMissingEntries(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusOK || len(got.Data) != 2 || got.Data[0].Index != 0 || got.Data[1].Index != 1 ||
 		!reflect.DeepEqual(got.Data[0].Embedding, vectors["beta"]) || !reflect.DeepEqual(got.Data[1].Embedding, vectors["alpha"]) {
 		t.Fatalf("response status/data = %d/%+v", resp.StatusCode, got)
@@ -62,7 +64,9 @@ func TestCacheServesOpenAIRequestsAndRejectsMissingEntries(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&failure); err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(failure["error"].(map[string]any)["message"].(string), "missing embedding") {
 		t.Fatalf("missing entry response = %d %+v", resp.StatusCode, failure)
 	}
@@ -77,7 +81,9 @@ func TestCacheServesOpenAIRequestsAndRejectsMissingEntries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", name, resp.StatusCode)
 		}
@@ -86,7 +92,9 @@ func TestCacheServesOpenAIRequestsAndRejectsMissingEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET: status %d, want 404", resp.StatusCode)
 	}
