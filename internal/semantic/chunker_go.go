@@ -269,6 +269,6 @@ func (c *GoChunker) fieldsToString(fields []*ast.Field) string {
 // typeToString converts an AST type expression to a string
 func (c *GoChunker) typeToString(expr ast.Expr) string {
 	var buf bytes.Buffer
-	printer.Fprint(&buf, token.NewFileSet(), expr)
+	_ = printer.Fprint(&buf, token.NewFileSet(), expr) // bytes.Buffer writes cannot fail.
 	return buf.String()
 }

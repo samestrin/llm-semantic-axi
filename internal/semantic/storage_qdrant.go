@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -118,8 +119,7 @@ func NewQdrantStorage(config QdrantConfig) (*QdrantStorage, error) {
 
 	// Ensure collection exists
 	if err := storage.ensureCollection(); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("failed to ensure collection: %w", err)
+		return nil, joinStoreCleanupError(fmt.Errorf("failed to ensure collection: %w", err), "failed to close Qdrant client", client.Close)
 	}
 
 	// Initialize parallel FTS index for lexical search
@@ -129,15 +129,13 @@ func NewQdrantStorage(config QdrantConfig) (*QdrantStorage, error) {
 	} else {
 		ftsPath = getFTSPath(config.CollectionName, config.FTSDataDir)
 		if ftsPath == "" {
-			client.Close()
-			return nil, fmt.Errorf("failed to determine FTS database path: FTSDataDir is required")
+			return nil, joinStoreCleanupError(fmt.Errorf("failed to determine FTS database path: FTSDataDir is required"), "failed to close Qdrant client", client.Close)
 		}
 	}
 
 	fts, err := NewLexicalIndex(ftsPath, config.EmbeddingDim)
 	if err != nil {
-		client.Close()
-		return nil, fmt.Errorf("failed to create parallel FTS index: %w", err)
+		return nil, joinStoreCleanupError(fmt.Errorf("failed to create parallel FTS index: %w", err), "failed to close Qdrant client", client.Close)
 	}
 	storage.parallelFTS = fts
 
@@ -539,7 +537,9 @@ func (s *QdrantStorage) DeleteByFilePath(ctx context.Context, filePath string) (
 
 	// Sync to parallel FTS index
 	if s.parallelFTS != nil {
-		s.parallelFTS.DeleteByFilePath(ctx, filePath)
+		if _, err := s.parallelFTS.DeleteByFilePath(ctx, filePath); err != nil {
+			return 0, fmt.Errorf("failed to delete file from parallel FTS index: %w", err)
+		}
 	}
 
 	return int(chunkCount), nil
@@ -1003,7 +1003,7 @@ func (s *QdrantStorage) Clear(ctx context.Context) error {
 		return fmt.Errorf("failed to recreate collection: %w", err)
 	}
 
-	// Restore calibration metadata if we had one
+	var retErr error
 	if savedCalibration != nil {
 		jsonData, err := json.Marshal(savedCalibration)
 		if err == nil {
@@ -1016,20 +1016,23 @@ func (s *QdrantStorage) Clear(ctx context.Context) error {
 					"calibration_json": qdrant.NewValueString(string(jsonData)),
 				},
 			}
-			// Best effort - don't fail if restore fails
-			s.client.Upsert(ctx, &qdrant.UpsertPoints{
+			if _, err := s.client.Upsert(ctx, &qdrant.UpsertPoints{
 				CollectionName: s.collectionName,
 				Points:         []*qdrant.PointStruct{point},
-			})
+			}); err != nil {
+				retErr = fmt.Errorf("failed to restore calibration metadata: %w", err)
+			}
 		}
 	}
 
 	// Sync to parallel FTS index
 	if s.parallelFTS != nil {
-		s.parallelFTS.Clear(ctx)
+		if err := s.parallelFTS.Clear(ctx); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("failed to clear parallel FTS index: %w", err))
+		}
 	}
 
-	return nil
+	return retErr
 }
 
 func (s *QdrantStorage) Close() error {
@@ -1042,12 +1045,12 @@ func (s *QdrantStorage) Close() error {
 
 	s.closed = true
 
-	// Close parallel FTS index
+	var retErr error
 	if s.parallelFTS != nil {
-		s.parallelFTS.Close()
+		retErr = joinStoreCleanupError(retErr, "failed to close parallel FTS index", s.parallelFTS.Close)
 	}
 
-	return s.client.Close()
+	return joinStoreCleanupError(retErr, "failed to close Qdrant client", s.client.Close)
 }
 
 // GetChunksByFilePath returns lightweight chunk summaries for a given file path.

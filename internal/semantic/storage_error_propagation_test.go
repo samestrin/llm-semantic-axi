@@ -16,6 +16,7 @@ type storageFaults struct {
 	execErr          error
 	failQuery        string
 	queryErr         error
+	queryValue       int64
 	failStmtClose    string
 	stmtCloseErr     error
 	rollbackErr      error
@@ -73,11 +74,12 @@ func (s *storageFaultStmt) Query([]driver.Value) (driver.Rows, error) {
 	if s.faults.failQuery != "" && strings.Contains(s.query, s.faults.failQuery) {
 		return nil, s.faults.queryErr
 	}
-	return &storageFaultRows{}, nil
+	return &storageFaultRows{value: s.faults.queryValue}, nil
 }
 
 type storageFaultRows struct {
-	done bool
+	done  bool
+	value int64
 }
 
 func (r *storageFaultRows) Columns() []string {
@@ -93,7 +95,7 @@ func (r *storageFaultRows) Next(dest []driver.Value) error {
 		return io.EOF
 	}
 	r.done = true
-	dest[0] = int64(0)
+	dest[0] = r.value
 	return nil
 }
 
@@ -390,19 +392,17 @@ func TestSQLiteStorageConstructorReportsCloseFailure(t *testing.T) {
 func TestQdrantStorageReportsParallelFTSWriteFailure(t *testing.T) {
 	writeFault := errors.New("parallel FTS write failed")
 	t.Run("delete file", func(t *testing.T) {
-		storage, _ := newFakeQdrantStorage(t, "qdrant_fts_delete_error", 4)
-		if err := storage.Create(context.Background(), Chunk{ID: "chunk-1", FilePath: "file.go", Type: ChunkFunction}, []float32{1, 0, 0, 0}); err != nil {
-			t.Fatalf("Create() error = %v", err)
-		}
-		storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{failExec: "DELETE FROM chunks", execErr: writeFault})}
-		_, err := storage.DeleteByFilePath(context.Background(), "file.go")
+		storage, fake := newFakeQdrantStorage(t, "qdrant_fts_delete_error", 4)
+		fake.seedChunkPoints("qdrant_fts_delete_error", 1)
+		storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{failExec: "DELETE FROM chunks", execErr: writeFault, queryValue: 1})}
+		_, err := storage.DeleteByFilePath(context.Background(), "/seed/0.go")
 		if !errors.Is(err, writeFault) {
 			t.Fatalf("DeleteByFilePath() error = %v, want the parallel FTS error", err)
 		}
 	})
 	t.Run("clear", func(t *testing.T) {
 		storage, _ := newFakeQdrantStorage(t, "qdrant_fts_clear_error", 4)
-		storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{failExec: "DELETE FROM chunks", execErr: writeFault})}
+		storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{failExec: "DELETE FROM chunks", execErr: writeFault, queryValue: 1})}
 		if err := storage.Clear(context.Background()); !errors.Is(err, writeFault) {
 			t.Fatalf("Clear() error = %v, want the parallel FTS error", err)
 		}
@@ -428,6 +428,9 @@ func TestQdrantStorageCloseReportsParallelFTSFailure(t *testing.T) {
 	closeFault := errors.New("parallel FTS close failed")
 	storage, _ := newFakeQdrantStorage(t, "qdrant_fts_close_error", 4)
 	storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{databaseCloseErr: closeFault})}
+	if err := storage.parallelFTS.db.Ping(); err != nil {
+		t.Fatalf("failed to open fake database connection: %v", err)
+	}
 	if err := storage.Close(); !errors.Is(err, closeFault) {
 		t.Fatalf("Close() error = %v, want the parallel FTS close error", err)
 	}

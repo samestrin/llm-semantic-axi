@@ -195,10 +195,11 @@ func (c *PHPChunker) findBlockEnd(lines []string, lineIdx int) int {
 	for i := lineIdx; i < len(lines); i++ {
 		line := lines[i]
 		for _, ch := range line {
-			if ch == '{' {
+			switch ch {
+			case '{':
 				braceCount++
 				started = true
-			} else if ch == '}' {
+			case '}':
 				braceCount--
 				if started && braceCount == 0 {
 					return i + 1

@@ -131,7 +131,6 @@ func (c *PythonChunker) findBlockEnd(lines []string, startIdx int) int {
 		// Check next line
 		if startIdx+1 < len(lines) && strings.Contains(lines[startIdx+1], ":") {
 			startIdx++
-			startLine = lines[startIdx]
 		}
 	}
 
@@ -167,12 +166,13 @@ func (c *PythonChunker) findBlockEnd(lines []string, startIdx int) int {
 func (c *PythonChunker) getIndentation(line string) int {
 	count := 0
 	for _, ch := range line {
-		if ch == ' ' {
+		switch ch {
+		case ' ':
 			count++
-		} else if ch == '\t' {
+		case '\t':
 			count += 4 // Count tab as 4 spaces
-		} else {
-			break
+		default:
+			return count
 		}
 	}
 	return count

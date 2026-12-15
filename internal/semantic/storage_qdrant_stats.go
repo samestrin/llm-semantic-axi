@@ -61,7 +61,7 @@ func (s *QdrantStorage) TrackMemoryRetrieval(ctx context.Context, memoryID strin
 
 	// Extract current stats
 	var currentCount int64 = 0
-	var currentAvg float64 = 0.0
+	currentAvg := 0.0
 
 	if v, ok := point.Payload["retrieval_count"]; ok {
 		currentCount = v.GetIntegerValue()

@@ -46,8 +46,7 @@ func newLexicalIndex(dbPath string, embeddingDim int, openDB func(string, string
 	// Enable WAL mode for better concurrent access
 	if dbPath != ":memory:" {
 		if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("failed to enable WAL mode: %w", err)
+			return nil, joinStoreCleanupError(fmt.Errorf("failed to enable WAL mode: %w", err), "failed to close database", db.Close)
 		}
 	}
 
@@ -58,8 +57,7 @@ func newLexicalIndex(dbPath string, embeddingDim int, openDB func(string, string
 
 	// Initialize schema
 	if err := idx.initSchema(); err != nil {
-		db.Close()
-		return nil, err
+		return nil, joinStoreCleanupError(err, "failed to close database", db.Close)
 	}
 
 	return idx, nil
@@ -226,7 +224,7 @@ func (idx *LexicalIndex) IndexChunk(ctx context.Context, chunk Chunk) error {
 }
 
 // IndexBatch adds multiple chunks to the index in a single transaction.
-func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) error {
+func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) (retErr error) {
 	if len(chunks) == 0 {
 		return nil
 	}
@@ -242,7 +240,7 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT OR REPLACE INTO chunks (id, file_path, type, name, signature, content, start_line, end_line, language, file_mtime)
@@ -251,7 +249,7 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) error {
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
 	}
-	defer stmt.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close insert statement", stmt.Close) }()
 
 	for _, chunk := range chunks {
 		if _, err := stmt.ExecContext(ctx, chunk.ID, chunk.FilePath, chunk.Type.String(),
@@ -261,6 +259,9 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) error {
 		}
 	}
 
+	if err := stmt.Close(); err != nil {
+		return fmt.Errorf("failed to close insert statement: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
@@ -359,7 +360,7 @@ func (idx *LexicalIndex) Search(ctx context.Context, query string, opts LexicalS
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute search: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []SearchResult
 	for rows.Next() {
@@ -556,7 +557,7 @@ func (idx *LexicalIndex) initStatsSchema() error {
 
 // TrackRetrieval records a memory retrieval event.
 // This should be called after search results are returned for profile=memory.
-func (idx *LexicalIndex) TrackRetrieval(memoryID string, query string, score float32) error {
+func (idx *LexicalIndex) TrackRetrieval(memoryID string, query string, score float32) (retErr error) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 
@@ -568,7 +569,7 @@ func (idx *LexicalIndex) TrackRetrieval(memoryID string, query string, score flo
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	// Update or insert stats
 	_, err = tx.Exec(`
@@ -599,7 +600,7 @@ func (idx *LexicalIndex) TrackRetrieval(memoryID string, query string, score flo
 func (idx *LexicalIndex) TrackRetrievalBatch(retrievals []struct {
 	MemoryID string
 	Score    float32
-}, query string) error {
+}, query string) (retErr error) {
 	if len(retrievals) == 0 {
 		return nil
 	}
@@ -615,7 +616,7 @@ func (idx *LexicalIndex) TrackRetrievalBatch(retrievals []struct {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	// Prepare statements for batch operations
 	stmtStats, err := tx.Prepare(`
@@ -628,7 +629,7 @@ func (idx *LexicalIndex) TrackRetrievalBatch(retrievals []struct {
 	if err != nil {
 		return fmt.Errorf("failed to prepare stats statement: %w", err)
 	}
-	defer stmtStats.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close stats statement", stmtStats.Close) }()
 
 	stmtLog, err := tx.Prepare(`
 		INSERT INTO retrieval_log (memory_id, query, score)
@@ -637,7 +638,7 @@ func (idx *LexicalIndex) TrackRetrievalBatch(retrievals []struct {
 	if err != nil {
 		return fmt.Errorf("failed to prepare log statement: %w", err)
 	}
-	defer stmtLog.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close log statement", stmtLog.Close) }()
 
 	for _, r := range retrievals {
 		if _, err := stmtStats.Exec(r.MemoryID); err != nil {
@@ -648,6 +649,12 @@ func (idx *LexicalIndex) TrackRetrievalBatch(retrievals []struct {
 		}
 	}
 
+	if err := stmtLog.Close(); err != nil {
+		return fmt.Errorf("failed to close log statement: %w", err)
+	}
+	if err := stmtStats.Close(); err != nil {
+		return fmt.Errorf("failed to close stats statement: %w", err)
+	}
 	return tx.Commit()
 }
 
@@ -730,7 +737,7 @@ func (idx *LexicalIndex) GetAllMemoryStats() ([]RetrievalStats, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to query memory stats: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []RetrievalStats
 	for rows.Next() {
@@ -786,7 +793,7 @@ func (idx *LexicalIndex) GetRetrievalHistory(memoryID string, limit int) ([]Retr
 	if err != nil {
 		return nil, fmt.Errorf("failed to query retrieval history: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []RetrievalLogEntry
 	for rows.Next() {

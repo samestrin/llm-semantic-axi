@@ -3,6 +3,7 @@ package semantic
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 )
 
@@ -122,7 +123,7 @@ func migrateRefReceiverColumn(db *sql.DB) error {
 
 // storeRefsSQL inserts references in a single transaction, deriving the base
 // name each edge will later be resolved on.
-func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
+func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) (retErr error) {
 	if len(refs) == 0 {
 		return nil
 	}
@@ -131,7 +132,7 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO chunk_refs (chunk_id, ref_type, ref_name, ref_base_name, ref_target_id, receiver)
@@ -140,7 +141,9 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer func() {
+		retErr = joinStoreCleanupError(retErr, "failed to close reference insert statement", stmt.Close)
+	}()
 
 	for _, ref := range refs {
 		target := ref.RefTargetID
@@ -154,6 +157,9 @@ func storeRefsSQL(ctx context.Context, db *sql.DB, refs []ChunkRef) error {
 		}
 	}
 
+	if err := stmt.Close(); err != nil {
+		return fmt.Errorf("failed to close reference insert statement: %w", err)
+	}
 	return tx.Commit()
 }
 
@@ -164,7 +170,7 @@ func queryRefsSQL(ctx context.Context, db *sql.DB, query string, args ...interfa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var refs []ChunkRef
 	for rows.Next() {
@@ -182,7 +188,7 @@ func queryRefEdgesSQL(ctx context.Context, db *sql.DB, query string, args ...int
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var edges []RefEdge
 	for rows.Next() {
@@ -251,7 +257,7 @@ func getNameMatchesByNameSQL(ctx context.Context, db *sql.DB, name string) ([]Re
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var edges []RefEdge
 	for rows.Next() {
@@ -309,7 +315,7 @@ func symbolLanguagesSQL(ctx context.Context, db *sql.DB, name string) ([]SymbolL
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var langs []SymbolLanguage
 	for rows.Next() {
