@@ -42,25 +42,30 @@ func main() {
 	// and a supervisor reads as a crash. Ignored, the write returns EPIPE and
 	// run() can see that the client went away.
 	signal.Ignore(syscall.SIGPIPE)
-	if printVersion(os.Args[1:], os.Stdout) {
+	versionRequested, err := printVersion(os.Args[1:], os.Stdout)
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "Error writing version: %v\n", err)
+		os.Exit(1)
+	}
+	if versionRequested {
 		os.Exit(0)
 	}
 	os.Exit(run(context.Background(), os.Stdin, nopCloser{os.Stdout}, os.Stderr))
 }
 
 // printVersion handles -v, -V and --version: it writes the bare version and
-// reports true so main exits 0 before run() checks for the CLI binary or reads
-// any JSON-RPC from stdin.
-func printVersion(args []string, stdout io.Writer) bool {
+// reports true so main can exit before run() checks for the CLI binary or reads
+// any JSON-RPC from stdin. A write error makes main exit nonzero instead.
+func printVersion(args []string, stdout io.Writer) (bool, error) {
 	if len(args) == 0 {
-		return false
+		return false, nil
 	}
 	switch args[0] {
 	case "-v", "-V", "--version":
-		fmt.Fprintln(stdout, serverVersion)
-		return true
+		_, err := fmt.Fprintln(stdout, serverVersion)
+		return true, err
 	}
-	return false
+	return false, nil
 }
 
 // startedBanner adds the "v" itself only when the stamped version lacks one:
@@ -109,8 +114,9 @@ func (w *recordingWriter) writeErr() error {
 func run(ctx context.Context, in io.ReadCloser, out io.WriteCloser, stderr io.Writer) int {
 	// Verify llm-semantic binary exists
 	if _, err := os.Stat(mcpserver.BinaryPath); os.IsNotExist(err) {
-		fmt.Fprintf(stderr, "ERROR: llm-semantic binary not found at %s\n", mcpserver.BinaryPath)
-		fmt.Fprintf(stderr, "Please ensure llm-semantic is installed and accessible.\n")
+		// Exit 1 is already fixed; stderr is the last available diagnostic channel.
+		_, _ = fmt.Fprintf(stderr, "ERROR: llm-semantic binary not found at %s\n", mcpserver.BinaryPath)
+		_, _ = fmt.Fprintf(stderr, "Please ensure llm-semantic is installed and accessible.\n")
 		return 1
 	}
 
@@ -165,13 +171,16 @@ func run(ctx context.Context, in io.ReadCloser, out io.WriteCloser, stderr io.Wr
 	}
 
 	// Log startup
-	fmt.Fprintln(stderr, startedBanner(serverVersion, len(tools)))
+	if _, err := fmt.Fprintln(stderr, startedBanner(serverVersion, len(tools))); err != nil {
+		return 1
+	}
 
 	// Serve until the session ends
 	w := &recordingWriter{WriteCloser: out}
 	runErr := server.Run(ctx, &mcp.IOTransport{Reader: in, Writer: w})
 	if err := sessionResult(runErr, w.writeErr()); err != nil {
-		fmt.Fprintf(stderr, "Server error: %v\n", err)
+		// Exit 1 is already fixed; stderr is the last available diagnostic channel.
+		_, _ = fmt.Fprintf(stderr, "Server error: %v\n", err)
 		return 1
 	}
 	return 0

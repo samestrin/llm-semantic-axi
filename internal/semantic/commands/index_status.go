@@ -206,7 +206,8 @@ func runStatus(ctx context.Context, jsonOutput, home bool) error {
 	if err != nil {
 		return fmt.Errorf("failed to open index: %w", err)
 	}
-	defer storage.Close()
+	// Status only reads; close has no pending writes to flush.
+	defer func() { _ = storage.Close() }()
 
 	// Get stats
 	stats, err := storage.Stats(ctx)

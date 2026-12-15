@@ -287,11 +287,15 @@ func openRefStorage(ctx context.Context) (semantic.RefStorage, func(), error) {
 
 	rs, ok := storage.(semantic.RefStorage)
 	if !ok {
-		storage.Close()
+		// No call graph was opened and no writes are pending.
+		_ = storage.Close()
 		return nil, nil, fmt.Errorf("storage backend %q does not record a call graph", storageType)
 	}
 
-	return rs, func() { storage.Close() }, nil
+	return rs, func() {
+		// Callers and refs only read; close has no pending writes to flush.
+		_ = storage.Close()
+	}, nil
 }
 
 // byNameNote says what a by_name row is wherever by_name is printed.
@@ -301,39 +305,56 @@ const byNameNote = "name matches: calls to a method with this name through a rec
 // in their own list. zero is the diagnosis of an empty answer; with none, the
 // empty text can only say the symbol may not be indexed. With no name matches
 // the output is exactly the resolved answer.
-func formatCallers(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) error {
+func formatCallers(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) (retErr error) {
 	if jsonOutput || minOutput || GlobalAXIOutput {
 		return writeCallersJSON(w, errW, symbol, edges, byName, zero, stale, minOutput, full)
 	}
-	defer writeStalenessLine(w, stale)
-	defer writeNameMatches(w, symbol, byName)
+	defer func() {
+		if err := writeStalenessLine(w, stale); retErr == nil {
+			retErr = err
+		}
+	}()
+	defer func() {
+		if err := writeNameMatches(w, symbol, byName); retErr == nil {
+			retErr = err
+		}
+	}()
 
 	if len(edges) == 0 {
 		if zero != nil {
-			fmt.Fprintf(w, "%s (0 callers).\n", zero.Message)
-			return nil
+			_, retErr = fmt.Fprintf(w, "%s (0 callers).\n", zero.Message)
+			return retErr
 		}
-		fmt.Fprintf(w, "No callers of %s (the symbol may not be indexed)\n", symbol)
-		return nil
+		_, retErr = fmt.Fprintf(w, "No callers of %s (the symbol may not be indexed)\n", symbol)
+		return retErr
 	}
 
-	fmt.Fprintf(w, "%d caller(s) of %s\n\n", len(edges), symbol)
+	if _, err := fmt.Fprintf(w, "%d caller(s) of %s\n\n", len(edges), symbol); err != nil {
+		return err
+	}
 	for _, e := range edges {
-		fmt.Fprintf(w, "  %s:%d  %s\n", e.FilePath, e.StartLine, e.Name)
+		if _, err := fmt.Fprintf(w, "  %s:%d  %s\n", e.FilePath, e.StartLine, e.Name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // writeNameMatches prints the plain by_name block, and nothing when there are
 // no name matches.
-func writeNameMatches(w io.Writer, symbol string, byName []semantic.RefEdge) {
+func writeNameMatches(w io.Writer, symbol string, byName []semantic.RefEdge) error {
 	if len(byName) == 0 {
-		return
+		return nil
 	}
-	fmt.Fprintf(w, "\n%d name match(es) for %s (%s)\n\n", len(byName), symbol, byNameNote)
+	if _, err := fmt.Fprintf(w, "\n%d name match(es) for %s (%s)\n\n", len(byName), symbol, byNameNote); err != nil {
+		return err
+	}
 	for _, e := range byName {
-		fmt.Fprintf(w, "  %s:%d  %s  receiver %s\n", e.FilePath, e.StartLine, e.Name, e.Receiver)
+		if _, err := fmt.Fprintf(w, "  %s:%d  %s  receiver %s\n", e.FilePath, e.StartLine, e.Name, e.Receiver); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, minimal, full bool) error {
@@ -378,7 +399,9 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 	}
 	addNameMatches(payload, byName, shaped, minimal)
 	addZeroEdges(payload, zero)
-	addStaleness(errW, payload, stale)
+	if err := addStaleness(errW, payload, stale); err != nil {
+		return err
+	}
 	return emitJSON(w, payload, true)
 }
 
@@ -468,30 +491,40 @@ func collapseRefEdges(edges []semantic.RefEdge) []semantic.RefEdge {
 }
 
 // formatRefs prints the references from symbol; zero is as for formatCallers.
-func formatRefs(w, errW io.Writer, symbol string, edges []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) error {
+func formatRefs(w, errW io.Writer, symbol string, edges []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) (retErr error) {
 	edges = collapseRefEdges(edges)
 
 	if jsonOutput || minOutput || GlobalAXIOutput {
 		return writeRefsJSON(w, errW, symbol, edges, zero, stale, minOutput, full)
 	}
-	defer writeStalenessLine(w, stale)
+	defer func() {
+		if err := writeStalenessLine(w, stale); retErr == nil {
+			retErr = err
+		}
+	}()
 
 	if len(edges) == 0 {
 		if zero != nil {
-			fmt.Fprintf(w, "%s (0 references).\n", zero.Message)
-			return nil
+			_, retErr = fmt.Fprintf(w, "%s (0 references).\n", zero.Message)
+			return retErr
 		}
-		fmt.Fprintf(w, "No references from %s (the symbol may not be indexed)\n", symbol)
-		return nil
+		_, retErr = fmt.Fprintf(w, "No references from %s (the symbol may not be indexed)\n", symbol)
+		return retErr
 	}
 
-	fmt.Fprintf(w, "%d reference(s) from %s\n\n", len(edges), symbol)
+	if _, err := fmt.Fprintf(w, "%d reference(s) from %s\n\n", len(edges), symbol); err != nil {
+		return err
+	}
 	for _, e := range edges {
 		if e.Resolved() {
-			fmt.Fprintf(w, "  %-10s %-24s %s:%d\n", e.RefType, e.RefName, e.FilePath, e.StartLine)
+			if _, err := fmt.Fprintf(w, "  %-10s %-24s %s:%d\n", e.RefType, e.RefName, e.FilePath, e.StartLine); err != nil {
+				return err
+			}
 			continue
 		}
-		fmt.Fprintf(w, "  %-10s %-24s (external)\n", e.RefType, e.RefName)
+		if _, err := fmt.Fprintf(w, "  %-10s %-24s (external)\n", e.RefType, e.RefName); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -555,7 +588,9 @@ func writeRefsJSON(w, errW io.Writer, symbol string, edges []semantic.RefEdge, z
 		payload["count"] = len(refs)
 	}
 	addZeroEdges(payload, zero)
-	addStaleness(errW, payload, stale)
+	if err := addStaleness(errW, payload, stale); err != nil {
+		return err
+	}
 	return emitJSON(w, payload, true)
 }
 
@@ -573,15 +608,17 @@ func addZeroEdges(payload map[string]interface{}, zero *zeroEdges) {
 // addStaleness carries the staleness: a `stale` object under --axi, and one
 // line on errW, the caller's stderr, under --json and --min, whose schema stays
 // as it was. nil means the caller did not measure it.
-func addStaleness(errW io.Writer, payload map[string]interface{}, stale *semantic.Staleness) {
+func addStaleness(errW io.Writer, payload map[string]interface{}, stale *semantic.Staleness) error {
 	if stale == nil {
-		return
+		return nil
 	}
 	if GlobalAXIOutput {
 		setAXIStaleness(payload, *stale)
-		return
+		return nil
 	}
 	if line := stalenessLine(*stale); line != "" {
-		fmt.Fprintln(errW, line)
+		_, err := fmt.Fprintln(errW, line)
+		return err
 	}
+	return nil
 }

@@ -152,8 +152,7 @@ func runMultisearch(ctx context.Context, queries []string, opts multisearchOpts)
 	if err := outputMultisearchText(queries, result, indexEmpty); err != nil {
 		return err
 	}
-	printStalenessLine(stale, false)
-	return nil
+	return printStalenessLine(stale, false)
 }
 
 // noMultisearchResults is the zero-result sentence for plain and --axi.
@@ -170,7 +169,9 @@ func outputMultisearchJSON(queries []string, result *semantic.MultisearchResult,
 		payload = multisearchAXIPayload(result)
 	}
 	if !GlobalAXIOutput {
-		printStalenessLine(stale, true)
+		if err := printStalenessLine(stale, true); err != nil {
+			return err
+		}
 		return emitStdout(payload)
 	}
 

@@ -702,7 +702,11 @@ func TestPrintVersion_PrintsTheStampVerbatim(t *testing.T) {
 			t.Run(stamp+"/"+flag, func(t *testing.T) {
 				serverVersion = stamp
 				var out bytes.Buffer
-				if !printVersion([]string{flag}, &out) {
+				handled, err := printVersion([]string{flag}, &out)
+				if err != nil {
+					t.Fatalf("printVersion: %v", err)
+				}
+				if !handled {
 					t.Fatalf("printVersion did not handle %s", flag)
 				}
 				if out.String() != stamp+"\n" {
@@ -716,8 +720,11 @@ func TestPrintVersion_PrintsTheStampVerbatim(t *testing.T) {
 func TestPrintVersion_IgnoresOtherArguments(t *testing.T) {
 	// Without a version flag the server must start as before.
 	var out bytes.Buffer
-	if printVersion(nil, &out) || printVersion([]string{"serve"}, &out) || out.Len() != 0 {
-		t.Errorf("printVersion handled a non-version invocation: %q", out.String())
+	for _, args := range [][]string{nil, {"serve"}} {
+		handled, err := printVersion(args, &out)
+		if handled || err != nil || out.Len() != 0 {
+			t.Errorf("printVersion(%q) = (%v, %v), output %q", args, handled, err, out.String())
+		}
 	}
 }
 
@@ -728,5 +735,42 @@ func TestStartedBanner_PrintsTheVersionOnce(t *testing.T) {
 		if !strings.Contains(got, "v1.2.0") || strings.Contains(got, "vv1.2.0") {
 			t.Errorf("banner for %q = %q", v, got)
 		}
+	}
+}
+
+func TestServer_StartupDiagnosticWriteFailureExitsOne(t *testing.T) {
+	// A startup banner that cannot be written means the server's diagnostic
+	// channel is broken. Ignoring that error and serving anyway reported a clean
+	// shutdown even though the process could not report later failures.
+	fakeCLI(t, "{}")
+	code := run(context.Background(), io.NopCloser(strings.NewReader("")), failingWriter{}, failingWriter{})
+	if code != 1 {
+		t.Errorf("run() = %d after the startup diagnostic write failed, want 1", code)
+	}
+}
+
+func TestBinary_VersionOutputFailureExitsNonzero(t *testing.T) {
+	// A requested version that was never written is a failed command. This drives
+	// the real main() with stdout's reader closed, so the ignored Fprintln error
+	// cannot be mistaken for a successful exit.
+	if runtime.GOOS == "windows" {
+		t.Skip("a closed pipe is the POSIX failing-stdout fixture")
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("Pipe: %v", err)
+	}
+	if err := stdoutR.Close(); err != nil {
+		t.Fatalf("close stdout reader: %v", err)
+	}
+	t.Cleanup(func() { _ = stdoutW.Close() })
+
+	cmd := exec.Command(os.Args[0], "--version")
+	cmd.Env = append(os.Environ(), runMainEnv+"=1")
+	cmd.Stdout = stdoutW
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err == nil {
+		t.Fatal("version command exited 0 after stdout rejected the version")
 	}
 }

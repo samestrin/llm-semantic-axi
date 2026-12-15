@@ -91,7 +91,7 @@ type updateOpts struct {
 	since      string
 }
 
-func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
+func runIndexUpdate(ctx context.Context, path string, opts updateOpts) (retErr error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("failed to resolve path: %w", err)
@@ -111,7 +111,7 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 
 	// Acquire cross-process lock (non-blocking for incremental update)
 	// If another index/update is running, skip silently — it will pick up our changes
-	idxLock := semantic.NewIndexLock(indexPath, storageType, resolveCollectionName())
+	idxLock := newIndexLock(indexPath, storageType, resolveCollectionName())
 	locked, err := idxLock.TryLock()
 	if err != nil {
 		return fmt.Errorf("failed to check index lock: %w", err)
@@ -122,7 +122,8 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 		}
 		return nil
 	}
-	defer idxLock.Unlock()
+	cleanup := &mutationCleanup{lock: idxLock}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Create embedder based on --embedder flag
 	embedder, err := createEmbedder()
@@ -145,7 +146,7 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open index: %w", err)
 	}
-	defer storage.Close()
+	cleanup.storage = storage
 
 	// Create chunker factory with all language support
 	factory := semantic.NewChunkerFactory()
@@ -178,12 +179,10 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 	}
 
 	if useGit {
-		// Git-aware mode: only process files changed since the given ref
+		// Git-aware mode: only process files changed since the given ref. A
+		// missing git root falls through to the full scan below.
 		gitRoot, err := semantic.GitRepoRoot(absPath)
-		if err != nil {
-			// Fall back to full scan if we can't determine git root
-			useGit = false
-		} else {
+		if err == nil {
 			if !opts.jsonOutput && !GlobalAXIOutput {
 				fmt.Printf("Updating index for %s (git mode, since %s)...\n", absPath, opts.since)
 			}
@@ -194,6 +193,9 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 			}
 			result.Mode = "git"
 
+			if err := cleanup.finish(); err != nil {
+				return err
+			}
 			return reportUpdateResult(result, opts.jsonOutput)
 		}
 	}
@@ -209,6 +211,9 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 	}
 	result.Mode = "full"
 
+	if err := cleanup.finish(); err != nil {
+		return err
+	}
 	return reportUpdateResult(result, opts.jsonOutput)
 }
 

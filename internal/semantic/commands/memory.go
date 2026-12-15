@@ -95,8 +95,8 @@ Example:
 	cmd.Flags().BoolVar(&minOutput, "min", false, "Minimal output format")
 	cmd.Flags().BoolVar(&full, "full", false, "Print the whole stored answer instead of cutting it at 200 characters")
 
-	cmd.MarkFlagRequired("question")
-	cmd.MarkFlagRequired("answer")
+	_ = cmd.MarkFlagRequired("question") // The flag is registered immediately above.
+	_ = cmd.MarkFlagRequired("answer")   // The flag is registered immediately above.
 
 	return cmd
 }
@@ -140,7 +140,7 @@ func checkMemoryFilePath(path string, force bool) error {
 	return nil
 }
 
-func runMemoryStore(ctx context.Context, opts memoryStoreOpts) error {
+func runMemoryStore(ctx context.Context, opts memoryStoreOpts) (retErr error) {
 	if opts.filePath != "" {
 		if err := checkMemoryFilePath(opts.filePath, opts.force); err != nil {
 			return err
@@ -174,7 +174,8 @@ func runMemoryStore(ctx context.Context, opts memoryStoreOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	cleanup := &mutationCleanup{storage: storage}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Create memory entry
 	entry := semantic.NewMemoryEntry(opts.question, opts.answer)
@@ -225,6 +226,10 @@ func runMemoryStore(ctx context.Context, opts memoryStoreOpts) error {
 	// Store the entry
 	if err := storage.StoreMemory(ctx, *entry, embedding); err != nil {
 		return fmt.Errorf("failed to store memory: %w", err)
+	}
+
+	if err := cleanup.finish(); err != nil {
+		return err
 	}
 
 	// Output result
@@ -324,7 +329,7 @@ type memorySearchOpts struct {
 	hybrid        bool
 }
 
-func runMemorySearch(ctx context.Context, opts memorySearchOpts) error {
+func runMemorySearch(ctx context.Context, opts memorySearchOpts) (retErr error) {
 	// Find index path (only needed for sqlite)
 	indexPath := ""
 	if storageType == "" || storageType == "sqlite" {
@@ -351,7 +356,8 @@ func runMemorySearch(ctx context.Context, opts memorySearchOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	cleanup := &mutationCleanup{storage: storage}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Parse tags filter
 	var tagsList []string
@@ -439,6 +445,10 @@ func runMemorySearch(ctx context.Context, opts memorySearchOpts) error {
 
 	storeEmpty, err := zeroResultsMemoryStoreEmpty(ctx, storage, len(results))
 	if err != nil {
+		return err
+	}
+
+	if err := cleanup.finish(); err != nil {
 		return err
 	}
 
@@ -603,7 +613,7 @@ Example:
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&minOutput, "min", false, "Minimal output format")
 
-	cmd.MarkFlagRequired("target")
+	_ = cmd.MarkFlagRequired("target") // The flag is registered immediately above.
 
 	return cmd
 }
@@ -617,7 +627,7 @@ type memoryPromoteOpts struct {
 	minOutput  bool
 }
 
-func runMemoryPromote(ctx context.Context, opts memoryPromoteOpts) error {
+func runMemoryPromote(ctx context.Context, opts memoryPromoteOpts) (retErr error) {
 	// Find index path (only needed for sqlite)
 	indexPath := ""
 	if storageType == "" || storageType == "sqlite" {
@@ -643,7 +653,8 @@ func runMemoryPromote(ctx context.Context, opts memoryPromoteOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	cleanup := &mutationCleanup{storage: storage}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Get the memory entry
 	entry, err := storage.GetMemory(ctx, opts.id)
@@ -704,6 +715,10 @@ func runMemoryPromote(ctx context.Context, opts memoryPromoteOpts) error {
 		fmt.Fprintf(os.Stderr, "Warning: failed to update memory status: %v\n", err)
 	}
 
+	if err := cleanup.finish(); err != nil {
+		return err
+	}
+
 	// Output result
 	if opts.jsonOutput || opts.minOutput || GlobalAXIOutput {
 		result := map[string]interface{}{
@@ -756,7 +771,7 @@ Example:
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&minOutput, "min", false, "Minimal output format")
 
-	cmd.MarkFlagRequired("source")
+	_ = cmd.MarkFlagRequired("source") // The flag is registered immediately above.
 
 	return cmd
 }
@@ -802,7 +817,8 @@ func readImportSource(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read source file: %w", err)
 	}
-	defer f.Close()
+	// The source is read-only; closing it cannot flush imported data.
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read source file: %w", err)
@@ -823,7 +839,7 @@ func readImportSource(path string) ([]byte, error) {
 	return data, nil
 }
 
-func runMemoryImport(ctx context.Context, opts memoryImportOpts) error {
+func runMemoryImport(ctx context.Context, opts memoryImportOpts) (retErr error) {
 	// Read and parse YAML. Only a regular file up to the cap is read:
 	// --source /dev/zero hung reading forever.
 	data, err := readImportSource(opts.source)
@@ -876,7 +892,8 @@ func runMemoryImport(ctx context.Context, opts memoryImportOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	cleanup := &mutationCleanup{storage: storage}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Import entries
 	var imported, skipped, errors int
@@ -926,6 +943,10 @@ func runMemoryImport(ctx context.Context, opts memoryImportOpts) error {
 		}
 
 		imported++
+	}
+
+	if err := cleanup.finish(); err != nil {
+		return err
 	}
 
 	// Output result
@@ -1017,7 +1038,8 @@ func runMemoryList(ctx context.Context, opts memoryListOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	// This read-only command has no pending writes to flush on close.
+	defer func() { _ = storage.Close() }()
 
 	// List memories
 	entries, err := storage.ListMemory(ctx, semantic.MemoryListOptions{
@@ -1179,7 +1201,7 @@ type memoryDeleteOpts struct {
 	minOutput  bool
 }
 
-func runMemoryDelete(ctx context.Context, opts memoryDeleteOpts) error {
+func runMemoryDelete(ctx context.Context, opts memoryDeleteOpts) (retErr error) {
 	// Find index path (only needed for sqlite)
 	indexPath := ""
 	if storageType == "" || storageType == "sqlite" {
@@ -1205,11 +1227,16 @@ func runMemoryDelete(ctx context.Context, opts memoryDeleteOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	cleanup := &mutationCleanup{storage: storage}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Delete memory
 	if err := storage.DeleteMemory(ctx, opts.id); err != nil {
 		return fmt.Errorf("failed to delete memory: %w", err)
+	}
+
+	if err := cleanup.finish(); err != nil {
+		return err
 	}
 
 	// Output result
@@ -1327,7 +1354,7 @@ type memoryStatsOpts struct {
 	full          bool
 }
 
-func runMemoryStats(ctx context.Context, opts memoryStatsOpts) error {
+func runMemoryStats(ctx context.Context, opts memoryStatsOpts) (retErr error) {
 	// Find index path (only needed for sqlite)
 	indexPath := ""
 	if storageType == "" || storageType == "sqlite" {
@@ -1353,21 +1380,22 @@ func runMemoryStats(ctx context.Context, opts memoryStatsOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
-
 	// Check if backend supports stats tracking
 	tracker, ok := storage.(semantic.MemoryStatsTracker)
 	if !ok {
 		return fmt.Errorf("memory stats not supported by this storage backend")
 	}
 
-	// Handle different modes
-	if opts.showHistory {
-		return runMemoryHistory(ctx, storage, tracker, opts)
+	if opts.pruneMode {
+		cleanup := &mutationCleanup{storage: storage}
+		defer deferMutationCleanup(cleanup, &retErr)
+		return runMemoryPrune(ctx, tracker, opts, cleanup.finish)
 	}
 
-	if opts.pruneMode {
-		return runMemoryPrune(ctx, tracker, opts)
+	// Stats display and history only read; close has no pending writes to flush.
+	defer func() { _ = storage.Close() }()
+	if opts.showHistory {
+		return runMemoryHistory(ctx, storage, tracker, opts)
 	}
 
 	// Default: display stats table
@@ -1732,7 +1760,7 @@ func runMemoryHistory(ctx context.Context, storage semantic.Storage, tracker sem
 	return nil
 }
 
-func runMemoryPrune(ctx context.Context, tracker semantic.MemoryStatsTracker, opts memoryStatsOpts) error {
+func runMemoryPrune(ctx context.Context, tracker semantic.MemoryStatsTracker, opts memoryStatsOpts, beforeOutput func() error) error {
 	// Validate older-than is positive (also cap at 100 years = 36500 days)
 	if opts.olderThan <= 0 {
 		return fmt.Errorf("invalid value for --older-than: must be a positive integer")
@@ -1753,6 +1781,9 @@ func runMemoryPrune(ctx context.Context, tracker semantic.MemoryStatsTracker, op
 	count, err := tracker.PruneMemoryRetrievalLog(ctx, opts.olderThan)
 	if err != nil {
 		return fmt.Errorf("failed to prune retrieval log: %w", err)
+	}
+	if err := beforeOutput(); err != nil {
+		return err
 	}
 
 	// Handle JSON output

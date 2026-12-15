@@ -253,7 +253,9 @@ func runSearch(ctx context.Context, query string, opts searchOpts) error {
 			return emitStdout(payload)
 		}
 		printRerankFailedLine(rerankErr, true)
-		printStalenessLine(stale, true)
+		if err := printStalenessLine(stale, true); err != nil {
+			return err
+		}
 		return outputJSON(results, opts.minOutput)
 	}
 	if indexEmpty {
@@ -262,8 +264,7 @@ func runSearch(ctx context.Context, query string, opts searchOpts) error {
 		return err
 	}
 	printRerankFailedLine(rerankErr, false)
-	printStalenessLine(stale, false)
-	return nil
+	return printStalenessLine(stale, false)
 }
 
 // rerankFailedLine is the one line plain text and stderr print for a reranker

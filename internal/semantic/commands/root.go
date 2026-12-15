@@ -675,7 +675,8 @@ func initSearchComponents(ctx context.Context, createStorageFn func(indexPath st
 	}
 
 	cleanup := func() {
-		storage.Close()
+		// Search only reads; close has no pending writes to flush.
+		_ = storage.Close()
 	}
 
 	return &searchComponents{

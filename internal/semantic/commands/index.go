@@ -199,7 +199,56 @@ type indexOpts struct {
 	noParentContext bool
 }
 
-func runIndex(ctx context.Context, path string, opts indexOpts) error {
+type indexLocker interface {
+	Lock(time.Duration) error
+	TryLock() (bool, error)
+	Unlock() error
+}
+
+var newIndexLock = func(indexPath, backend, collection string) indexLocker {
+	return semantic.NewIndexLock(indexPath, backend, collection)
+}
+
+func unlockMutationIndex(lock indexLocker, retErr *error) {
+	if err := lock.Unlock(); err != nil && *retErr == nil {
+		*retErr = fmt.Errorf("failed to unlock index: %w", err)
+	}
+}
+
+func closeMutationStorage(storage semantic.Storage, retErr *error) {
+	if err := storage.Close(); err != nil && *retErr == nil {
+		*retErr = fmt.Errorf("failed to close storage: %w", err)
+	}
+}
+
+type mutationCleanup struct {
+	lock     indexLocker
+	storage  semantic.Storage
+	finished bool
+}
+
+func (c *mutationCleanup) finish() error {
+	if c.finished {
+		return nil
+	}
+	c.finished = true
+	var retErr error
+	if c.storage != nil {
+		closeMutationStorage(c.storage, &retErr)
+	}
+	if c.lock != nil {
+		unlockMutationIndex(c.lock, &retErr)
+	}
+	return retErr
+}
+
+func deferMutationCleanup(c *mutationCleanup, retErr *error) {
+	if err := c.finish(); err != nil && *retErr == nil {
+		*retErr = err
+	}
+}
+
+func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	// Resolve absolute path
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -220,11 +269,12 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	}
 
 	// Acquire cross-process lock (blocking with timeout for full rebuild)
-	idxLock := semantic.NewIndexLock(indexPath, storageType, resolveCollectionName())
+	idxLock := newIndexLock(indexPath, storageType, resolveCollectionName())
 	if err := idxLock.Lock(indexLockTimeout); err != nil {
 		return fmt.Errorf("another index operation is in progress: %w", err)
 	}
-	defer idxLock.Unlock()
+	cleanup := &mutationCleanup{lock: idxLock}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Create embedder based on --embedder flag
 	embedder, err := createEmbedder()
@@ -256,7 +306,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to create storage: %w", err)
 	}
-	defer storage.Close()
+	cleanup.storage = storage
 
 	// Create chunker factory with all language support
 	factory := semantic.NewChunkerFactory()
@@ -443,6 +493,13 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	if result.FilesSkipped > 0 {
 		failed = incompleteError("indexed", result.FilesProcessed, result.FilesSkipped)
 		failed = explainUnreachable(failed, result.Unreachable)
+	}
+
+	if err := cleanup.finish(); err != nil {
+		if failed == nil {
+			return err
+		}
+		failed = fmt.Errorf("%w; %w", failed, err)
 	}
 
 	// Output results
@@ -645,8 +702,10 @@ func findGitRootFrom(startPath string) (string, error) {
 	return "", fmt.Errorf("not in a git repository (max depth %d exceeded)", maxDepth)
 }
 
-// createStorage creates a storage backend based on the --storage flag
-func createStorage(indexPath string, embeddingDim int) (semantic.Storage, error) {
+var createStorage = createConfiguredStorage
+
+// createConfiguredStorage creates a storage backend based on the --storage flag.
+func createConfiguredStorage(indexPath string, embeddingDim int) (semantic.Storage, error) {
 	switch storageType {
 	case "qdrant":
 		// Use Qdrant storage with resolved collection name

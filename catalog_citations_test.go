@@ -28,17 +28,17 @@ func TestAXICatalogSourceCitations(t *testing.T) {
 	checks := []catalogCitation{
 		{"internal/semantic/commands/root.go:259-265", "internal/semantic/commands/root.go", 259, `"json"`},
 		{"internal/semantic/commands/root.go:259-265", "internal/semantic/commands/root.go", 265, `"axi"`},
-		{"refs.go:375,553", "internal/semantic/commands/refs.go", 375, `payload["total"]`},
-		{"refs.go:375,553", "internal/semantic/commands/refs.go", 553, `payload["total"]`},
+		{"refs.go:396,586", "internal/semantic/commands/refs.go", 396, `payload["total"]`},
+		{"refs.go:396,586", "internal/semantic/commands/refs.go", 586, `payload["total"]`},
 		{"internal/semantic/commands/collection.go:91-93", "internal/semantic/commands/collection.go", 91, "if !opts.force"},
 		{"setup.go:29", "internal/semantic/commands/setup.go", 29, `setupHookArgs = " index-status || true"`},
-		{"setup.go:529-576", "internal/semantic/commands/setup.go", 529, "func planCodexConfig"},
-		{"setup.go:529-576", "internal/semantic/commands/setup.go", 576, `"hooks = true\n"`},
+		{"setup.go:531-578", "internal/semantic/commands/setup.go", 531, "func planCodexConfig"},
+		{"setup.go:531-578", "internal/semantic/commands/setup.go", 578, `"hooks = true\n"`},
 		{"internal/semantic/commands/root.go:111-145", "internal/semantic/commands/root.go", 111, "notIndexedHelp"},
 		{"internal/semantic/commands/root.go:111-145", "internal/semantic/commands/root.go", 127, "func printNotIndexed"},
-		{"search.go:396", "internal/semantic/commands/search.go", 396, "func outputJSON"},
-		{"refs.go:377,555", "internal/semantic/commands/refs.go", 377, `payload["count"]`},
-		{"refs.go:377,555", "internal/semantic/commands/refs.go", 555, `payload["count"]`},
+		{"search.go:397", "internal/semantic/commands/search.go", 397, "func outputJSON"},
+		{"refs.go:398,588", "internal/semantic/commands/refs.go", 398, `payload["count"]`},
+		{"refs.go:398,588", "internal/semantic/commands/refs.go", 588, `payload["count"]`},
 	}
 	for _, check := range checks {
 		t.Run(fmt.Sprintf("%s:%d", check.citation, check.line), func(t *testing.T) {
@@ -47,8 +47,8 @@ func TestAXICatalogSourceCitations(t *testing.T) {
 	}
 
 	t.Run("known_bad_citation_is_rejected", func(t *testing.T) {
-		bad := strings.Replace(catalog, "refs.go:375,553", "refs.go:299,438", 1)
-		if strings.Contains(bad, "refs.go:375,553") {
+		bad := strings.Replace(catalog, "refs.go:396,586", "refs.go:299,438", 1)
+		if strings.Contains(bad, "refs.go:396,586") {
 			t.Fatal("known-bad citation was not rejected")
 		}
 	})
