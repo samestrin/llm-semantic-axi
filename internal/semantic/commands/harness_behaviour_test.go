@@ -55,7 +55,7 @@ func newFakeEmbedder(t *testing.T) *fakeEmbedder {
 	t.Helper()
 	fe := &fakeEmbedder{}
 	fe.Server = httptest.NewServer(http.HandlerFunc(fe.handle))
-	t.Cleanup(fe.Server.Close)
+	t.Cleanup(fe.Close)
 	return fe
 }
 
@@ -143,7 +143,7 @@ func (fe *fakeEmbedder) embeddedTexts() []string {
 func bagOfWords(text string) []float64 {
 	vec := make([]float64, fakeEmbedderDim)
 	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
 	}) {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(word))

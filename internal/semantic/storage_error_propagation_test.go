@@ -124,7 +124,7 @@ func (c storageFaultConnector) Connect(context.Context) (driver.Conn, error) {
 }
 
 func (c storageFaultConnector) Driver() driver.Driver {
-	return storageFaultDriver{faults: c.faults}
+	return storageFaultDriver(c)
 }
 
 // TestInitFTS5SchemaReportsTestTableCleanupFailure defends schema initialization:
