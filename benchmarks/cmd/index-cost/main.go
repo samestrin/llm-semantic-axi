@@ -60,8 +60,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	// A failed write to stderr is dropped: each one reports a failure that
-	// already gives a nonzero exit, or is a progress line; the results go to
-	// -out and stdout, whose writes RunIndexCost checks.
+	// already gives a nonzero exit, or is a progress line. The results go to
+	// the files under -out, whose writes RunIndexCost checks.
 	if *oldCLI == "" || *newCLI == "" || *out == "" {
 		_, _ = fmt.Fprintln(stderr, "index-cost: -old, -new and -out are required")
 		return 2

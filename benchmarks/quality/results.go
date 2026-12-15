@@ -45,6 +45,10 @@ type BenchConfig struct {
 	CachePath, QueriesPath  string
 }
 
+// removeAll removes a scratch directory, a variable so a test can make the
+// removal fail.
+var removeAll = os.RemoveAll
+
 // withCorpus checks cfg's commit out at cfg.CorpusDir and runs fn on it with a
 // scratch directory, removing both afterwards.
 func withCorpus(ctx context.Context, cfg BenchConfig, fn func(root, tmp string) error) (err error) {
@@ -53,7 +57,7 @@ func withCorpus(ctx context.Context, cfg BenchConfig, fn func(root, tmp string) 
 		return err
 	}
 	defer func() {
-		if rmErr := os.RemoveAll(tmp); err == nil && rmErr != nil {
+		if rmErr := removeAll(tmp); err == nil && rmErr != nil {
 			err = fmt.Errorf("remove scratch directory: %w", rmErr)
 		}
 	}()

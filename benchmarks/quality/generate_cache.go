@@ -42,7 +42,7 @@ func GenerateCache(ctx context.Context, root, cachePath, queriesPath, apiURL, mo
 		return err
 	}
 	defer func() {
-		if rmErr := os.RemoveAll(tmp); err == nil && rmErr != nil {
+		if rmErr := removeAll(tmp); err == nil && rmErr != nil {
 			err = fmt.Errorf("remove scratch directory: %w", rmErr)
 		}
 	}()
