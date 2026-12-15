@@ -48,7 +48,7 @@
 #   3. Totals and empty states: search.go:320 (axiResultList carries `total`),
 #      search.go:627-635 (index_empty vs no_match),
 #      internal/semantic/commands/refs.go:199 ("not indexed for edges") and
-#      refs.go:375,553 (callers/refs TOON payloads state `total`);
+#      refs.go:396,586 (callers/refs TOON payloads state `total`);
 #      internal/semantic/commands/memory.go:1089,1563
 #      (markMemoryListZeroResults/markMemoryStatsZeroResults: store_empty vs
 #      no_match, with a message and an empty result list, never null).
@@ -70,8 +70,8 @@
 #   6. setup: internal/semantic/commands/setup.go:241-257 (the files per
 #      target), setup.go:29 (hook command `index-status || true`),
 #      setup.go:395-461 (SessionStart in .claude/settings.json and
-#      .codex/hooks.json), setup.go:529-576 (planCodexConfig writes
-#      `[features] hooks = true` in .codex/config.toml at :576),
+#      .codex/hooks.json), setup.go:531-578 (planCodexConfig writes
+#      `[features] hooks = true` in .codex/config.toml at :578),
 #      setup.go:620-645 (OpenCode plugin on session.created), setup.go:297-306
 #      (refuseHomeDir, exit 2) and setup.go:322-354 (checkInsideDir refuses a
 #      symlink out of the project, exit 1); `$B setup --dry-run` lists the
@@ -80,8 +80,8 @@
 #   7. Bare run: internal/semantic/commands/root.go:111-145 (not_indexed and
 #      the next step); `$B` in an empty directory exits 0 with
 #      `status: not_indexed` and a `help` list.
-#   8. --json schema: search.go:396 (outputJSON prints the bare
-#      result array, no total, no help); refs.go:377,555 (callers/refs --json
+#   8. --json schema: search.go:397 (outputJSON prints the bare
+#      result array, no total, no help); refs.go:398,588 (callers/refs --json
 #      keep `count`); test TestSearchJSONAndPlainHaveNoHelp.
 #   9. Call-edge languages: the only ExtractRefs implementations are
 #      internal/semantic/refs_go.go:14,
