@@ -17,3 +17,23 @@ linters:
     - govet
     - ineffassign
     - staticcheck
+
+  exclusions:
+    rules:
+      # The treesitter guard tests build node trees by hand on purpose: they
+      # defend chunker guards against tree shapes an older grammar produced
+      # (v0.13.4) or that error recovery produces, which no source parsed by
+      # the current grammar reaches. Parsing source cannot build those trees,
+      # so the deprecated constructors are the only way to keep the guards
+      # tested. Scoped to those constructors in the treesitter tests only.
+      - path: internal/semantic/treesitter/.*_test\.go
+        linters:
+          - staticcheck
+        text: "SA1019: gotreesitter\\.New(LeafNode|ParentNode|Tree) is deprecated"
+      # The Qdrant fake stands in for the server, so it must accept the
+      # deprecated flat Vector.Data field that older clients still send,
+      # alongside the Dense oneof. Reading it is the behaviour under test.
+      - path: internal/semantic/storage_qdrant_fake_test\.go
+        linters:
+          - staticcheck
+        text: "SA1019: v\\.GetData is deprecated"
