@@ -257,3 +257,178 @@ func TestTrackRetrievalReportsRollbackFailure(t *testing.T) {
 		})
 	}
 }
+
+// TestSQLiteStorageTransactionsReportRollbackFailure defends every sqlite
+// transaction whose rollback error was discarded after a failed stored write.
+func TestSQLiteStorageTransactionsReportRollbackFailure(t *testing.T) {
+	rollbackFault := errors.New("rollback failed")
+	tests := []struct {
+		name     string
+		failExec string
+		call     func(*SQLiteStorage, *sql.DB) error
+	}{
+		{"create batch", "INSERT INTO chunks", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.CreateBatch(context.Background(), []ChunkWithEmbedding{{Chunk: Chunk{ID: "chunk-1", Type: ChunkFunction}, Embedding: []float32{1}}})
+		}},
+		{"delete file", "DELETE FROM chunks", func(s *SQLiteStorage, _ *sql.DB) error {
+			_, err := s.DeleteByFilePath(context.Background(), "file.go")
+			return err
+		}},
+		{"delete domain", "DELETE FROM file_hashes", func(s *SQLiteStorage, _ *sql.DB) error {
+			_, err := s.DeleteByDomain(context.Background(), "code")
+			return err
+		}},
+		{"memory batch", "INSERT INTO memory", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.StoreMemoryBatch(context.Background(), []MemoryWithEmbedding{{Entry: MemoryEntry{ID: "mem-1"}, Embedding: []float32{1}}})
+		}},
+		{"memory retrieval", "INSERT INTO memory_stats", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.TrackMemoryRetrieval(context.Background(), "mem-1", "query", 0.5)
+		}},
+		{"memory retrieval batch", "INSERT INTO memory_stats", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.TrackMemoryRetrievalBatch(context.Background(), []MemoryRetrieval{{MemoryID: "mem-1", Score: 0.5}}, "query")
+		}},
+		{"references", "INSERT INTO chunk_refs", func(_ *SQLiteStorage, db *sql.DB) error {
+			return storeRefsSQL(context.Background(), db, []ChunkRef{{ChunkID: "chunk-1", RefType: RefCalls, RefName: "target"}})
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := openStorageFaultDB(&storageFaults{
+				failExec:    tt.failExec,
+				execErr:     errors.New("write failed"),
+				rollbackErr: rollbackFault,
+			})
+			if err := tt.call(&SQLiteStorage{db: db}, db); !errors.Is(err, rollbackFault) {
+				t.Fatalf("transaction error = %v, want the rollback error", err)
+			}
+		})
+	}
+}
+
+// TestSQLiteStorageBatchStatementsReportCloseFailure defends statement cleanup
+// after successful stored writes in sqlite and reference batch operations.
+func TestSQLiteStorageBatchStatementsReportCloseFailure(t *testing.T) {
+	closeFault := errors.New("statement close failed")
+	tests := []struct {
+		name          string
+		failStmtClose string
+		call          func(*SQLiteStorage, *sql.DB) error
+	}{
+		{"create batch", "INSERT INTO chunks", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.CreateBatch(context.Background(), []ChunkWithEmbedding{{Chunk: Chunk{ID: "chunk-1", Type: ChunkFunction}, Embedding: []float32{1}}})
+		}},
+		{"memory batch", "INSERT INTO memory", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.StoreMemoryBatch(context.Background(), []MemoryWithEmbedding{{Entry: MemoryEntry{ID: "mem-1"}, Embedding: []float32{1}}})
+		}},
+		{"sqlite retrieval batch", "INSERT INTO memory_stats", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.TrackMemoryRetrievalBatch(context.Background(), []MemoryRetrieval{{MemoryID: "mem-1", Score: 0.5}}, "query")
+		}},
+		{"lexical retrieval stats", "INSERT INTO memory_stats", func(s *SQLiteStorage, _ *sql.DB) error {
+			idx := &LexicalIndex{db: s.db}
+			return idx.TrackRetrievalBatch([]struct {
+				MemoryID string
+				Score    float32
+			}{{MemoryID: "mem-1", Score: 0.5}}, "query")
+		}},
+		{"lexical retrieval log", "INSERT INTO retrieval_log", func(s *SQLiteStorage, _ *sql.DB) error {
+			idx := &LexicalIndex{db: s.db}
+			return idx.TrackRetrievalBatch([]struct {
+				MemoryID string
+				Score    float32
+			}{{MemoryID: "mem-1", Score: 0.5}}, "query")
+		}},
+		{"sqlite retrieval log", "INSERT INTO retrieval_log", func(s *SQLiteStorage, _ *sql.DB) error {
+			return s.TrackMemoryRetrievalBatch(context.Background(), []MemoryRetrieval{{MemoryID: "mem-1", Score: 0.5}}, "query")
+		}},
+		{"references", "INSERT INTO chunk_refs", func(_ *SQLiteStorage, db *sql.DB) error {
+			return storeRefsSQL(context.Background(), db, []ChunkRef{{ChunkID: "chunk-1", RefType: RefCalls, RefName: "target"}})
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := openStorageFaultDB(&storageFaults{
+				failStmtClose: tt.failStmtClose,
+				stmtCloseErr:  closeFault,
+			})
+			if err := tt.call(&SQLiteStorage{db: db}, db); !errors.Is(err, closeFault) {
+				t.Fatalf("batch error = %v, want the statement close error", err)
+			}
+		})
+	}
+}
+
+// TestSQLiteStorageConstructorReportsCloseFailure defends both sqlite
+// constructor failure exits: cleanup failure is joined to the setup error.
+func TestSQLiteStorageConstructorReportsCloseFailure(t *testing.T) {
+	closeFault := errors.New("database close failed")
+	tests := []struct {
+		name     string
+		failExec string
+	}{
+		{"WAL setup", "PRAGMA journal_mode=WAL"},
+		{"schema setup", "CREATE TABLE IF NOT EXISTS chunks"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			openDB := func(string, string) (*sql.DB, error) {
+				return openStorageFaultDB(&storageFaults{
+					failExec:         tt.failExec,
+					execErr:          errors.New("setup failed"),
+					databaseCloseErr: closeFault,
+				}), nil
+			}
+			_, err := newSQLiteStorage(filepath.Join(t.TempDir(), "index.db"), 4, openDB)
+			if !errors.Is(err, closeFault) {
+				t.Fatalf("newSQLiteStorage() error = %v, want the database close error", err)
+			}
+		})
+	}
+}
+
+// TestQdrantStorageReportsParallelFTSWriteFailure defends Qdrant's mirrored
+// writes: a successful remote mutation must not hide a failed local FTS update.
+func TestQdrantStorageReportsParallelFTSWriteFailure(t *testing.T) {
+	writeFault := errors.New("parallel FTS write failed")
+	t.Run("delete file", func(t *testing.T) {
+		storage, _ := newFakeQdrantStorage(t, "qdrant_fts_delete_error", 4)
+		if err := storage.Create(context.Background(), Chunk{ID: "chunk-1", FilePath: "file.go", Type: ChunkFunction}, []float32{1, 0, 0, 0}); err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{failExec: "DELETE FROM chunks", execErr: writeFault})}
+		_, err := storage.DeleteByFilePath(context.Background(), "file.go")
+		if !errors.Is(err, writeFault) {
+			t.Fatalf("DeleteByFilePath() error = %v, want the parallel FTS error", err)
+		}
+	})
+	t.Run("clear", func(t *testing.T) {
+		storage, _ := newFakeQdrantStorage(t, "qdrant_fts_clear_error", 4)
+		storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{failExec: "DELETE FROM chunks", execErr: writeFault})}
+		if err := storage.Clear(context.Background()); !errors.Is(err, writeFault) {
+			t.Fatalf("Clear() error = %v, want the parallel FTS error", err)
+		}
+	})
+}
+
+// TestQdrantStorageClearReportsCalibrationRestoreFailure defends calibration
+// restoration after a clear: a failed metadata upsert must reach the caller.
+func TestQdrantStorageClearReportsCalibrationRestoreFailure(t *testing.T) {
+	storage, fake := newFakeQdrantStorage(t, "qdrant_calibration_restore_error", 4)
+	if err := storage.SetCalibrationMetadata(context.Background(), &CalibrationMetadata{EmbeddingModel: "model"}); err != nil {
+		t.Fatalf("SetCalibrationMetadata() error = %v", err)
+	}
+	fake.setFailureAfter("Upsert", 1, errors.New("calibration restore failed"))
+	if err := storage.Clear(context.Background()); err == nil || !strings.Contains(err.Error(), "calibration restore failed") {
+		t.Fatalf("Clear() error = %v, want the calibration restore error", err)
+	}
+}
+
+// TestQdrantStorageCloseReportsParallelFTSFailure defends close aggregation:
+// closing the remote client must not discard a parallel index close failure.
+func TestQdrantStorageCloseReportsParallelFTSFailure(t *testing.T) {
+	closeFault := errors.New("parallel FTS close failed")
+	storage, _ := newFakeQdrantStorage(t, "qdrant_fts_close_error", 4)
+	storage.parallelFTS = &LexicalIndex{db: openStorageFaultDB(&storageFaults{databaseCloseErr: closeFault})}
+	if err := storage.Close(); !errors.Is(err, closeFault) {
+		t.Fatalf("Close() error = %v, want the parallel FTS close error", err)
+	}
+}

@@ -29,6 +29,10 @@ type SQLiteStorage struct {
 
 // NewSQLiteStorage creates a new SQLite-based storage
 func NewSQLiteStorage(dbPath string, embeddingDim int) (*SQLiteStorage, error) {
+	return newSQLiteStorage(dbPath, embeddingDim, sql.Open)
+}
+
+func newSQLiteStorage(dbPath string, embeddingDim int, openDB func(string, string) (*sql.DB, error)) (*SQLiteStorage, error) {
 	if dbPath == "" {
 		dbPath = ":memory:"
 	}
@@ -44,7 +48,7 @@ func NewSQLiteStorage(dbPath string, embeddingDim int) (*SQLiteStorage, error) {
 		}
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := openDB("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
