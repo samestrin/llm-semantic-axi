@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
@@ -118,6 +119,24 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 			},
 		},
 		{
+			name: "index update git mode",
+			setup: func(t *testing.T) func() error {
+				dir := newWorkspace(t)
+				useEmbedder(t, newFakeEmbedder(t))
+				writeFile(t, filepath.Join(dir, "first.go"), sampleGoSource)
+				runGit(t, dir, "init")
+				runGit(t, dir, "add", "-A")
+				runGit(t, dir, "commit", "-m", "first")
+				buildIndex(t)
+				writeFile(t, filepath.Join(dir, "second.go"), "package sample\n\nfunc SecondCommitSymbol() {}\n")
+				runGit(t, dir, "add", "-A")
+				runGit(t, dir, "commit", "-m", "second")
+				return func() error {
+					return runIndexUpdate(context.Background(), ".", updateOpts{since: "HEAD~1", jsonOutput: true})
+				}
+			},
+		},
+		{
 			name: "collection delete",
 			setup: func(t *testing.T) func() error {
 				newWorkspace(t)
@@ -209,6 +228,33 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				t.Errorf("operation emitted a success document before close failed:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestRunIndexReportsIncompleteAndCloseFailure defends the compound failure:
+// when files were skipped and Close also fails, one structured report and the
+// returned error must retain both causes instead of dropping the cleanup error.
+func TestRunIndexReportsIncompleteAndCloseFailure(t *testing.T) {
+	dir := newWorkspace(t)
+	useEmbedder(t, newBrokenEmbedder(t))
+	writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource)
+	withFailingStorageClose(t)
+
+	var err error
+	out := captureStdout(t, func() {
+		err = runIndex(context.Background(), ".", indexOpts{skipCalibration: true, jsonOutput: true})
+	})
+	if !errors.Is(err, errBoom) {
+		t.Errorf("index returned %v, want the close failure %v", err, errBoom)
+	}
+	if !strings.Contains(err.Error(), "no file was indexed") || !strings.Contains(err.Error(), "failed to close storage") {
+		t.Errorf("index error = %q, want both incomplete indexing and close failure", err)
+	}
+	var payload map[string]any
+	decodeJSON(t, out, &payload)
+	message, _ := payload["message"].(string)
+	if payload["error"] != true || !strings.Contains(message, "no file was indexed") || !strings.Contains(message, "failed to close storage") {
+		t.Errorf("structured error does not report both failures:\n%s", out)
 	}
 }
 
