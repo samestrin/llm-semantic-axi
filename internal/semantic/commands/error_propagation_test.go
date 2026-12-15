@@ -246,15 +246,18 @@ func TestIndexCommandsReturnUnlockErrors(t *testing.T) {
 	}
 }
 
-type failAfterWriter struct {
+type failOnceWriter struct {
 	writes int
 }
 
-func (w *failAfterWriter) Write(p []byte) (int, error) {
+func (w *failOnceWriter) Write(p []byte) (int, error) {
 	if w.writes == 0 {
+		w.writes = -1
 		return 0, errBoom
 	}
-	w.writes--
+	if w.writes > 0 {
+		w.writes--
+	}
 	return len(p), nil
 }
 
@@ -317,7 +320,7 @@ func TestRefOutputReturnsWriteErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ResetGlobalsForTesting()
 			t.Cleanup(ResetGlobalsForTesting)
-			w := &failAfterWriter{writes: tt.successWrites}
+			w := &failOnceWriter{writes: tt.successWrites}
 			if err := tt.run(w); !errors.Is(err, errBoom) {
 				t.Errorf("output returned %v after write failed with %v", err, errBoom)
 			}
@@ -346,7 +349,7 @@ func TestStructuredRefOutputReturnsStalenessWriteErrors(t *testing.T) {
 			ResetGlobalsForTesting()
 			t.Cleanup(ResetGlobalsForTesting)
 			var out bytes.Buffer
-			if err := tt.run(&out, &failAfterWriter{}); !errors.Is(err, errBoom) {
+			if err := tt.run(&out, &failOnceWriter{}); !errors.Is(err, errBoom) {
 				t.Errorf("output returned %v after staleness write failed with %v", err, errBoom)
 			}
 		})
@@ -358,7 +361,7 @@ func TestStructuredRefOutputReturnsStalenessWriteErrors(t *testing.T) {
 func TestSetupReturnsOutputWriteErrors(t *testing.T) {
 	ResetGlobalsForTesting()
 	t.Cleanup(ResetGlobalsForTesting)
-	err := runSetup(&failAfterWriter{}, t.TempDir(), setupOptions{dryRun: true, targets: []string{"opencode"}})
+	err := runSetup(&failOnceWriter{}, t.TempDir(), setupOptions{dryRun: true, targets: []string{"opencode"}})
 	if !errors.Is(err, errBoom) {
 		t.Errorf("setup returned %v after its report write failed with %v", err, errBoom)
 	}
