@@ -118,7 +118,11 @@ func TestSQLiteStorage_CallsByNameRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	for _, c := range callsByNameChunks {
 		if err := storage.Create(context.Background(), c, []float32{1, 0, 0, 0}); err != nil {
 			t.Fatalf("Create %s: %v", c.ID, err)
@@ -132,7 +136,11 @@ func TestLexicalIndex_CallsByNameRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	defer idx.Close()
+	defer func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close idx: %v", err)
+		}
+	}()
 	if err := idx.IndexBatch(context.Background(), callsByNameChunks); err != nil {
 		t.Fatalf("IndexBatch: %v", err)
 	}
@@ -160,7 +168,11 @@ func TestSymbolLanguages_CallsByNameIsNotAnEdge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	defer idx.Close()
+	defer func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close idx: %v", err)
+		}
+	}()
 	ctx := context.Background()
 	if err := idx.IndexBatch(ctx, []Chunk{
 		{ID: "py-run", FilePath: "a.py", Type: ChunkFunction, Name: "run", Content: "x", StartLine: 1, EndLine: 2, Language: "py"},
@@ -224,13 +236,19 @@ func TestSQLiteStorage_ReadsIndexWithoutReceiverColumn(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("seed legacy db: %v", err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
 
 	storage, err := NewSQLiteStorage(path, 0)
 	if err != nil {
 		t.Fatalf("opening an index without the receiver column must succeed: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 
 	out, err := storage.GetRefs(ctx, "caller")
@@ -273,7 +291,11 @@ func TestResolveRefs_ClearsLinkedCallsByName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 	for _, c := range callsByNameChunks {
 		if err := storage.Create(ctx, c, []float32{1, 0, 0, 0}); err != nil {

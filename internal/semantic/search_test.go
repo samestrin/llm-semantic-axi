@@ -13,7 +13,11 @@ func TestSearcher_Search(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Create mock embedder
 	embedder := &mockEmbedder{
@@ -60,7 +64,11 @@ func TestSearcher_SearchWithThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{1, 0, 0, 0},
@@ -70,9 +78,15 @@ func TestSearcher_SearchWithThreshold(t *testing.T) {
 	ctx := context.Background()
 
 	// Add chunks with different embeddings
-	storage.Create(ctx, Chunk{ID: "1", Name: "Exact"}, []float32{1, 0, 0, 0})       // Score 1.0
-	storage.Create(ctx, Chunk{ID: "2", Name: "Similar"}, []float32{0.9, 0.1, 0, 0}) // Score ~0.99
-	storage.Create(ctx, Chunk{ID: "3", Name: "Different"}, []float32{0, 1, 0, 0})   // Score 0.0
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Exact"}, []float32{1, 0, 0, 0}); err != nil { // Score 1.0
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", Name: "Similar"}, []float32{0.9, 0.1, 0, 0}); err != nil { // Score ~0.99
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "3", Name: "Different"}, []float32{0, 1, 0, 0}); err != nil { // Score 0.0
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search with high threshold
 	results, err := searcher.Search(ctx, "test", SearchOptions{
@@ -94,7 +108,11 @@ func TestSearcher_SearchWithTypeFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -104,9 +122,15 @@ func TestSearcher_SearchWithTypeFilter(t *testing.T) {
 	ctx := context.Background()
 
 	// Add different chunk types
-	storage.Create(ctx, Chunk{ID: "1", Name: "Func1", Type: ChunkFunction}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "2", Name: "Method1", Type: ChunkMethod}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "3", Name: "Struct1", Type: ChunkStruct}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Func1", Type: ChunkFunction}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", Name: "Method1", Type: ChunkMethod}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "3", Name: "Struct1", Type: ChunkStruct}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search only functions
 	results, err := searcher.Search(ctx, "test", SearchOptions{
@@ -127,7 +151,11 @@ func TestSearcher_SearchWithPathFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -137,9 +165,15 @@ func TestSearcher_SearchWithPathFilter(t *testing.T) {
 	ctx := context.Background()
 
 	// Add chunks from different paths
-	storage.Create(ctx, Chunk{ID: "1", FilePath: "internal/foo/a.go", Name: "Foo"}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "2", FilePath: "internal/bar/b.go", Name: "Bar"}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "3", FilePath: "cmd/main.go", Name: "Main"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", FilePath: "internal/foo/a.go", Name: "Foo"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", FilePath: "internal/bar/b.go", Name: "Bar"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "3", FilePath: "cmd/main.go", Name: "Main"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search only in internal/foo
 	results, err := searcher.Search(ctx, "test", SearchOptions{
@@ -160,7 +194,11 @@ func TestSearcher_EmptyQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -179,7 +217,11 @@ func TestSearcher_EmbedderError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		err: context.Canceled,
@@ -235,7 +277,11 @@ func TestSearch_DefaultBehavior_Unchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -245,8 +291,12 @@ func TestSearch_DefaultBehavior_Unchanged(t *testing.T) {
 	ctx := context.Background()
 
 	// Add test chunks
-	storage.Create(ctx, Chunk{ID: "1", Name: "Func1", Content: "function one"}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "2", Name: "Func2", Content: "function two"}, []float32{0.2, 0.3, 0.4, 0.5})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Func1", Content: "function one"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", Name: "Func2", Content: "function two"}, []float32{0.2, 0.3, 0.4, 0.5}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search with basic SearchOptions (not HybridSearchOptions)
 	results, err := searcher.Search(ctx, "test query", SearchOptions{
@@ -275,7 +325,11 @@ func TestSearch_ExistingOptions_Work(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{1, 0, 0, 0},
@@ -285,9 +339,15 @@ func TestSearch_ExistingOptions_Work(t *testing.T) {
 	ctx := context.Background()
 
 	// Add test chunks with different types and paths
-	storage.Create(ctx, Chunk{ID: "1", FilePath: "internal/a.go", Name: "FuncA", Type: ChunkFunction}, []float32{1, 0, 0, 0})
-	storage.Create(ctx, Chunk{ID: "2", FilePath: "internal/b.go", Name: "MethodB", Type: ChunkMethod}, []float32{0.9, 0.1, 0, 0})
-	storage.Create(ctx, Chunk{ID: "3", FilePath: "cmd/main.go", Name: "Main", Type: ChunkFunction}, []float32{0.5, 0.5, 0, 0})
+	if err := storage.Create(ctx, Chunk{ID: "1", FilePath: "internal/a.go", Name: "FuncA", Type: ChunkFunction}, []float32{1, 0, 0, 0}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", FilePath: "internal/b.go", Name: "MethodB", Type: ChunkMethod}, []float32{0.9, 0.1, 0, 0}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "3", FilePath: "cmd/main.go", Name: "Main", Type: ChunkFunction}, []float32{0.5, 0.5, 0, 0}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Test TopK
 	t.Run("TopK", func(t *testing.T) {
@@ -347,7 +407,11 @@ func TestSearch_MethodSignature_Unchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
@@ -405,14 +469,20 @@ func TestHybridSearch_NotCalledByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add a chunk
-	storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Standard Search should work without HybridSearch
 	results, err := searcher.Search(ctx, "test", SearchOptions{TopK: 5})
@@ -441,7 +511,11 @@ func TestTopK_BehaviorPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
@@ -449,7 +523,9 @@ func TestTopK_BehaviorPreserved(t *testing.T) {
 
 	// Add many chunks
 	for i := 0; i < 20; i++ {
-		storage.Create(ctx, Chunk{ID: string(rune('a' + i)), Name: "Chunk"}, []float32{0.1, 0.2, 0.3, 0.4})
+		if err := storage.Create(ctx, Chunk{ID: string(rune('a' + i)), Name: "Chunk"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+			t.Fatalf("storage.Create: %v", err)
+		}
 	}
 
 	tests := []struct {
@@ -484,7 +560,11 @@ func TestSearch_EnhancedOutput_RelevanceLabels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Use specific embeddings for predictable cosine similarity
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
@@ -492,9 +572,15 @@ func TestSearch_EnhancedOutput_RelevanceLabels(t *testing.T) {
 	ctx := context.Background()
 
 	// Add chunks with different similarity to query
-	storage.Create(ctx, Chunk{ID: "high", Name: "High", Signature: "func High()"}, []float32{1, 0, 0, 0})           // Score 1.0
-	storage.Create(ctx, Chunk{ID: "medium", Name: "Medium", Signature: "func Medium()"}, []float32{0.7, 0.7, 0, 0}) // Score ~0.7
-	storage.Create(ctx, Chunk{ID: "low", Name: "Low", Signature: "func Low()"}, []float32{0.1, 0.9, 0, 0})          // Score ~0.1
+	if err := storage.Create(ctx, Chunk{ID: "high", Name: "High", Signature: "func High()"}, []float32{1, 0, 0, 0}); err != nil { // Score 1.0
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "medium", Name: "Medium", Signature: "func Medium()"}, []float32{0.7, 0.7, 0, 0}); err != nil { // Score ~0.7
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "low", Name: "Low", Signature: "func Low()"}, []float32{0.1, 0.9, 0, 0}); err != nil { // Score ~0.1
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	results, err := searcher.Search(ctx, "test", SearchOptions{TopK: 10})
 	if err != nil {
@@ -523,19 +609,25 @@ func TestSearch_EnhancedOutput_Preview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add chunks with signatures and content
-	storage.Create(ctx, Chunk{
+	if err := storage.Create(ctx, Chunk{
 		ID:        "1",
 		Name:      "Add",
 		Signature: "func Add(a, b int) int",
 		Content:   "func Add(a, b int) int { return a + b }",
-	}, []float32{0.1, 0.2, 0.3, 0.4})
+	}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	results, err := searcher.Search(ctx, "test", SearchOptions{TopK: 10})
 	if err != nil {
@@ -561,17 +653,23 @@ func TestSearch_EnhancedOutput_Domain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add a chunk (domain should default to "code")
-	storage.Create(ctx, Chunk{
+	if err := storage.Create(ctx, Chunk{
 		ID:   "1",
 		Name: "Test",
-	}, []float32{0.1, 0.2, 0.3, 0.4})
+	}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	results, err := searcher.Search(ctx, "test", SearchOptions{TopK: 10})
 	if err != nil {
@@ -594,19 +692,25 @@ func TestHybridSearch_EnhancedOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add a chunk with signature
-	storage.Create(ctx, Chunk{
+	if err := storage.Create(ctx, Chunk{
 		ID:        "1",
 		Name:      "Add",
 		Signature: "func Add(a, b int) int",
 		Content:   "func Add(a, b int) int { return a + b }",
-	}, []float32{0.1, 0.2, 0.3, 0.4})
+	}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	results, err := searcher.HybridSearch(ctx, "test", HybridSearchOptions{
 		SearchOptions: SearchOptions{TopK: 10},
@@ -637,7 +741,11 @@ func TestSearch_PercentileFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Use specific embeddings for predictable cosine similarity
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
@@ -647,10 +755,12 @@ func TestSearch_PercentileFallback(t *testing.T) {
 	// Add 10 chunks with varying similarity (no calibration metadata set)
 	for i := 0; i < 10; i++ {
 		emb := []float32{float32(10-i) / 10, float32(i) / 10, 0, 0}
-		storage.Create(ctx, Chunk{
+		if err := storage.Create(ctx, Chunk{
 			ID:   fmt.Sprintf("chunk-%d", i),
 			Name: fmt.Sprintf("Func%d", i),
-		}, emb)
+		}, emb); err != nil {
+			t.Fatalf("storage.Create: %v", err)
+		}
 	}
 
 	results, err := searcher.Search(ctx, "test", SearchOptions{TopK: 10})
@@ -877,14 +987,20 @@ func TestSearch_BackwardCompatibility_NilProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data
-	storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search with nil Profiles (original API pattern)
 	results, err := searcher.Search(ctx, "test", SearchOptions{
@@ -905,14 +1021,20 @@ func TestSearch_BackwardCompatibility_EmptyProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data
-	storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search with empty Profiles slice
 	results, err := searcher.Search(ctx, "test", SearchOptions{
@@ -933,14 +1055,20 @@ func TestSearch_BackwardCompatibility_SingleProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data
-	storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Search with single Profile (new API pattern)
 	results, err := searcher.Search(ctx, "test", SearchOptions{
@@ -961,15 +1089,23 @@ func TestSearch_ExistingCallsStillWork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data
-	storage.Create(ctx, Chunk{ID: "1", FilePath: "internal/foo.go", Name: "Foo", Type: ChunkFunction}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "2", FilePath: "cmd/main.go", Name: "Main", Type: ChunkMethod}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", FilePath: "internal/foo.go", Name: "Foo", Type: ChunkFunction}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", FilePath: "cmd/main.go", Name: "Main", Type: ChunkMethod}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Pattern 1: Zero-value options (common for quick searches)
 	t.Run("zero-value options", func(t *testing.T) {
@@ -1039,7 +1175,11 @@ func TestThreshold_BehaviorPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Use specific embeddings for predictable cosine similarity
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
@@ -1047,11 +1187,21 @@ func TestThreshold_BehaviorPreserved(t *testing.T) {
 	ctx := context.Background()
 
 	// Add chunks with different similarity to query
-	storage.Create(ctx, Chunk{ID: "exact", Name: "Exact"}, []float32{1, 0, 0, 0})       // Score 1.0
-	storage.Create(ctx, Chunk{ID: "high", Name: "High"}, []float32{0.9, 0.1, 0, 0})     // Score ~0.99
-	storage.Create(ctx, Chunk{ID: "medium", Name: "Medium"}, []float32{0.7, 0.7, 0, 0}) // Score ~0.7
-	storage.Create(ctx, Chunk{ID: "low", Name: "Low"}, []float32{0.1, 0.9, 0, 0})       // Score ~0.1
-	storage.Create(ctx, Chunk{ID: "zero", Name: "Zero"}, []float32{0, 1, 0, 0})         // Score 0.0
+	if err := storage.Create(ctx, Chunk{ID: "exact", Name: "Exact"}, []float32{1, 0, 0, 0}); err != nil { // Score 1.0
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "high", Name: "High"}, []float32{0.9, 0.1, 0, 0}); err != nil { // Score ~0.99
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "medium", Name: "Medium"}, []float32{0.7, 0.7, 0, 0}); err != nil { // Score ~0.7
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "low", Name: "Low"}, []float32{0.1, 0.9, 0, 0}); err != nil { // Score ~0.1
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "zero", Name: "Zero"}, []float32{0, 1, 0, 0}); err != nil { // Score 0.0
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	tests := []struct {
 		threshold float32

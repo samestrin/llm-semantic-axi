@@ -190,14 +190,20 @@ func TestMultisearch_SingleQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data
-	storage.Create(ctx, Chunk{ID: "1", Name: "Auth"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Auth"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
 		Queries: []string{"authentication"},
@@ -228,15 +234,23 @@ func TestMultisearch_MultipleQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data
-	storage.Create(ctx, Chunk{ID: "1", Name: "Auth"}, []float32{0.1, 0.2, 0.3, 0.4})
-	storage.Create(ctx, Chunk{ID: "2", Name: "Login"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Auth"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "2", Name: "Login"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
 		Queries: []string{"authentication", "login", "session"},
@@ -264,14 +278,20 @@ func TestMultisearch_Deduplication(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test data - same chunk will match multiple queries
-	storage.Create(ctx, Chunk{ID: "auth-chunk", Name: "AuthHandler"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "auth-chunk", Name: "AuthHandler"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
 		Queries: []string{"auth", "login", "handler"},
@@ -293,7 +313,11 @@ func TestMultisearch_TopKLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
@@ -301,7 +325,9 @@ func TestMultisearch_TopKLimit(t *testing.T) {
 
 	// Add many test chunks
 	for i := 0; i < 20; i++ {
-		storage.Create(ctx, Chunk{ID: string(rune('a' + i)), Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4})
+		if err := storage.Create(ctx, Chunk{ID: string(rune('a' + i)), Name: "Func"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+			t.Fatalf("storage.Create: %v", err)
+		}
 	}
 
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
@@ -323,7 +349,11 @@ func TestMultisearch_ValidationErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
@@ -410,14 +440,20 @@ func TestMultisearch_MatchedQueriesTracking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test chunk that will match all queries (same embedding)
-	storage.Create(ctx, Chunk{ID: "1", Name: "AuthHandler"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "AuthHandler"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
 		Queries: []string{"auth", "handler", "login"},
@@ -455,14 +491,20 @@ func TestMultisearch_BoostedScoreCalculation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
 	// Add test chunk
-	storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// 3 queries, chunk matches all -> boost = base + 0.10
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
@@ -501,13 +543,19 @@ func TestMultisearch_BoostDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	searcher := NewSearcher(storage, embedder)
 	ctx := context.Background()
 
-	storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4})
+	if err := storage.Create(ctx, Chunk{ID: "1", Name: "Test"}, []float32{0.1, 0.2, 0.3, 0.4}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	// Disable boosting
 	boostOff := false
@@ -540,14 +588,22 @@ func TestMultisearch_BoostChangesRanking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 
 	// Chunk A: high score but matches fewer queries
 	// Chunk B: lower score but matches more queries
-	storage.Create(ctx, Chunk{ID: "A", Name: "HighScore"}, []float32{0.95, 0.05, 0, 0})
-	storage.Create(ctx, Chunk{ID: "B", Name: "LowScore"}, []float32{0.7, 0.7, 0, 0})
+	if err := storage.Create(ctx, Chunk{ID: "A", Name: "HighScore"}, []float32{0.95, 0.05, 0, 0}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "B", Name: "LowScore"}, []float32{0.7, 0.7, 0, 0}); err != nil {
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
 	searcher := NewSearcher(storage, embedder)
@@ -599,7 +655,11 @@ func TestMultisearch_ResultsSortedByScore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	// Use embedder that returns varying embeddings based on position
 	embedder := &mockEmbedder{embedding: []float32{1, 0, 0, 0}}
@@ -607,9 +667,15 @@ func TestMultisearch_ResultsSortedByScore(t *testing.T) {
 	ctx := context.Background()
 
 	// Add chunks with different embeddings (different similarity to query)
-	storage.Create(ctx, Chunk{ID: "high", Name: "High"}, []float32{1, 0, 0, 0})      // score 1.0
-	storage.Create(ctx, Chunk{ID: "medium", Name: "Med"}, []float32{0.7, 0.7, 0, 0}) // score ~0.7
-	storage.Create(ctx, Chunk{ID: "low", Name: "Low"}, []float32{0.1, 0.9, 0, 0})    // score ~0.1
+	if err := storage.Create(ctx, Chunk{ID: "high", Name: "High"}, []float32{1, 0, 0, 0}); err != nil { // score 1.0
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "medium", Name: "Med"}, []float32{0.7, 0.7, 0, 0}); err != nil { // score ~0.7
+		t.Fatalf("storage.Create: %v", err)
+	}
+	if err := storage.Create(ctx, Chunk{ID: "low", Name: "Low"}, []float32{0.1, 0.9, 0, 0}); err != nil { // score ~0.1
+		t.Fatalf("storage.Create: %v", err)
+	}
 
 	result, err := searcher.Multisearch(ctx, MultisearchOptions{
 		Queries: []string{"test"},

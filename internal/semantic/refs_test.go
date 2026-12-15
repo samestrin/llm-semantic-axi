@@ -79,7 +79,9 @@ func TestRefStorage_DeleteRefsByChunk(t *testing.T) {
 	chunks := []ChunkWithEmbedding{
 		{Chunk: Chunk{ID: "c1", FilePath: "a.go", Type: ChunkFunction, Name: "A", Content: "a", StartLine: 1, EndLine: 1, Language: "go"}, Embedding: []float32{0.1}},
 	}
-	storage.CreateBatch(ctx, chunks)
+	if err := storage.CreateBatch(ctx, chunks); err != nil {
+		t.Fatalf("CreateBatch: %v", err)
+	}
 
 	rs := interface{}(storage).(RefStorage)
 
@@ -87,7 +89,9 @@ func TestRefStorage_DeleteRefsByChunk(t *testing.T) {
 		{ChunkID: "c1", RefType: RefCalls, RefName: "B"},
 		{ChunkID: "c1", RefType: RefCalls, RefName: "C"},
 	}
-	rs.StoreRefs(ctx, refs)
+	if err := rs.StoreRefs(ctx, refs); err != nil {
+		t.Fatalf("StoreRefs: %v", err)
+	}
 
 	// Delete
 	if err := rs.DeleteRefsByChunk(ctx, "c1"); err != nil {

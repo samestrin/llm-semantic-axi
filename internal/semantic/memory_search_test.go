@@ -11,7 +11,11 @@ func TestHybridSearchMemory_BasicFusion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 
 	// Store memories with distinct text
@@ -61,7 +65,11 @@ func TestHybridSearchMemory_KeywordBoost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 
 	// Both entries have similar embeddings, but only one has keyword match
@@ -96,7 +104,11 @@ func TestHybridSearchMemory_WithDecay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 
 	// Old memory
@@ -137,7 +149,11 @@ func TestHybridSearchMemory_WithoutDecay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 
 	entry := NewMemoryEntry("Test memory", "Test answer")
@@ -169,7 +185,11 @@ func TestHybridSearchMemory_TopK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	ctx := context.Background()
 
 	for i := 0; i < 10; i++ {
@@ -197,7 +217,11 @@ func TestHybridSearchMemory_EmptyQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	embedder := &mockEmbedder{embedding: []float32{0.5, 0.5, 0.0, 0.0}}
 

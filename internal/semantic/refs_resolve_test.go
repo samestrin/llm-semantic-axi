@@ -324,7 +324,11 @@ func TestResolveRefs_ThisCallStaysInItsClass(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewLexicalIndex: %v", err)
 			}
-			t.Cleanup(func() { idx.Close() })
+			t.Cleanup(func() {
+				if err := idx.Close(); err != nil {
+					t.Errorf("close idx: %v", err)
+				}
+			})
 			if err := idx.IndexBatch(ctx, chunks); err != nil {
 				t.Fatalf("IndexBatch: %v", err)
 			}
@@ -405,7 +409,11 @@ func TestResolveRefs_ImportsNeverResolve(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewLexicalIndex: %v", err)
 			}
-			t.Cleanup(func() { idx.Close() })
+			t.Cleanup(func() {
+				if err := idx.Close(); err != nil {
+					t.Errorf("close idx: %v", err)
+				}
+			})
 			if err := idx.IndexBatch(ctx, chunks); err != nil {
 				t.Fatalf("IndexBatch: %v", err)
 			}

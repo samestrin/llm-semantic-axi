@@ -15,13 +15,15 @@ import (
 // than panicking.
 func TestReranker_Rerank_RestoresOriginalOrder(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{
 				{"index": 2, "relevance_score": 0.9},
 				{"index": 0, "relevance_score": 0.2},
 				{"index": 99, "relevance_score": 0.5}, // out of range, must be dropped
 			},
-		})
+		}); err != nil {
+			t.Errorf("fake reranker: encode response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -57,7 +59,9 @@ func TestReranker_Rerank_RestoresOriginalOrder(t *testing.T) {
 func TestReranker_Rerank_ErrorStatusIncludesBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"detail":"unknown model"}`))
+		if _, err := w.Write([]byte(`{"detail":"unknown model"}`)); err != nil {
+			t.Errorf("fake reranker: write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -79,7 +83,9 @@ func TestReranker_Rerank_ErrorStatusIncludesBody(t *testing.T) {
 // parse failure rather than silently yielding all-zero scores.
 func TestReranker_Rerank_UnparseableBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		if _, err := w.Write([]byte("not json")); err != nil {
+			t.Errorf("fake reranker: write response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -103,10 +109,14 @@ func TestReranker_Rerank_SendsQueryAndDocuments(t *testing.T) {
 		Model     string   `json:"model"`
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewDecoder(r.Body).Decode(&got)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("fake reranker: decode request: %v", err)
+		}
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{{"index": 0, "relevance_score": 1.0}},
-		})
+		}); err != nil {
+			t.Errorf("fake reranker: encode response: %v", err)
+		}
 	}))
 	defer server.Close()
 

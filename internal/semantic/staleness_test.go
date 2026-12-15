@@ -334,7 +334,11 @@ func TestCheckStaleness_IgnoresTheIndexItself(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage() error = %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 	ctx := context.Background()
 	if err := storage.SetLastIndex(ctx, LastIndex{ChunkingVersion: CurrentChunkingVersion, Commit: gitHead(t, repo), IndexedAt: time.Now()}); err != nil {
 		t.Fatal(err)

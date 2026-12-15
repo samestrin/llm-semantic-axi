@@ -205,7 +205,11 @@ func legacyChunksDB(t *testing.T) (*sql.DB, string) {
 	if err != nil {
 		t.Fatalf("failed to open legacy db: %v", err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close db: %v", err)
+		}
+	})
 
 	if _, err := db.Exec(`
 		CREATE TABLE chunks (
@@ -284,7 +288,11 @@ func TestSQLiteStorage_OpenLegacyDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage() on a pre-file_mtime database error = %v, want success", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 
 	var cols int
 	if err := storage.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('chunks') WHERE name = 'file_mtime'`).Scan(&cols); err != nil {
@@ -318,7 +326,11 @@ func TestSQLiteStorage_Update(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	ctx := context.Background()
 	chunk := Chunk{ID: "u1", FilePath: "a.go", Name: "A", Type: ChunkFunction, Content: "original"}
@@ -362,7 +374,11 @@ func TestSQLiteStorage_FreshDatabaseHasMtimeIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
 
 	var idx int
 	if err := storage.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_chunks_file_mtime'`).Scan(&idx); err != nil {
