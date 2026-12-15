@@ -98,7 +98,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				useEmbedder(t, newFakeEmbedder(t))
 				writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource)
 				return func() error {
-					return runIndex(context.Background(), ".", indexOpts{skipCalibration: true})
+					return runIndex(context.Background(), ".", indexOpts{skipCalibration: true, jsonOutput: true})
 				}
 			},
 		},
@@ -113,7 +113,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				}
 				writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource+"\n// Changed.\n")
 				return func() error {
-					return runIndexUpdate(context.Background(), ".", updateOpts{noGit: true})
+					return runIndexUpdate(context.Background(), ".", updateOpts{noGit: true, jsonOutput: true})
 				}
 			},
 		},
@@ -124,7 +124,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				useEmbedder(t, newFakeEmbedder(t))
 				seedMemories(t, newMemory("mem-delete-domain", "q", "a"))
 				return func() error {
-					return runCollectionDelete(context.Background(), collectionDeleteOpts{domain: "memory", force: true})
+					return runCollectionDelete(context.Background(), collectionDeleteOpts{domain: "memory", force: true, jsonOutput: true})
 				}
 			},
 		},
@@ -134,7 +134,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				newWorkspace(t)
 				useEmbedder(t, newFakeEmbedder(t))
 				return func() error {
-					return runMemoryStore(context.Background(), memoryStoreOpts{question: "q", answer: "a"})
+					return runMemoryStore(context.Background(), memoryStoreOpts{question: "q", answer: "a", jsonOutput: true})
 				}
 			},
 		},
@@ -146,7 +146,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				seedMemories(t, newMemory("mem-promote-close", "q", "a"))
 				target := writeFile(t, filepath.Join(dir, "CLAUDE.md"), "# Project\n")
 				return func() error {
-					return runMemoryPromote(context.Background(), memoryPromoteOpts{id: "mem-promote-close", target: target, section: "Learned"})
+					return runMemoryPromote(context.Background(), memoryPromoteOpts{id: "mem-promote-close", target: target, section: "Learned", jsonOutput: true})
 				}
 			},
 		},
@@ -157,7 +157,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				useEmbedder(t, newFakeEmbedder(t))
 				source := writeFile(t, filepath.Join(dir, "memory.yaml"), "entries:\n  - id: mem-import-close\n    canonical_question: q\n    current_answer: a\n")
 				return func() error {
-					return runMemoryImport(context.Background(), memoryImportOpts{source: source})
+					return runMemoryImport(context.Background(), memoryImportOpts{source: source, jsonOutput: true})
 				}
 			},
 		},
@@ -168,7 +168,18 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				useEmbedder(t, newFakeEmbedder(t))
 				seedMemories(t, newMemory("mem-delete-close", "q", "a"))
 				return func() error {
-					return runMemoryDelete(context.Background(), memoryDeleteOpts{id: "mem-delete-close"})
+					return runMemoryDelete(context.Background(), memoryDeleteOpts{id: "mem-delete-close", jsonOutput: true})
+				}
+			},
+		},
+		{
+			name: "memory search with telemetry",
+			setup: func(t *testing.T) func() error {
+				newWorkspace(t)
+				useEmbedder(t, newFakeEmbedder(t))
+				seedMemories(t, newMemory("mem-search-close", "q", "a"))
+				return func() error {
+					return runMemorySearch(context.Background(), memorySearchOpts{query: "q", topK: 1, jsonOutput: true})
 				}
 			},
 		},
@@ -179,7 +190,7 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 				useEmbedder(t, newFakeEmbedder(t))
 				seedMemories(t, newMemory("mem-prune-close", "q", "a"))
 				return func() error {
-					return runMemoryStats(context.Background(), memoryStatsOpts{pruneMode: true, olderThan: 30, skipConfirm: true})
+					return runMemoryStats(context.Background(), memoryStatsOpts{pruneMode: true, olderThan: 30, skipConfirm: true, jsonOutput: true})
 				}
 			},
 		},
@@ -190,9 +201,12 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 			run := tt.setup(t)
 			withFailingStorageClose(t)
 			var err error
-			captureStdout(t, func() { err = run() })
+			out := captureStdout(t, func() { err = run() })
 			if !errors.Is(err, errBoom) {
 				t.Errorf("operation returned %v after storage close failed with %v", err, errBoom)
+			}
+			if out != "" {
+				t.Errorf("operation emitted a success document before close failed:\n%s", out)
 			}
 		})
 	}
@@ -213,7 +227,7 @@ func TestIndexCommandsReturnUnlockErrors(t *testing.T) {
 				useEmbedder(t, newFakeEmbedder(t))
 				writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource)
 				return func() error {
-					return runIndex(context.Background(), ".", indexOpts{skipCalibration: true})
+					return runIndex(context.Background(), ".", indexOpts{skipCalibration: true, jsonOutput: true})
 				}
 			},
 		},
@@ -227,7 +241,7 @@ func TestIndexCommandsReturnUnlockErrors(t *testing.T) {
 					t.Fatalf("seed index: %v", err)
 				}
 				return func() error {
-					return runIndexUpdate(context.Background(), ".", updateOpts{noGit: true})
+					return runIndexUpdate(context.Background(), ".", updateOpts{noGit: true, jsonOutput: true})
 				}
 			},
 		},
@@ -238,9 +252,12 @@ func TestIndexCommandsReturnUnlockErrors(t *testing.T) {
 			run := tt.setup(t)
 			withFailingIndexUnlock(t)
 			var err error
-			captureStdout(t, func() { err = run() })
+			out := captureStdout(t, func() { err = run() })
 			if !errors.Is(err, errBoom) {
 				t.Errorf("operation returned %v after index unlock failed with %v", err, errBoom)
+			}
+			if out != "" {
+				t.Errorf("operation emitted a success document before unlock failed:\n%s", out)
 			}
 		})
 	}
@@ -364,5 +381,44 @@ func TestSetupReturnsOutputWriteErrors(t *testing.T) {
 	err := runSetup(&failOnceWriter{}, t.TempDir(), setupOptions{dryRun: true, targets: []string{"opencode"}})
 	if !errors.Is(err, errBoom) {
 		t.Errorf("setup returned %v after its report write failed with %v", err, errBoom)
+	}
+}
+
+// TestSearchCommandsReturnStalenessWriteErrors defends all four search output
+// paths: plain and structured search and multisearch must return a failed
+// staleness write instead of silently dropping the diagnostic.
+func TestSearchCommandsReturnStalenessWriteErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{"search plain", func() error {
+			indexedWorkspace(t)
+			return runSearch(context.Background(), "Authenticate", searchOpts{})
+		}},
+		{"search json", func() error {
+			indexedWorkspace(t)
+			return runSearch(context.Background(), "Authenticate", searchOpts{jsonOutput: true})
+		}},
+		{"multisearch plain", func() error {
+			indexedWorkspace(t)
+			return runMultisearch(context.Background(), []string{"Authenticate"}, multisearchOpts{})
+		}},
+		{"multisearch json", func() error {
+			indexedWorkspace(t)
+			return runMultisearch(context.Background(), []string{"Authenticate"}, multisearchOpts{jsonOutput: true})
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			original := stalenessOutput
+			stalenessOutput = func(bool) io.Writer { return &failOnceWriter{} }
+			t.Cleanup(func() { stalenessOutput = original })
+			var err error
+			captureStdout(t, func() { err = tt.run() })
+			if !errors.Is(err, errBoom) {
+				t.Errorf("command returned %v after its staleness write failed with %v", err, errBoom)
+			}
+		})
 	}
 }

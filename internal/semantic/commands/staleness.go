@@ -199,17 +199,25 @@ func deref(n *int) int {
 	return *n
 }
 
+var stalenessOutput = func(toStderr bool) io.Writer {
+	if toStderr {
+		return os.Stderr
+	}
+	return os.Stdout
+}
+
 // printStalenessLine writes the staleness line, if the index is not fresh, to
 // stderr for --json and --min, or to stdout after plain text output.
 func printStalenessLine(s semantic.Staleness, toStderr bool) error {
+	w := stalenessOutput(toStderr)
 	if toStderr {
 		if line := stalenessLine(s); line != "" {
-			_, err := fmt.Fprintln(os.Stderr, line)
+			_, err := fmt.Fprintln(w, line)
 			return err
 		}
 		return nil
 	}
-	return writeStalenessLine(os.Stdout, &s)
+	return writeStalenessLine(w, &s)
 }
 
 // writeStalenessLine ends plain output with the staleness line, set off by a
