@@ -730,3 +730,40 @@ func TestStartedBanner_PrintsTheVersionOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestServer_StartupDiagnosticWriteFailureExitsOne(t *testing.T) {
+	// A startup banner that cannot be written means the server's diagnostic
+	// channel is broken. Ignoring that error and serving anyway reported a clean
+	// shutdown even though the process could not report later failures.
+	fakeCLI(t, "{}")
+	code := run(context.Background(), io.NopCloser(strings.NewReader("")), failingWriter{}, failingWriter{})
+	if code != 1 {
+		t.Errorf("run() = %d after the startup diagnostic write failed, want 1", code)
+	}
+}
+
+func TestBinary_VersionOutputFailureExitsNonzero(t *testing.T) {
+	// A requested version that was never written is a failed command. This drives
+	// the real main() with stdout's reader closed, so the ignored Fprintln error
+	// cannot be mistaken for a successful exit.
+	if runtime.GOOS == "windows" {
+		t.Skip("a closed pipe is the POSIX failing-stdout fixture")
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("Pipe: %v", err)
+	}
+	if err := stdoutR.Close(); err != nil {
+		t.Fatalf("close stdout reader: %v", err)
+	}
+	t.Cleanup(func() { _ = stdoutW.Close() })
+
+	cmd := exec.Command(os.Args[0], "--version")
+	cmd.Env = append(os.Environ(), runMainEnv+"=1")
+	cmd.Stdout = stdoutW
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err == nil {
+		t.Fatal("version command exited 0 after stdout rejected the version")
+	}
+}

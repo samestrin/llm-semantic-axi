@@ -199,6 +199,16 @@ type indexOpts struct {
 	noParentContext bool
 }
 
+type indexLocker interface {
+	Lock(time.Duration) error
+	TryLock() (bool, error)
+	Unlock() error
+}
+
+var newIndexLock = func(indexPath, backend, collection string) indexLocker {
+	return semantic.NewIndexLock(indexPath, backend, collection)
+}
+
 func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	// Resolve absolute path
 	absPath, err := filepath.Abs(path)
@@ -220,7 +230,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	}
 
 	// Acquire cross-process lock (blocking with timeout for full rebuild)
-	idxLock := semantic.NewIndexLock(indexPath, storageType, resolveCollectionName())
+	idxLock := newIndexLock(indexPath, storageType, resolveCollectionName())
 	if err := idxLock.Lock(indexLockTimeout); err != nil {
 		return fmt.Errorf("another index operation is in progress: %w", err)
 	}
@@ -645,8 +655,10 @@ func findGitRootFrom(startPath string) (string, error) {
 	return "", fmt.Errorf("not in a git repository (max depth %d exceeded)", maxDepth)
 }
 
-// createStorage creates a storage backend based on the --storage flag
-func createStorage(indexPath string, embeddingDim int) (semantic.Storage, error) {
+var createStorage = createConfiguredStorage
+
+// createConfiguredStorage creates a storage backend based on the --storage flag.
+func createConfiguredStorage(indexPath string, embeddingDim int) (semantic.Storage, error) {
 	switch storageType {
 	case "qdrant":
 		// Use Qdrant storage with resolved collection name
