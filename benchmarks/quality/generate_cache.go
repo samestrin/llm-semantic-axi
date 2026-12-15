@@ -31,7 +31,7 @@ func (r *cacheRecorder) EmbedBatch(ctx context.Context, texts []string) ([][]flo
 // GenerateCache embeds the corpus and query set through apiURL and records the
 // exact vectors. Generation needs a real endpoint; replay through RunModes does
 // not. The temporary index only discovers the production embedding inputs.
-func GenerateCache(ctx context.Context, root, cachePath, queriesPath, apiURL, model string) error {
+func GenerateCache(ctx context.Context, root, cachePath, queriesPath, apiURL, model string) (err error) {
 	embedder, err := semantic.NewEmbedder(semantic.EmbedderConfig{APIURL: apiURL, Model: model})
 	if err != nil {
 		return err
@@ -41,7 +41,11 @@ func GenerateCache(ctx context.Context, root, cachePath, queriesPath, apiURL, mo
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if rmErr := removeAll(tmp); err == nil && rmErr != nil {
+			err = fmt.Errorf("remove scratch directory: %w", rmErr)
+		}
+	}()
 	opts := semantic.IndexOptions{OverlapLines: 3, IncludeParentContext: true, EmbedBatchSize: 64}
 	if _, err := indexWithOptions(ctx, root, filepath.Join(tmp, "index.db"), recorder, opts); err != nil {
 		return err

@@ -59,15 +59,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// A failed write to stderr is dropped: each one reports a failure that
+	// already gives a nonzero exit, or is a progress line. The results go to
+	// the files under -out, whose writes RunIndexCost checks.
 	if *oldCLI == "" || *newCLI == "" || *out == "" {
-		fmt.Fprintln(stderr, "index-cost: -old, -new and -out are required")
+		_, _ = fmt.Fprintln(stderr, "index-cost: -old, -new and -out are required")
 		return 2
 	}
 	byLang := map[string][]string{}
 	for _, e := range excludes {
 		lang, path, ok := strings.Cut(e, ":")
 		if !ok || path == "" || roots[lang] == nil || strings.TrimSpace(*roots[lang]) == "" {
-			fmt.Fprintf(stderr, "index-cost: -exclude %q must be language:path for a language given a corpus root\n", e)
+			_, _ = fmt.Fprintf(stderr, "index-cost: -exclude %q must be language:path for a language given a corpus root\n", e)
 			return 2
 		}
 		byLang[lang] = append(byLang[lang], path)
@@ -79,21 +82,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(corpora) == 0 {
-		fmt.Fprintf(stderr, "index-cost: no corpus roots given; pass at least one of -%s\n", strings.Join(langs, " -"))
+		_, _ = fmt.Fprintf(stderr, "index-cost: no corpus roots given; pass at least one of -%s\n", strings.Join(langs, " -"))
 		return 2
 	}
 	if err := os.MkdirAll(*out, 0o755); err != nil {
-		fmt.Fprintln(stderr, "index-cost:", err)
+		_, _ = fmt.Fprintln(stderr, "index-cost:", err)
 		return 1
 	}
 	err := benchmarks.RunIndexCost(context.Background(), benchmarks.IndexCostConfig{
 		OldCLI: *oldCLI, NewCLI: *newCLI, OutDir: *out, Corpora: corpora,
 		Limit: *limit, Warmup: *warmup, Runs: *runs, Latency: *latency,
 		Now: time.Now, Machine: benchmarks.ReadMachine,
-		Log: func(s string) { fmt.Fprintln(stderr, s) },
+		Log: func(s string) { _, _ = fmt.Fprintln(stderr, s) },
 	}, stdout)
 	if err != nil {
-		fmt.Fprintln(stderr, "index-cost:", err)
+		_, _ = fmt.Fprintln(stderr, "index-cost:", err)
 		return 1
 	}
 	return 0

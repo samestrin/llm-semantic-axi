@@ -138,6 +138,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	// A failed write to stderr is dropped: each one reports a failure that
+	// already gives a nonzero exit, which it cannot change.
 	var rows []row
 	for i := range languages {
 		spec := &languages[i]
@@ -147,7 +149,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		r, err := measure(*spec, root, *limit)
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: %v\n", spec.name, err)
+			_, _ = fmt.Fprintf(stderr, "%s: %v\n", spec.name, err)
 			return 1
 		}
 		rows = append(rows, r)
@@ -158,13 +160,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		for i, spec := range languages {
 			flags[i] = "-" + spec.name
 		}
-		fmt.Fprintf(stderr, "no language corpus roots given; pass at least one of %s\n", strings.Join(flags, " "))
+		_, _ = fmt.Fprintf(stderr, "no language corpus roots given; pass at least one of %s\n", strings.Join(flags, " "))
 		return 2
 	}
 
-	printTable(stdout, rows, gotreesitterVersion())
-	if *files {
-		printErroredFiles(stdout, rows)
+	err := printTable(stdout, rows, gotreesitterVersion())
+	if err == nil && *files {
+		err = printErroredFiles(stdout, rows)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "parse-errors: %v\n", err)
+		return 1
 	}
 	return 0
 }
@@ -302,33 +308,53 @@ func gotreesitterVersion() string {
 	return "unknown"
 }
 
-// printTable writes an aligned table to w.
-func printTable(w io.Writer, rows []row, version string) {
+// printer writes to w and keeps the first write error, so a table the writer
+// refused is returned as an error rather than reported as written.
+type printer struct {
+	w   io.Writer
+	err error
+}
+
+func (p *printer) printf(format string, args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintf(p.w, format, args...)
+	}
+}
+
+// printTable writes an aligned table to w and returns the first write that
+// failed.
+func printTable(w io.Writer, rows []row, version string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "LANGUAGE\tROOT\tGOTREESITTER\tSHA256 (file list)\tERRORS\n")
+	p := &printer{w: tw}
+	p.printf("LANGUAGE\tROOT\tGOTREESITTER\tSHA256 (file list)\tERRORS\n")
 	for _, r := range rows {
 		v := r.version
 		if v == "" {
 			v = version
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\n", r.language, r.root, v, r.hash, r.errors)
+		p.printf("%s\t%s\t%s\t%s\t%d\n", r.language, r.root, v, r.hash, r.errors)
 	}
-	tw.Flush()
+	if p.err != nil {
+		return p.err
+	}
+	return tw.Flush()
 }
 
 // printErroredFiles writes, after a blank line, one section per row naming its
 // errored paths. A language with none says so, so an empty list is not mistaken
-// for a language that was not measured.
-func printErroredFiles(w io.Writer, rows []row) {
-	fmt.Fprintln(w)
+// for a language that was not measured. It returns the first write that failed.
+func printErroredFiles(w io.Writer, rows []row) error {
+	p := &printer{w: w}
+	p.printf("\n")
 	for _, r := range rows {
 		if len(r.errored) == 0 {
-			fmt.Fprintf(w, "%s errored files (0): none\n", r.language)
+			p.printf("%s errored files (0): none\n", r.language)
 			continue
 		}
-		fmt.Fprintf(w, "%s errored files (%d):\n", r.language, len(r.errored))
-		for _, p := range r.errored {
-			fmt.Fprintf(w, "  %s\n", p)
+		p.printf("%s errored files (%d):\n", r.language, len(r.errored))
+		for _, path := range r.errored {
+			p.printf("  %s\n", path)
 		}
 	}
+	return p.err
 }

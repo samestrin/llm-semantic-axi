@@ -45,6 +45,10 @@ type BenchConfig struct {
 	CachePath, QueriesPath  string
 }
 
+// removeAll removes a scratch directory, a variable so a test can make the
+// removal fail.
+var removeAll = os.RemoveAll
+
 // withCorpus checks cfg's commit out at cfg.CorpusDir and runs fn on it with a
 // scratch directory, removing both afterwards.
 func withCorpus(ctx context.Context, cfg BenchConfig, fn func(root, tmp string) error) (err error) {
@@ -52,7 +56,11 @@ func withCorpus(ctx context.Context, cfg BenchConfig, fn func(root, tmp string) 
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if rmErr := removeAll(tmp); err == nil && rmErr != nil {
+			err = fmt.Errorf("remove scratch directory: %w", rmErr)
+		}
+	}()
 	root := cfg.CorpusDir
 	remove, err := Checkout(ctx, cfg.Repo, cfg.Commit, root)
 	if err != nil {
@@ -119,21 +127,33 @@ func (r *Results) queries() int {
 // and names each mode that did not with what would make it run.
 func WriteSummary(w io.Writer, r *Results) error {
 	queries := r.queries()
-	fmt.Fprintf(w, "model %s (%d dimensions), corpus %s, %d queries\n\n", r.Model, r.Dimensions, r.CorpusCommit, queries)
+	if _, err := fmt.Fprintf(w, "model %s (%d dimensions), corpus %s, %d queries\n\n", r.Model, r.Dimensions, r.CorpusCommit, queries); err != nil {
+		return err
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "mode\trecall@5\trecall@10\tMRR\tnDCG@10\tunlabelled")
+	// Only the first failed write is kept: once one fails the table is lost.
+	var err error
+	printf := func(format string, args ...any) {
+		if err == nil {
+			_, err = fmt.Fprintf(tw, format, args...)
+		}
+	}
+	printf("mode\trecall@5\trecall@10\tMRR\tnDCG@10\tunlabelled\n")
 	for _, mode := range AllModes {
 		report, ok := r.Modes[mode]
 		if !ok {
 			if mode == ModeHybridRerank {
-				fmt.Fprintf(tw, "%s\tskipped: set LLM_SEMANTIC_RERANKER_API_URL to run it\n", mode)
+				printf("%s\tskipped: set LLM_SEMANTIC_RERANKER_API_URL to run it\n", mode)
 			} else {
-				fmt.Fprintf(tw, "%s\tdid not run\n", mode)
+				printf("%s\tdid not run\n", mode)
 			}
 			continue
 		}
 		m := report.Overall
-		fmt.Fprintf(tw, "%s\t%.1f\t%.1f\t%.1f\t%.1f\t%d\n", mode, 100*m.Recall5, 100*m.Recall10, 100*m.MRR, 100*m.NDCG10, report.Unlabelled)
+		printf("%s\t%.1f\t%.1f\t%.1f\t%.1f\t%d\n", mode, 100*m.Recall5, 100*m.Recall10, 100*m.MRR, 100*m.NDCG10, report.Unlabelled)
+	}
+	if err != nil {
+		return err
 	}
 	return tw.Flush()
 }

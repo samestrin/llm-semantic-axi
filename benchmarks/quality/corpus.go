@@ -84,12 +84,22 @@ func IndexWithEmbedder(ctx context.Context, root, dbPath string, emb semantic.Em
 	return indexWithOptions(ctx, root, dbPath, emb, semantic.IndexOptions{OverlapLines: 3, IncludeParentContext: true})
 }
 
-func indexWithOptions(ctx context.Context, root, dbPath string, emb semantic.EmbedderInterface, opts semantic.IndexOptions) ([]semantic.Chunk, error) {
+// closeIndex closes the index indexWithOptions wrote, a variable so a test can
+// make the close fail.
+var closeIndex = (*semantic.SQLiteStorage).Close
+
+func indexWithOptions(ctx context.Context, root, dbPath string, emb semantic.EmbedderInterface, opts semantic.IndexOptions) (_ []semantic.Chunk, err error) {
 	storage, err := semantic.NewSQLiteStorage(dbPath, emb.Dimensions())
 	if err != nil {
 		return nil, err
 	}
-	defer storage.Close()
+	// The index was written, and RunModes searches it after this returns, so
+	// a failed close is a failed index.
+	defer func() {
+		if closeErr := closeIndex(storage); err == nil && closeErr != nil {
+			err = fmt.Errorf("close index %s: %w", dbPath, closeErr)
+		}
+	}()
 	factory := semantic.NewChunkerFactory()
 	commands.RegisterAllChunkers(factory)
 	mgr := semantic.NewIndexManager(storage, emb, factory)

@@ -203,7 +203,7 @@ func TestWriteCoverageMarksUncoveredLines(t *testing.T) {
 	lines := []string{"def a():", "lost", "   ", "    pass"}
 	chunks := []semantic.Chunk{{StartLine: 1, EndLine: 1}, {StartLine: 1, EndLine: 1}, {StartLine: 4, EndLine: 4}}
 	var out bytes.Buffer
-	writeCoverage(&out, "a.py", lines, chunks)
+	writeCoverage(&printer{w: &out}, "a.py", lines, chunks)
 	got := out.String()
 	for _, want := range []string{
 		"   1 0,1      | def a():\n",
@@ -227,7 +227,7 @@ func TestWriteCoverageExemptsOnlyAPHPOpenTag(t *testing.T) {
 	chunks := []semantic.Chunk{{StartLine: 3, EndLine: 3}}
 	for _, path := range []string{"a.php", "a.phtml"} {
 		var out bytes.Buffer
-		writeCoverage(&out, path, lines, chunks)
+		writeCoverage(&printer{w: &out}, path, lines, chunks)
 		got := out.String()
 		for _, want := range []string{"   1 open-tag | <?php\n", "uncovered_nonblank_lines=[]\n"} {
 			if !strings.Contains(got, want) {
@@ -236,7 +236,7 @@ func TestWriteCoverageExemptsOnlyAPHPOpenTag(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	writeCoverage(&out, "a.py", lines, chunks)
+	writeCoverage(&printer{w: &out}, "a.py", lines, chunks)
 	if got := out.String(); !strings.Contains(got, "   1 UNCOVERED| <?php\n") || !strings.Contains(got, "uncovered_nonblank_lines=[1]\n") {
 		t.Errorf("a.py: the `<?php` line must stay UNCOVERED:\n%s", got)
 	}
