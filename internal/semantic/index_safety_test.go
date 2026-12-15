@@ -352,14 +352,18 @@ func TestIndexUpdateGitAppliesTheSameRules(t *testing.T) {
 func TestReadIndexFileRefusesSpecialFiles(t *testing.T) {
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.txt")
-	os.WriteFile(big, make([]byte, MaxIndexFileSize+1), 0o644)
+	if err := os.WriteFile(big, make([]byte, MaxIndexFileSize+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, p := range []string{dir, "/dev/zero", big} {
 		if _, err := readIndexFile(p); err == nil {
 			t.Errorf("readIndexFile(%s) read it", p)
 		}
 	}
 	ok := filepath.Join(dir, "ok.txt")
-	os.WriteFile(ok, []byte("fine"), 0o644)
+	if err := os.WriteFile(ok, []byte("fine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if b, err := readIndexFile(ok); err != nil || string(b) != "fine" {
 		t.Errorf("readIndexFile(ok) = %q, %v", b, err)
 	}

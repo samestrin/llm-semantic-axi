@@ -51,7 +51,7 @@ func TestIndexLock_TryLock(t *testing.T) {
 	if !locked {
 		t.Fatal("expected TryLock to succeed on fresh lock")
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 }
 
 func TestIndexLock_TryLock_Contention(t *testing.T) {
@@ -67,7 +67,7 @@ func TestIndexLock_TryLock_Contention(t *testing.T) {
 	if !locked {
 		t.Fatal("expected lock1 TryLock to succeed")
 	}
-	defer lock1.Unlock()
+	defer func() { _ = lock1.Unlock() }()
 
 	// Second attempt should fail (non-blocking)
 	lock2 := NewIndexLock(indexPath, "sqlite", "")
@@ -76,8 +76,8 @@ func TestIndexLock_TryLock_Contention(t *testing.T) {
 		t.Fatalf("lock2 TryLock failed: %v", err)
 	}
 	if locked2 {
+		_ = lock2.Unlock()
 		t.Fatal("expected lock2 TryLock to fail due to contention")
-		lock2.Unlock()
 	}
 }
 
@@ -90,7 +90,7 @@ func TestIndexLock_Lock_Timeout(t *testing.T) {
 	if err := lock1.Lock(5 * time.Second); err != nil {
 		t.Fatalf("lock1 Lock failed: %v", err)
 	}
-	defer lock1.Unlock()
+	defer func() { _ = lock1.Unlock() }()
 
 	// Second attempt should timeout
 	lock2 := NewIndexLock(indexPath, "sqlite", "")
@@ -99,8 +99,8 @@ func TestIndexLock_Lock_Timeout(t *testing.T) {
 	elapsed := time.Since(start)
 
 	if err == nil {
+		_ = lock2.Unlock()
 		t.Fatal("expected lock2 Lock to fail due to timeout")
-		lock2.Unlock()
 	}
 
 	// Should have waited approximately 1 second
@@ -130,5 +130,7 @@ func TestIndexLock_ReusableAfterUnlock(t *testing.T) {
 	if !locked {
 		t.Fatal("expected TryLock to succeed after unlock")
 	}
-	lock.Unlock()
+	if err := lock.Unlock(); err != nil {
+		t.Fatalf("Unlock() error = %v", err)
+	}
 }

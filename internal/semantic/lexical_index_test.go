@@ -13,7 +13,7 @@ func TestLexicalIndex_NewInMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create in-memory lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	// Verify index is usable
 	ctx := context.Background()
@@ -35,7 +35,7 @@ func TestLexicalIndex_NewWithPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index at path: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	// Verify the database file was created
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
@@ -52,7 +52,7 @@ func TestLexicalIndex_CreateParentDirs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index with nested path: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	// Verify the database file was created
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
@@ -66,7 +66,7 @@ func TestLexicalIndex_IndexChunk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -105,7 +105,7 @@ func TestLexicalIndex_IndexBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 	chunks := []Chunk{
@@ -135,7 +135,7 @@ func TestLexicalIndex_DeleteChunk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -173,7 +173,7 @@ func TestLexicalIndex_DeleteByFilePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 	chunks := []Chunk{
@@ -217,7 +217,7 @@ func TestLexicalIndex_Search(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 	chunks := []Chunk{
@@ -273,7 +273,7 @@ func TestLexicalIndex_Clear(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -329,14 +329,16 @@ func TestLexicalIndex_Reopen(t *testing.T) {
 	if err := idx.IndexChunk(ctx, chunk); err != nil {
 		t.Fatalf("failed to index chunk: %v", err)
 	}
-	idx.Close()
+	if err := idx.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 
 	// Reopen and verify data persists
 	idx2, err := NewLexicalIndex(dbPath, 384)
 	if err != nil {
 		t.Fatalf("failed to reopen lexical index: %v", err)
 	}
-	defer idx2.Close()
+	defer func() { _ = idx2.Close() }()
 
 	results, err := idx2.Search(ctx, "persistedFunc", LexicalSearchOptions{TopK: 10})
 	if err != nil {
@@ -356,7 +358,9 @@ func TestLexicalIndex_Closed(t *testing.T) {
 	}
 
 	// Close the index
-	idx.Close()
+	if err := idx.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 
 	ctx := context.Background()
 

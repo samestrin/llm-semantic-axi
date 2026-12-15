@@ -14,7 +14,7 @@ func ftsFixture(t *testing.T) *SQLiteStorage {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() { _ = storage.Close() })
 
 	ctx := context.Background()
 	chunks := []Chunk{
@@ -213,7 +213,7 @@ func memoryFTSFixture(t *testing.T) *SQLiteStorage {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() { _ = storage.Close() })
 
 	ctx := context.Background()
 	entries := []struct {

@@ -82,7 +82,7 @@ func Sub(a, b int) int {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create mock embedder
 	embedder := &mockEmbedder{
@@ -138,7 +138,7 @@ func Original() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -193,7 +193,7 @@ func Foo() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -238,14 +238,18 @@ func TestIndexManager_WithExcludes(t *testing.T) {
 	}
 
 	// Write files
-	os.WriteFile(filepath.Join(srcDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644)
-	os.WriteFile(filepath.Join(vendorDir, "lib.go"), []byte("package vendor\nfunc Lib() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(srcDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vendorDir, "lib.go"), []byte("package vendor\nfunc Lib() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, err := NewSQLiteStorage(":memory:", 4)
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -274,15 +278,21 @@ func TestIndexManager_WithIncludes(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Write different file types
-	os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "test.go"), []byte("package main\nfunc Test() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "script.py"), []byte("def foo(): pass"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "test.go"), []byte("package main\nfunc Test() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "script.py"), []byte("def foo(): pass"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, err := NewSQLiteStorage(":memory:", 4)
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -315,7 +325,7 @@ func TestIndexManager_EmptyDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -345,7 +355,7 @@ func TestIndexManager_InvalidPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -384,7 +394,7 @@ func Func5() int { return 5 }
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create mock embedder
 	embedder := &mockEmbedder{
@@ -444,7 +454,7 @@ func C() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -486,7 +496,7 @@ func Y() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -556,7 +566,7 @@ func Func8() int { return 8 }
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create mock embedder
 	embedder := &mockEmbedder{
@@ -617,7 +627,7 @@ func C() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -660,7 +670,7 @@ func B() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -704,7 +714,7 @@ func C() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -747,7 +757,7 @@ func B() {}
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -777,15 +787,21 @@ func TestIndexManager_ExcludeFiles(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Write test files - one should be excluded
-	os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "helper.go"), []byte("package main\nfunc Helper() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "main_test.go"), []byte("package main\nfunc TestMain() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "helper.go"), []byte("package main\nfunc Helper() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "main_test.go"), []byte("package main\nfunc TestMain() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, err := NewSQLiteStorage(":memory:", 4)
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -821,19 +837,29 @@ func TestIndexManager_ExcludeTests(t *testing.T) {
 	}
 
 	// Write source files
-	os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "util.go"), []byte("package main\nfunc Util() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\nfunc Main() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "util.go"), []byte("package main\nfunc Util() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Write test files (should be excluded)
-	os.WriteFile(filepath.Join(tmpDir, "main_test.go"), []byte("package main\nfunc TestMain() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "util_test.go"), []byte("package main\nfunc TestUtil() {}"), 0644)
-	os.WriteFile(filepath.Join(testsDir, "integration.go"), []byte("package tests\nfunc Integration() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "main_test.go"), []byte("package main\nfunc TestMain() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "util_test.go"), []byte("package main\nfunc TestUtil() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(testsDir, "integration.go"), []byte("package tests\nfunc Integration() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, err := NewSQLiteStorage(":memory:", 4)
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -866,22 +892,34 @@ func TestIndexManager_ExcludeTestsWithJSPatterns(t *testing.T) {
 
 	// Create __tests__ directory
 	testsDir := filepath.Join(tmpDir, "__tests__")
-	os.MkdirAll(testsDir, 0755)
+	if err := os.MkdirAll(testsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	// Write source files
-	os.WriteFile(filepath.Join(tmpDir, "app.ts"), []byte("function app() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "utils.ts"), []byte("function utils() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "app.ts"), []byte("function app() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "utils.ts"), []byte("function utils() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Write test files (should be excluded)
-	os.WriteFile(filepath.Join(tmpDir, "app.test.ts"), []byte("test('app', () => {})"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "utils.spec.ts"), []byte("describe('utils', () => {})"), 0644)
-	os.WriteFile(filepath.Join(testsDir, "e2e.ts"), []byte("test('e2e', () => {})"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "app.test.ts"), []byte("test('app', () => {})"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "utils.spec.ts"), []byte("describe('utils', () => {})"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(testsDir, "e2e.ts"), []byte("test('e2e', () => {})"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, err := NewSQLiteStorage(":memory:", 4)
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &mockEmbedder{
 		embedding: []float32{0.1, 0.2, 0.3, 0.4},
@@ -980,7 +1018,7 @@ func TestIndexManager_EmbedBatchSize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create tracking embedder
 	embedder := &trackingEmbedder{
@@ -1089,11 +1127,15 @@ func TestIndexManager_EmbedBatchSize_ZeroIsPerFile(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create 2 files
-	os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, _ := NewSQLiteStorage(":memory:", 4)
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	factory := NewChunkerFactory()
 	factory.Register("go", NewGoChunker())
@@ -1117,11 +1159,15 @@ func TestIndexManager_EmbedBatchSize_WithStorageBatching(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create 2 files with 3 functions each = 6 chunks
-	os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A1() {}\nfunc A2() {}\nfunc A3() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B1() {}\nfunc B2() {}\nfunc B3() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A1() {}\nfunc A2() {}\nfunc A3() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B1() {}\nfunc B2() {}\nfunc B3() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, _ := NewSQLiteStorage(":memory:", 4)
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	factory := NewChunkerFactory()
 	factory.Register("go", NewGoChunker())
@@ -1158,11 +1204,15 @@ func TestIndexManager_UploadProgressCallback(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create 2 files with 3 functions each = 6 chunks
-	os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A1() {}\nfunc A2() {}\nfunc A3() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B1() {}\nfunc B2() {}\nfunc B3() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A1() {}\nfunc A2() {}\nfunc A3() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B1() {}\nfunc B2() {}\nfunc B3() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, _ := NewSQLiteStorage(":memory:", 4)
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	factory := NewChunkerFactory()
 	factory.Register("go", NewGoChunker())
@@ -1216,13 +1266,21 @@ func TestIndexManager_IncrementalCommit(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create 4 files
-	os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A1() {}\nfunc A2() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B1() {}\nfunc B2() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "c.go"), []byte("package main\nfunc C1() {}\nfunc C2() {}"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "d.go"), []byte("package main\nfunc D1() {}\nfunc D2() {}"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "a.go"), []byte("package main\nfunc A1() {}\nfunc A2() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "b.go"), []byte("package main\nfunc B1() {}\nfunc B2() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "c.go"), []byte("package main\nfunc C1() {}\nfunc C2() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "d.go"), []byte("package main\nfunc D1() {}\nfunc D2() {}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	storage, _ := NewSQLiteStorage(":memory:", 4)
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 	factory := NewChunkerFactory()
 	factory.Register("go", NewGoChunker())

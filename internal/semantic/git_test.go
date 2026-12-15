@@ -57,12 +57,16 @@ func TestGitChangedFiles(t *testing.T) {
 
 	// Initialize repo with initial commit
 	run("init")
-	os.WriteFile(filepath.Join(tmpDir, "initial.txt"), []byte("hello"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "initial.txt"), []byte("hello"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "initial.txt")
 	run("commit", "-m", "initial")
 
 	// Add a new file
-	os.WriteFile(filepath.Join(tmpDir, "added.go"), []byte("package main"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "added.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "added.go")
 	run("commit", "-m", "add file")
 
@@ -79,7 +83,9 @@ func TestGitChangedFiles(t *testing.T) {
 	}
 
 	// Modify a file
-	os.WriteFile(filepath.Join(tmpDir, "added.go"), []byte("package main\n// updated"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "added.go"), []byte("package main\n// updated"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "added.go")
 	run("commit", "-m", "modify file")
 
@@ -96,7 +102,9 @@ func TestGitChangedFiles(t *testing.T) {
 	}
 
 	// Delete a file
-	os.Remove(filepath.Join(tmpDir, "added.go"))
+	if err := os.Remove(filepath.Join(tmpDir, "added.go")); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "added.go")
 	run("commit", "-m", "delete file")
 
@@ -133,7 +141,9 @@ func TestGitChangedFiles_Rename(t *testing.T) {
 	}
 
 	run("init")
-	os.WriteFile(filepath.Join(tmpDir, "old.go"), []byte("package main"), 0644)
+	if err := os.WriteFile(filepath.Join(tmpDir, "old.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "old.go")
 	run("commit", "-m", "initial")
 
@@ -176,7 +186,9 @@ func TestGitHelpers_RejectFlagLikeRef(t *testing.T) {
 		}
 	}
 	run("init")
-	os.WriteFile(filepath.Join(repo, "a.go"), []byte("package main"), 0644)
+	if err := os.WriteFile(filepath.Join(repo, "a.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	run("add", "a.go")
 	run("commit", "-m", "initial")
 

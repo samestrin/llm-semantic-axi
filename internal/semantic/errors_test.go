@@ -49,7 +49,9 @@ func TestSemanticError_WithHint(t *testing.T) {
 		Message: "not found",
 	}
 
-	err.WithHint("try again")
+	if got := err.WithHint("try again"); got != err {
+		t.Errorf("WithHint() returned %p, want its receiver %p", got, err)
+	}
 
 	if err.Hint != "try again" {
 		t.Errorf("Hint = %q, want 'try again'", err.Hint)

@@ -12,7 +12,7 @@ func seedLexicalRefs(t *testing.T) (*LexicalIndex, RefStorage) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex: %v", err)
 	}
-	t.Cleanup(func() { idx.Close() })
+	t.Cleanup(func() { _ = idx.Close() })
 
 	ctx := context.Background()
 	if err := idx.IndexBatch(ctx, []Chunk{

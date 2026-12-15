@@ -27,12 +27,14 @@ func TestEmbedder_EmbedBatch_RequestAndOrdering(t *testing.T) {
 			Input []string `json:"input"`
 			Model string   `json:"model"`
 		}
-		json.Unmarshal(body, &req)
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 		gotInput = req.Input
 		gotModel = req.Model
 
 		// Deliberately out of order: index 1 first.
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"object": "list",
 			"data": []map[string]interface{}{
 				{"object": "embedding", "index": 1, "embedding": []float64{0.9, 0.9}},
@@ -113,7 +115,7 @@ func TestEmbedder_EmbedBatch_Empty(t *testing.T) {
 func TestEmbedder_EmbedBatch_APIErrorMessage(t *testing.T) {
 	structured := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"error": map[string]string{"message": "model not found", "type": "invalid_request"},
 		})
 	}))
@@ -174,7 +176,7 @@ func TestEmbedder_EmbedBatch_RetriesOn5xx(t *testing.T) {
 // carries no data rows.
 func TestEmbedder_Embed_NoEmbeddingReturned(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]interface{}{"object": "list", "data": []interface{}{}})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"object": "list", "data": []interface{}{}})
 	}))
 	defer server.Close()
 
@@ -193,7 +195,7 @@ func TestEmbedder_Embed_NoEmbeddingReturned(t *testing.T) {
 // as a parse failure rather than yielding an empty embedding list.
 func TestEmbedder_EmbedBatch_UnparseableBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("<html>not json</html>"))
+		_, _ = w.Write([]byte("<html>not json</html>"))
 	}))
 	defer server.Close()
 
@@ -219,10 +221,12 @@ func TestOpenRouterEmbedder_EmbedBatch_RequestShape(t *testing.T) {
 		var req struct {
 			EncodingFormat string `json:"encoding_format"`
 		}
-		json.Unmarshal(body, &req)
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 		gotEncoding = req.EncodingFormat
 
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"object": "list",
 			"data": []map[string]interface{}{
 				{"object": "embedding", "index": 1, "embedding": []float64{0.4, 0.5}},
@@ -264,7 +268,7 @@ func TestOpenRouterEmbedder_EmbedBatch_RequestShape(t *testing.T) {
 func TestOpenRouterEmbedder_APIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"error": map[string]interface{}{"message": "invalid api key", "code": 401},
 		})
 	}))
@@ -290,9 +294,11 @@ func TestCohereEmbedder_SetInputTypeAndModel(t *testing.T) {
 		var req struct {
 			InputType string `json:"input_type"`
 		}
-		json.Unmarshal(body, &req)
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 		gotInputType = req.InputType
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"id":         "1",
 			"embeddings": [][]float64{{0.1, 0.2}},
 		})

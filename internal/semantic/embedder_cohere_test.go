@@ -25,7 +25,9 @@ func TestCohereEmbedder_Embed(t *testing.T) {
 
 		// Parse request body
 		var req cohereEmbedRequest
-		json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 
 		if req.Model != "embed-english-v3.0" {
 			t.Errorf("Expected embed-english-v3.0, got %s", req.Model)
@@ -40,7 +42,7 @@ func TestCohereEmbedder_Embed(t *testing.T) {
 			Embeddings: [][]float64{{0.1, 0.2, 0.3, 0.4}},
 			Texts:      []string{"test text"},
 		}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -66,7 +68,9 @@ func TestCohereEmbedder_Embed(t *testing.T) {
 func TestCohereEmbedder_EmbedBatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req cohereEmbedRequest
-		json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 
 		// Return embeddings for each text
 		embeddings := make([][]float64, len(req.Texts))
@@ -79,7 +83,7 @@ func TestCohereEmbedder_EmbedBatch(t *testing.T) {
 			Embeddings: embeddings,
 			Texts:      req.Texts,
 		}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -142,7 +146,7 @@ func TestCohereEmbedder_ConfigValidation(t *testing.T) {
 func TestCohereEmbedder_ErrorHandling(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]string{
+		_ = json.NewEncoder(w).Encode(map[string]string{
 			"message": "invalid api token",
 		})
 	}))
@@ -164,13 +168,15 @@ func TestCohereEmbedder_InputType(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req cohereEmbedRequest
-		json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 		receivedInputType = req.InputType
 
 		resp := cohereEmbedResponse{
 			Embeddings: [][]float64{{0.1, 0.2, 0.3}},
 		}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -180,7 +186,9 @@ func TestCohereEmbedder_InputType(t *testing.T) {
 		InputType: "search_query",
 	})
 
-	embedder.Embed(context.Background(), "test")
+	if _, err := embedder.Embed(context.Background(), "test"); err != nil {
+		t.Fatalf("Embed() error = %v", err)
+	}
 
 	if receivedInputType != "search_query" {
 		t.Errorf("InputType = %s, want search_query", receivedInputType)
@@ -192,7 +200,7 @@ func TestCohereEmbedder_Dimensions(t *testing.T) {
 		resp := cohereEmbedResponse{
 			Embeddings: [][]float64{{0.1, 0.2, 0.3, 0.4, 0.5}},
 		}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -206,7 +214,9 @@ func TestCohereEmbedder_Dimensions(t *testing.T) {
 		t.Errorf("Initial Dimensions() = %d, want 0", embedder.Dimensions())
 	}
 
-	embedder.Embed(context.Background(), "test")
+	if _, err := embedder.Embed(context.Background(), "test"); err != nil {
+		t.Fatalf("Embed() error = %v", err)
+	}
 
 	// Dimensions should be set after first call
 	if embedder.Dimensions() != 5 {
