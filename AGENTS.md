@@ -22,7 +22,7 @@ make build       # both binaries into ./build/ — required before the MCP e2e t
 make test-cover  # coverage profile and total
 ```
 
-CI runs `gofmt -s -l`, `go vet`, and `go test -race`, then **fails the build below 80% coverage**. That gate is a hard fail, not a warning. It builds into `./build/` first, because the MCP end-to-end tests exec the real binary.
+CI runs `gofmt -s -l`, `go vet`, `golangci-lint` v2.12.2, and `go test -race`, then **fails the build below 80% coverage**. That gate is a hard fail, not a warning. It builds into `./build/` first, because the MCP end-to-end tests exec the real binary.
 
 ## Testing
 

@@ -39,6 +39,11 @@ jobs:
             echo "These files need gofmt -s:"; echo "$unformatted"; exit 1
           fi
 
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.12.2
+
   test:
     needs: lint
     runs-on: ubuntu-latest
