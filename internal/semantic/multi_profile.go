@@ -143,7 +143,7 @@ func (mps *MultiProfileSearcher) Search(ctx context.Context, query string, opts 
 
 	// Wait for all goroutines and then close channel
 	go func() {
-		g.Wait()
+		_ = g.Wait() // Workers report search failures through resultChan.
 		close(resultChan)
 	}()
 

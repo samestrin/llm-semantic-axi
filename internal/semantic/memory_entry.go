@@ -108,20 +108,20 @@ func (m *MemoryEntry) MemoryFileContent() string {
 
 	// Frontmatter
 	buf.WriteString("---\n")
-	buf.WriteString(fmt.Sprintf("id: %s\n", m.ID))
-	buf.WriteString(fmt.Sprintf("question: %q\n", m.Question))
-	buf.WriteString(fmt.Sprintf("created: %s\n", created))
+	_, _ = fmt.Fprintf(&buf, "id: %s\n", m.ID)             // strings.Builder writes cannot fail.
+	_, _ = fmt.Fprintf(&buf, "question: %q\n", m.Question) // strings.Builder writes cannot fail.
+	_, _ = fmt.Fprintf(&buf, "created: %s\n", created)     // strings.Builder writes cannot fail.
 	buf.WriteString("last_retrieved: \"\"\n")
-	buf.WriteString(fmt.Sprintf("sprints: %s\n", formatArray(m.Sprints)))
-	buf.WriteString(fmt.Sprintf("files: %s\n", formatArray(m.Files)))
-	buf.WriteString(fmt.Sprintf("tags: %s\n", formatArray(m.Tags)))
+	_, _ = fmt.Fprintf(&buf, "sprints: %s\n", formatArray(m.Sprints)) // strings.Builder writes cannot fail.
+	_, _ = fmt.Fprintf(&buf, "files: %s\n", formatArray(m.Files))     // strings.Builder writes cannot fail.
+	_, _ = fmt.Fprintf(&buf, "tags: %s\n", formatArray(m.Tags))       // strings.Builder writes cannot fail.
 	buf.WriteString("retrievals: 0\n")
 	buf.WriteString("status: active\n")
-	buf.WriteString(fmt.Sprintf("type: %s\n", memType))
+	_, _ = fmt.Fprintf(&buf, "type: %s\n", memType) // strings.Builder writes cannot fail.
 	buf.WriteString("---\n\n")
 
 	// Body
-	buf.WriteString(fmt.Sprintf("# %s\n\n", title))
+	_, _ = fmt.Fprintf(&buf, "# %s\n\n", title) // strings.Builder writes cannot fail.
 	buf.WriteString("## Decision\n\n")
 	buf.WriteString(m.Answer)
 	buf.WriteString("\n\n")
@@ -133,7 +133,7 @@ func (m *MemoryEntry) MemoryFileContent() string {
 
 	if len(m.Files) > 0 {
 		for _, f := range m.Files {
-			buf.WriteString(fmt.Sprintf("- %s\n", strings.TrimSpace(f)))
+			_, _ = fmt.Fprintf(&buf, "- %s\n", strings.TrimSpace(f)) // strings.Builder writes cannot fail.
 		}
 	} else {
 		buf.WriteString("N/A\n")

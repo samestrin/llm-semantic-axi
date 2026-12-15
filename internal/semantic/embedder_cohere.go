@@ -148,7 +148,7 @@ func (e *CohereEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 	if err != nil {
 		return nil, unreachable(e.config.BaseURL, true, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // The response body is read-only; read errors are returned.
 
 	// Read response body
 	body, err := io.ReadAll(resp.Body)
@@ -159,11 +159,11 @@ func (e *CohereEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 	// Check for error response
 	if resp.StatusCode != http.StatusOK {
 		var errResp cohereErrorResponse
-		json.Unmarshal(body, &errResp)
+		_ = json.Unmarshal(body, &errResp) // A malformed error body falls back to the HTTP status.
 		if errResp.Message != "" {
-			return nil, fmt.Errorf("Cohere API error: %s", errResp.Message)
+			return nil, fmt.Errorf("cohere API error: %s", errResp.Message)
 		}
-		return nil, fmt.Errorf("Cohere API error: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("cohere API error: status %d", resp.StatusCode)
 	}
 
 	// Parse successful response

@@ -23,7 +23,9 @@ func (s *SQLiteStorage) initFTS5Schema() error {
 			return fmt.Errorf("FTS5 extension is not available in this SQLite build: %w", testErr)
 		}
 		// Clean up test table
-		s.db.Exec(`DROP TABLE IF EXISTS _fts5_test`)
+		if _, err := s.db.Exec(`DROP TABLE IF EXISTS _fts5_test`); err != nil {
+			return fmt.Errorf("failed to drop FTS5 test table: %w", err)
+		}
 	}
 
 	// Create FTS5 virtual table with content sync
@@ -152,8 +154,7 @@ func (s *SQLiteStorage) RebuildFTSIndex() error {
 
 	// Optimize the FTS index
 	if _, err := s.db.Exec(`INSERT INTO chunks_fts(chunks_fts) VALUES('optimize')`); err != nil {
-		// Optimization failure is not critical, just log and continue
-		return nil
+		return fmt.Errorf("failed to optimize FTS index: %w", err)
 	}
 
 	return nil
@@ -179,7 +180,7 @@ func (s *SQLiteStorage) FTSIntegrityCheck() error {
 		}
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	// If any rows are returned, there are integrity issues
 	if rows.Next() {
@@ -256,7 +257,7 @@ func (s *SQLiteStorage) LexicalSearch(ctx context.Context, query string, opts Le
 		}
 		return nil, fmt.Errorf("failed to execute lexical search: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []SearchResult
 	for rows.Next() {
@@ -404,7 +405,7 @@ func (s *SQLiteStorage) LexicalSearchMemory(ctx context.Context, query string, o
 		}
 		return nil, fmt.Errorf("failed to execute lexical memory search: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []MemorySearchResult
 	for rows.Next() {
@@ -607,7 +608,9 @@ func (s *SQLiteStorage) RebuildMemoryFTSIndex() error {
 	}
 
 	// Optimize
-	s.db.Exec(`INSERT INTO memory_fts(memory_fts) VALUES('optimize')`)
+	if _, err := s.db.Exec(`INSERT INTO memory_fts(memory_fts) VALUES('optimize')`); err != nil {
+		return fmt.Errorf("failed to optimize memory FTS index: %w", err)
+	}
 
 	return nil
 }

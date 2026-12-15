@@ -185,14 +185,14 @@ func (e *OpenRouterEmbedder) EmbedBatch(ctx context.Context, texts []string) ([]
 			break
 		}
 		if resp != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close() // The retry response is discarded.
 		}
 	}
 
 	if lastErr != nil {
 		return nil, unreachable(e.config.BaseURL, true, lastErr)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // The response body is read-only; read errors are returned.
 
 	// Read response body
 	body, err := io.ReadAll(resp.Body)
@@ -203,7 +203,7 @@ func (e *OpenRouterEmbedder) EmbedBatch(ctx context.Context, texts []string) ([]
 	// Check for error response
 	if resp.StatusCode != http.StatusOK {
 		var errResp openRouterErrorResponse
-		json.Unmarshal(body, &errResp)
+		_ = json.Unmarshal(body, &errResp) // A malformed error body falls back to the HTTP status.
 		if errResp.Error.Message != "" {
 			return nil, fmt.Errorf("OpenRouter API error: %s", errResp.Error.Message)
 		}

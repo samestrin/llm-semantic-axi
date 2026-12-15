@@ -122,10 +122,6 @@ func (c *MarkdownChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 				listHierarchy = append(listHierarchy, listText)
 				// Add/update this indent level
 				listStack[indent] = listText
-			} else if !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
-				// Not a header, not a list marker - clear list stack at deeper levels
-				// Only keep list items at or above current indent (minus indentation step)
-				// This handles paragraphs that continue a list's context
 			}
 		}
 

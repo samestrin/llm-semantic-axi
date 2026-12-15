@@ -102,7 +102,7 @@ func parseIgnoreFile(file, base string) []ignoreRule {
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // The handle is read-only; read errors are returned separately.
 	var rules []ignoreRule
 	sc := bufio.NewScanner(io.LimitReader(f, MaxIndexFileSize))
 	for sc.Scan() {
@@ -321,7 +321,7 @@ func isBinaryFile(path string) bool {
 	if err != nil {
 		return false // the read reports it
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // The handle is read-only; read errors are returned separately.
 	buf := make([]byte, binarySniffSize)
 	n, _ := io.ReadFull(f, buf)
 	return bytes.IndexByte(buf[:n], 0) >= 0
@@ -345,7 +345,7 @@ func readIndexFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // The handle is read-only; read errors are returned separately.
 	b, err := io.ReadAll(io.LimitReader(f, MaxIndexFileSize+1))
 	if err != nil {
 		return nil, err

@@ -29,6 +29,10 @@ type SQLiteStorage struct {
 
 // NewSQLiteStorage creates a new SQLite-based storage
 func NewSQLiteStorage(dbPath string, embeddingDim int) (*SQLiteStorage, error) {
+	return newSQLiteStorage(dbPath, embeddingDim, sql.Open)
+}
+
+func newSQLiteStorage(dbPath string, embeddingDim int, openDB func(string, string) (*sql.DB, error)) (*SQLiteStorage, error) {
 	if dbPath == "" {
 		dbPath = ":memory:"
 	}
@@ -44,15 +48,14 @@ func NewSQLiteStorage(dbPath string, embeddingDim int) (*SQLiteStorage, error) {
 		}
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := openDB("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
 	// Enable WAL mode for better concurrent access
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to enable WAL mode: %w", err)
+		return nil, joinStoreCleanupError(fmt.Errorf("failed to enable WAL mode: %w", err), "failed to close database", db.Close)
 	}
 
 	storage := &SQLiteStorage{
@@ -61,8 +64,7 @@ func NewSQLiteStorage(dbPath string, embeddingDim int) (*SQLiteStorage, error) {
 	}
 
 	if err := storage.initSchema(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to initialize schema: %w", err)
+		return nil, joinStoreCleanupError(fmt.Errorf("failed to initialize schema: %w", err), "failed to close database", db.Close)
 	}
 
 	return storage, nil
@@ -458,7 +460,7 @@ func (s *SQLiteStorage) Create(ctx context.Context, chunk Chunk, embedding []flo
 	return nil
 }
 
-func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbedding) error {
+func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbedding) (retErr error) {
 	if len(chunks) == 0 {
 		return nil
 	}
@@ -474,7 +476,7 @@ func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbed
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO chunks (id, file_path, type, name, signature, content, start_line, end_line, language, domain, embedding, file_mtime, content_hash)
@@ -483,7 +485,7 @@ func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbed
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
 	}
-	defer stmt.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close insert statement", stmt.Close) }()
 
 	for _, cwe := range chunks {
 		embeddingBytes, err := encodeEmbedding(cwe.Embedding)
@@ -507,6 +509,9 @@ func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbed
 		}
 	}
 
+	if err := stmt.Close(); err != nil {
+		return fmt.Errorf("failed to close insert statement: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
@@ -611,7 +616,7 @@ func (s *SQLiteStorage) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *SQLiteStorage) DeleteByFilePath(ctx context.Context, filePath string) (int, error) {
+func (s *SQLiteStorage) DeleteByFilePath(ctx context.Context, filePath string) (deleted int, retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -627,7 +632,7 @@ func (s *SQLiteStorage) DeleteByFilePath(ctx context.Context, filePath string) (
 	if err != nil {
 		return 0, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	result, err := tx.ExecContext(ctx, `DELETE FROM chunks WHERE file_path = ?`, filePath)
 	if err != nil {
@@ -649,7 +654,7 @@ func (s *SQLiteStorage) DeleteByFilePath(ctx context.Context, filePath string) (
 	return int(rows), nil
 }
 
-func (s *SQLiteStorage) DeleteByDomain(ctx context.Context, domain string) (int, error) {
+func (s *SQLiteStorage) DeleteByDomain(ctx context.Context, domain string) (deleted int, retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -666,7 +671,7 @@ func (s *SQLiteStorage) DeleteByDomain(ctx context.Context, domain string) (int,
 	if err != nil {
 		return 0, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM file_hashes
@@ -731,7 +736,7 @@ func (s *SQLiteStorage) List(ctx context.Context, opts ListOptions) ([]Chunk, er
 	if err != nil {
 		return nil, fmt.Errorf("failed to list chunks: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var chunks []Chunk
 	for rows.Next() {
@@ -787,7 +792,7 @@ func (s *SQLiteStorage) Search(ctx context.Context, queryEmbedding []float32, op
 	if err != nil {
 		return nil, fmt.Errorf("failed to search chunks: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []SearchResult
 	for rows.Next() {
@@ -919,7 +924,7 @@ func (s *SQLiteStorage) ListIndexedFiles(ctx context.Context) (map[string]bool, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to list indexed files: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	result := make(map[string]bool)
 	for rows.Next() {
@@ -1024,7 +1029,7 @@ func (s *SQLiteStorage) ListFallbackFiles(ctx context.Context) (map[string]Fallb
 	if err != nil {
 		return nil, fmt.Errorf("failed to list fallback files: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	out := make(map[string]FallbackReason)
 	for rows.Next() {
@@ -1095,7 +1100,7 @@ func (s *SQLiteStorage) StoreMemory(ctx context.Context, entry MemoryEntry, embe
 }
 
 // StoreMemoryBatch stores multiple memory entries with their embeddings
-func (s *SQLiteStorage) StoreMemoryBatch(ctx context.Context, entries []MemoryWithEmbedding) error {
+func (s *SQLiteStorage) StoreMemoryBatch(ctx context.Context, entries []MemoryWithEmbedding) (retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1107,7 +1112,7 @@ func (s *SQLiteStorage) StoreMemoryBatch(ctx context.Context, entries []MemoryWi
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO memory (id, question, answer, tags, source, status, occurrences, embedding, file_path, sprints, files, created_at, updated_at)
@@ -1128,7 +1133,7 @@ func (s *SQLiteStorage) StoreMemoryBatch(ctx context.Context, entries []MemoryWi
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
 	}
-	defer stmt.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close insert statement", stmt.Close) }()
 
 	for _, mwe := range entries {
 		embeddingBytes, err := encodeEmbedding(mwe.Embedding)
@@ -1149,6 +1154,9 @@ func (s *SQLiteStorage) StoreMemoryBatch(ctx context.Context, entries []MemoryWi
 		}
 	}
 
+	if err := stmt.Close(); err != nil {
+		return fmt.Errorf("failed to close insert statement: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
@@ -1205,7 +1213,7 @@ func (s *SQLiteStorage) SearchMemory(ctx context.Context, queryEmbedding []float
 
 			err := rows.Scan(&entry.ID, &entry.Question, &entry.Answer, &tagsStr, &source, &entry.Status, &entry.Occurrences, &embeddingBytes, &filePath, &sprintsStr, &filesStr, &entry.CreatedAt, &entry.UpdatedAt)
 			if err != nil {
-				rows.Close()
+				_ = rows.Close() // The scan error is the failure the caller needs.
 				return nil, fmt.Errorf("failed to scan row: %w", err)
 			}
 
@@ -1286,7 +1294,7 @@ func (s *SQLiteStorage) SearchMemory(ctx context.Context, queryEmbedding []float
 			}
 		}
 
-		rows.Close()
+		_ = rows.Close() // The rows handle is read-only; close errors do not change the query result.
 
 		if err := rows.Err(); err != nil {
 			return nil, fmt.Errorf("error iterating rows: %w", err)
@@ -1420,7 +1428,7 @@ func (s *SQLiteStorage) ListMemory(ctx context.Context, opts MemoryListOptions) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to list memory: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var entries []MemoryEntry
 
@@ -1615,7 +1623,7 @@ func (s *SQLiteStorage) GetChunksByFilePath(ctx context.Context, filePath string
 	if err != nil {
 		return nil, fmt.Errorf("failed to query chunks by file path: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var summaries []ChunkSummary
 	for rows.Next() {
@@ -1671,7 +1679,7 @@ func (s *SQLiteStorage) ReadEmbeddings(ctx context.Context, ids []string) (map[s
 			var id string
 			var embBytes []byte
 			if err := rows.Scan(&id, &embBytes); err != nil {
-				rows.Close()
+				_ = rows.Close() // The scan error is the failure the caller needs.
 				return nil, fmt.Errorf("failed to scan embedding: %w", err)
 			}
 			if embBytes != nil {
@@ -1681,7 +1689,7 @@ func (s *SQLiteStorage) ReadEmbeddings(ctx context.Context, ids []string) (map[s
 				}
 			}
 		}
-		rows.Close()
+		_ = rows.Close() // The rows handle is read-only; close errors do not change the query result.
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
@@ -1846,7 +1854,7 @@ func (s *SQLiteStorage) initMemoryStatsSchema() error {
 
 // TrackMemoryRetrieval records a memory retrieval event.
 // This should be called after search results are returned for memory search.
-func (s *SQLiteStorage) TrackMemoryRetrieval(ctx context.Context, memoryID string, query string, score float32) error {
+func (s *SQLiteStorage) TrackMemoryRetrieval(ctx context.Context, memoryID string, query string, score float32) (retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1858,7 +1866,7 @@ func (s *SQLiteStorage) TrackMemoryRetrieval(ctx context.Context, memoryID strin
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	// Update or insert stats
 	_, err = tx.ExecContext(ctx, `
@@ -1885,7 +1893,7 @@ func (s *SQLiteStorage) TrackMemoryRetrieval(ctx context.Context, memoryID strin
 }
 
 // TrackMemoryRetrievalBatch records multiple memory retrieval events in a single transaction.
-func (s *SQLiteStorage) TrackMemoryRetrievalBatch(ctx context.Context, retrievals []MemoryRetrieval, query string) error {
+func (s *SQLiteStorage) TrackMemoryRetrievalBatch(ctx context.Context, retrievals []MemoryRetrieval, query string) (retErr error) {
 	if len(retrievals) == 0 {
 		return nil
 	}
@@ -1901,7 +1909,7 @@ func (s *SQLiteStorage) TrackMemoryRetrievalBatch(ctx context.Context, retrieval
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	// Prepare statements for batch operations
 	stmtStats, err := tx.PrepareContext(ctx, `
@@ -1914,7 +1922,7 @@ func (s *SQLiteStorage) TrackMemoryRetrievalBatch(ctx context.Context, retrieval
 	if err != nil {
 		return fmt.Errorf("failed to prepare stats statement: %w", err)
 	}
-	defer stmtStats.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close stats statement", stmtStats.Close) }()
 
 	stmtLog, err := tx.PrepareContext(ctx, `
 		INSERT INTO retrieval_log (memory_id, query, score)
@@ -1923,7 +1931,7 @@ func (s *SQLiteStorage) TrackMemoryRetrievalBatch(ctx context.Context, retrieval
 	if err != nil {
 		return fmt.Errorf("failed to prepare log statement: %w", err)
 	}
-	defer stmtLog.Close()
+	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close log statement", stmtLog.Close) }()
 
 	for _, r := range retrievals {
 		if _, err := stmtStats.ExecContext(ctx, r.MemoryID); err != nil {
@@ -1934,6 +1942,12 @@ func (s *SQLiteStorage) TrackMemoryRetrievalBatch(ctx context.Context, retrieval
 		}
 	}
 
+	if err := stmtLog.Close(); err != nil {
+		return fmt.Errorf("failed to close log statement: %w", err)
+	}
+	if err := stmtStats.Close(); err != nil {
+		return fmt.Errorf("failed to close stats statement: %w", err)
+	}
 	return tx.Commit()
 }
 
@@ -2007,7 +2021,7 @@ func (s *SQLiteStorage) GetAllMemoryStats(ctx context.Context) ([]RetrievalStats
 	if err != nil {
 		return nil, fmt.Errorf("failed to query memory stats: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []RetrievalStats
 	for rows.Next() {
@@ -2074,7 +2088,7 @@ func (s *SQLiteStorage) GetMemoryRetrievalHistory(ctx context.Context, memoryID 
 	if err != nil {
 		return nil, fmt.Errorf("failed to query retrieval history: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
 
 	var results []RetrievalLogEntry
 	for rows.Next() {
