@@ -67,7 +67,9 @@ func TestSearchMissingIndexAXIErrorCarriesHelp(t *testing.T) {
 		var sb strings.Builder
 		f := output.New(false, false, &sb)
 		f.AXI = axi
-		f.PrintError(err)
+		if _, writeErr := f.PrintError(err); writeErr != nil {
+			t.Fatalf("PrintError: %v", writeErr)
+		}
 		if got := strings.Contains(sb.String(), "llm-semantic index <path>"); got != want {
 			t.Errorf("axi=%v: help present = %v, want %v:\n%s", axi, got, want, sb.String())
 		}
@@ -84,7 +86,9 @@ func TestIndexStatusMissingIndexAXIErrorCarriesHelp(t *testing.T) {
 	var sb strings.Builder
 	f := output.New(false, false, &sb)
 	f.AXI = true
-	f.PrintError(err)
+	if _, writeErr := f.PrintError(err); writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
 	if !strings.Contains(sb.String(), "help[") {
 		t.Errorf("no help in --axi error:\n%s", sb.String())
 	}

@@ -138,7 +138,11 @@ func TestAXIErrorStillReturnsTheClassifiedExitCode(t *testing.T) {
 	buf := new(bytes.Buffer)
 	f := New(false, false, buf)
 	f.AXI = true
-	if got := f.PrintError(errors.New("unknown flag: --bogus")); got != int(goaxi.ExitUsage) {
+	got, writeErr := f.PrintError(errors.New("unknown flag: --bogus"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
+	if got != int(goaxi.ExitUsage) {
 		t.Errorf("PrintError = %d, want %d", got, int(goaxi.ExitUsage))
 	}
 	if strings.ContainsRune(buf.String(), '{') {

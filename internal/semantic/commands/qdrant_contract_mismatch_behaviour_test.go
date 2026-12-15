@@ -178,7 +178,11 @@ func TestSearchQdrantContractMismatchFailsInEveryFormat(t *testing.T) {
 			// resolved mode, so the assertion covers what a user sees.
 			var sb strings.Builder
 			f := output.New(GlobalJSONOutput, GlobalMinOutput, &sb)
-			if code := f.PrintError(err); code != 1 {
+			code, writeErr := f.PrintError(err)
+			if writeErr != nil {
+				t.Fatalf("PrintError: %v", writeErr)
+			}
+			if code != 1 {
 				t.Errorf("PrintError exit code %d, want 1", code)
 			}
 			rendered := sb.String()
