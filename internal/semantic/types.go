@@ -1,9 +1,16 @@
 package semantic
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -90,6 +97,7 @@ type Chunk struct {
 	FileMtime   int64     `json:"file_mtime,omitempty"`   // Unix timestamp of file modification time
 	EmbedText   string    `json:"-"`                      // Transient: enriched text for embedding (not stored in DB)
 	ContentHash string    `json:"content_hash,omitempty"` // SHA256 of Content for diff-based re-indexing
+	Sym         string    `json:"sym,omitempty"`          // Stable symbol identity, assigned at index time
 }
 
 // GenerateID creates a deterministic ID from the chunk's file, name and start position.
@@ -97,6 +105,78 @@ func (c *Chunk) GenerateID() string {
 	data := fmt.Sprintf("%s:%s:%d:%d", c.FilePath, c.Name, c.StartLine, c.StartCol)
 	hash := sha256.Sum256([]byte(data))
 	return fmt.Sprintf("%x", hash[:8])
+}
+
+type symbolIdentity struct {
+	filePath string
+	name     string
+	kind     string
+	receiver string
+}
+
+func (c *Chunk) symbolIdentity() symbolIdentity {
+	return symbolIdentity{
+		filePath: c.FilePath,
+		name:     c.Name,
+		kind:     c.Type.String(),
+		receiver: receiverTypeFromSignature(c.Signature),
+	}
+}
+
+// GenerateSym creates a stable symbol ID from identity fields and a one-based
+// ordinal among declarations with the same identity.
+func (c *Chunk) GenerateSym(ordinal int) string {
+	identity := c.symbolIdentity()
+	hash := sha256.New()
+	for _, value := range []string{identity.filePath, identity.name, identity.kind, identity.receiver} {
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], uint64(len(value)))
+		_, _ = hash.Write(size[:])
+		_, _ = hash.Write([]byte(value))
+	}
+	var encodedOrdinal [8]byte
+	binary.BigEndian.PutUint64(encodedOrdinal[:], uint64(ordinal))
+	_, _ = hash.Write(encodedOrdinal[:])
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
+func receiverTypeFromSignature(signature string) string {
+	if !strings.HasPrefix(strings.TrimSpace(signature), "func ") {
+		return ""
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "", "package generated\n"+signature, 0)
+	if err != nil || len(file.Decls) != 1 {
+		return ""
+	}
+	declaration, ok := file.Decls[0].(*ast.FuncDecl)
+	if !ok || declaration.Recv == nil || len(declaration.Recv.List) != 1 {
+		return ""
+	}
+	var receiver bytes.Buffer
+	if err := printer.Fprint(&receiver, token.NewFileSet(), declaration.Recv.List[0].Type); err != nil {
+		return ""
+	}
+	return receiver.String()
+}
+
+func assignSymbolIDs(chunks []Chunk) {
+	groups := make(map[symbolIdentity][]int)
+	for i := range chunks {
+		identity := chunks[i].symbolIdentity()
+		groups[identity] = append(groups[identity], i)
+	}
+	for _, indexes := range groups {
+		sort.SliceStable(indexes, func(i, j int) bool {
+			left, right := chunks[indexes[i]], chunks[indexes[j]]
+			if left.StartLine != right.StartLine {
+				return left.StartLine < right.StartLine
+			}
+			return left.StartCol < right.StartCol
+		})
+		for ordinal, index := range indexes {
+			chunks[index].Sym = chunks[index].GenerateSym(ordinal + 1)
+		}
+	}
 }
 
 // ComputeContentHash returns the SHA256 hex digest of the chunk's Content field.

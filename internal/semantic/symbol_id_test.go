@@ -23,8 +23,8 @@ func storedChunksNamed(t *testing.T, storage Storage, name string) []Chunk {
 	return matches
 }
 
-// Defends the stable symbol ID through the real index-update path: neither the
-// changed body nor the two-line move may change the method's stored sym.
+// Defends the stable symbol ID through a real forced reindex: neither the
+// changed body nor the declaration's move may change the method's stored sym.
 func TestIndexManager_SymbolIDSurvivesBodyEdit(t *testing.T) {
 	for name, newBackend := range chunkingBackends() {
 		t.Run(name, func(t *testing.T) {
@@ -42,10 +42,10 @@ func (s *Server) Handle() int {
 
 type Server struct{}
 
-// Handle answers a request.
-// Another comment moves the declaration without changing its identity.
+const answer = 2
+
 func (s *Server) Handle() int {
-	return 2
+	return answer
 }
 `
 			if err := os.WriteFile(path, []byte(v1), 0644); err != nil {
@@ -65,8 +65,8 @@ func (s *Server) Handle() int {
 			if err := os.WriteFile(path, []byte(v2), 0644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := manager.Update(ctx, dir, UpdateOptions{}); err != nil {
-				t.Fatalf("Update() error = %v", err)
+			if _, err := manager.Index(ctx, dir, IndexOptions{Force: true}); err != nil {
+				t.Fatalf("Index(--force) error = %v", err)
 			}
 			after := storedChunksNamed(t, backend.storage, "Handle")
 			if len(after) != 1 {
@@ -137,6 +137,21 @@ func TestAssignSymbolIDsScopesDuplicateOrdinalByReceiver(t *testing.T) {
 	}
 }
 
+// Defends source-order ordinals independently of chunker return order: the
+// earlier declaration must retain ordinal one when the slice is reversed.
+func TestAssignSymbolIDsOrdersDuplicatesBySourcePosition(t *testing.T) {
+	ordered := []Chunk{
+		{FilePath: "a.go", Name: "Duplicate", Type: ChunkFunction, StartLine: 10},
+		{FilePath: "a.go", Name: "Duplicate", Type: ChunkFunction, StartLine: 20},
+	}
+	reversed := []Chunk{ordered[1], ordered[0]}
+	assignSymbolIDs(ordered)
+	assignSymbolIDs(reversed)
+	if reversed[0].Sym != ordered[1].Sym || reversed[1].Sym != ordered[0].Sym {
+		t.Errorf("reversed declarations got syms %q and %q, want %q and %q", reversed[0].Sym, reversed[1].Sym, ordered[1].Sym, ordered[0].Sym)
+	}
+}
+
 // Defends the unambiguous field encoding: concatenating these path/name pairs
 // without boundaries would collide even though they name different symbols.
 func TestAssignSymbolIDsFieldBoundariesCannotCollide(t *testing.T) {
@@ -147,6 +162,51 @@ func TestAssignSymbolIDsFieldBoundariesCannotCollide(t *testing.T) {
 	assignSymbolIDs(chunks)
 	if chunks[0].Sym == chunks[1].Sym {
 		t.Errorf("different path/name tuples share sym %q", chunks[0].Sym)
+	}
+}
+
+// Defends sym through every SQLite chunk read path this change touches, and
+// through in-place update, so no caller reconstructs a chunk without its ID.
+func TestSQLiteStorage_SymbolIDRoundTrip(t *testing.T) {
+	storage := newFileStorage(t)
+	ctx := context.Background()
+	chunk := Chunk{ID: "one", FilePath: "a.go", Name: "One", Type: ChunkFunction, Content: "func One() {}", Sym: "stable-one"}
+	embedding := []float32{1, 0, 0, 0}
+	if err := storage.Create(ctx, chunk, embedding); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	read, err := storage.Read(ctx, chunk.ID)
+	if err != nil {
+		t.Fatalf("Read() error = %v", err)
+	}
+	if read.Sym != chunk.Sym {
+		t.Errorf("Read().Sym = %q, want %q", read.Sym, chunk.Sym)
+	}
+	vectorResults, err := storage.Search(ctx, embedding, SearchOptions{})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if len(vectorResults) != 1 || vectorResults[0].Chunk.Sym != chunk.Sym {
+		t.Errorf("Search() results = %+v, want one result with sym %q", vectorResults, chunk.Sym)
+	}
+	lexicalResults, err := storage.LexicalSearch(ctx, "One", LexicalSearchOptions{})
+	if err != nil {
+		t.Fatalf("LexicalSearch() error = %v", err)
+	}
+	if len(lexicalResults) != 1 || lexicalResults[0].Chunk.Sym != chunk.Sym {
+		t.Errorf("LexicalSearch() results = %+v, want one result with sym %q", lexicalResults, chunk.Sym)
+	}
+
+	chunk.Sym = "updated-one"
+	if err := storage.Update(ctx, chunk, embedding); err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	read, err = storage.Read(ctx, chunk.ID)
+	if err != nil {
+		t.Fatalf("Read() after Update error = %v", err)
+	}
+	if read.Sym != chunk.Sym {
+		t.Errorf("Read().Sym after Update = %q, want %q", read.Sym, chunk.Sym)
 	}
 }
 

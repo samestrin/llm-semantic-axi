@@ -688,11 +688,18 @@ func (m *IndexManager) chunkFile(filePath string) ([]Chunk, string, FallbackReas
 // chunkWithFallback chunks content, and reports why the chunker had to fall
 // back to text windows, if it did. Only a FallbackChunker can say so.
 func chunkWithFallback(chunker Chunker, path string, content []byte) ([]Chunk, FallbackReason, error) {
+	var chunks []Chunk
+	var reason FallbackReason
+	var err error
 	if fc, ok := chunker.(FallbackChunker); ok {
-		return fc.ChunkWithFallback(path, content)
+		chunks, reason, err = fc.ChunkWithFallback(path, content)
+	} else {
+		chunks, err = chunker.Chunk(path, content)
 	}
-	chunks, err := chunker.Chunk(path, content)
-	return chunks, FallbackNone, err
+	if err == nil {
+		assignSymbolIDs(chunks)
+	}
+	return chunks, reason, err
 }
 
 // addFallback records a file that was chunked as text windows, and why.

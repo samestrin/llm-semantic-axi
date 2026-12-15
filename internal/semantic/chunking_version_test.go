@@ -132,6 +132,7 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	// source, which raises it to 8 (Epic 60 T1). Recording receiver calls
 	// (obj.f()) as calls_by_name adds refs for unchanged JavaScript,
 	// TypeScript, Python and Rust source, which raises it to 9 (Epic 28.2 T2).
+	// Storing a stable symbol ID on every chunk raises it to 10 (Epic 30 T1).
 	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 10 {
 		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 10", GotreesitterVersion, CurrentChunkingVersion)
 	}
@@ -152,7 +153,9 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 // version 8 bump, a version 7 index would keep the open-tag-only PHP windows Epic 60 T1
 // stops producing for unchanged PHP files; without the version 9 bump, a version 8
 // index would never gain the calls_by_name refs Epic 28.2 T2 records for unchanged
-// files, so callers would answer an empty name-match list that reads as "none".
+// files, so callers would answer an empty name-match list that reads as "none";
+// without the version 10 bump, a version 9 index would keep returning empty sym values
+// for every unchanged file instead of the stable symbol IDs Epic 30 T1 stores.
 func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 	olds := []struct {
 		name   string

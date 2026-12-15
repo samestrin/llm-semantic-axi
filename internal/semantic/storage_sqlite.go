@@ -77,6 +77,7 @@ func (s *SQLiteStorage) initSchema() error {
 		file_path TEXT NOT NULL,
 		type TEXT NOT NULL,
 		name TEXT NOT NULL,
+		sym TEXT,
 		signature TEXT,
 		content TEXT,
 		start_line INTEGER,
@@ -149,6 +150,11 @@ func (s *SQLiteStorage) initSchema() error {
 
 	// Migrate existing databases: add content_hash column to chunks table if missing
 	if err := s.migrateContentHashColumn(); err != nil {
+		return err
+	}
+
+	// Migrate existing databases: add sym column to chunks table if missing
+	if err := migrateSymColumn(s.db); err != nil {
 		return err
 	}
 
@@ -231,6 +237,25 @@ func (s *SQLiteStorage) migrateContentHashColumn() error {
 		}
 	}
 
+	return nil
+}
+
+func migrateSymColumn(db *sql.DB) error {
+	var count int
+	if err := db.QueryRow(`
+		SELECT COUNT(*) FROM pragma_table_info('chunks')
+		WHERE name = 'sym'
+	`).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.Exec(`ALTER TABLE chunks ADD COLUMN sym TEXT`); err != nil {
+			return fmt.Errorf("failed to add sym column: %w", err)
+		}
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_chunks_sym ON chunks(sym)`); err != nil {
+		return fmt.Errorf("failed to create sym index: %w", err)
+	}
 	return nil
 }
 
@@ -447,9 +472,9 @@ func (s *SQLiteStorage) Create(ctx context.Context, chunk Chunk, embedding []flo
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO chunks (id, file_path, type, name, signature, content, start_line, end_line, language, domain, embedding, file_mtime, content_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, chunk.ID, chunk.FilePath, chunk.Type.String(), chunk.Name, chunk.Signature,
+		INSERT INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, domain, embedding, file_mtime, content_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, chunk.ID, chunk.FilePath, chunk.Type.String(), chunk.Name, nullableString(chunk.Sym), chunk.Signature,
 		chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language, domain, embeddingBytes,
 		nullableInt64(chunk.FileMtime), nullableString(chunk.ContentHash))
 
@@ -479,8 +504,8 @@ func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbed
 	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO chunks (id, file_path, type, name, signature, content, start_line, end_line, language, domain, embedding, file_mtime, content_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, domain, embedding, file_mtime, content_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -501,7 +526,7 @@ func (s *SQLiteStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbed
 
 		_, err = stmt.ExecContext(ctx,
 			cwe.Chunk.ID, cwe.Chunk.FilePath, cwe.Chunk.Type.String(), cwe.Chunk.Name,
-			cwe.Chunk.Signature, cwe.Chunk.Content, cwe.Chunk.StartLine, cwe.Chunk.EndLine,
+			nullableString(cwe.Chunk.Sym), cwe.Chunk.Signature, cwe.Chunk.Content, cwe.Chunk.StartLine, cwe.Chunk.EndLine,
 			cwe.Chunk.Language, domain, embeddingBytes, nullableInt64(cwe.Chunk.FileMtime),
 			nullableString(cwe.Chunk.ContentHash))
 		if err != nil {
@@ -531,9 +556,9 @@ func (s *SQLiteStorage) Read(ctx context.Context, id string) (*Chunk, error) {
 	var typeStr string
 
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, file_path, type, name, signature, content, start_line, end_line, language, COALESCE(domain, 'code')
+		SELECT id, file_path, type, name, COALESCE(sym, ''), signature, content, start_line, end_line, language, COALESCE(domain, 'code')
 		FROM chunks WHERE id = ?
-	`, id).Scan(&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name, &chunk.Signature,
+	`, id).Scan(&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name, &chunk.Sym, &chunk.Signature,
 		&chunk.Content, &chunk.StartLine, &chunk.EndLine, &chunk.Language, &chunk.Domain)
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -569,11 +594,11 @@ func (s *SQLiteStorage) Update(ctx context.Context, chunk Chunk, embedding []flo
 
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE chunks SET
-			file_path = ?, type = ?, name = ?, signature = ?, content = ?,
+			file_path = ?, type = ?, name = ?, sym = ?, signature = ?, content = ?,
 			start_line = ?, end_line = ?, language = ?, embedding = ?,
 			file_mtime = ?, domain = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
-	`, chunk.FilePath, chunk.Type.String(), chunk.Name, chunk.Signature,
+	`, chunk.FilePath, chunk.Type.String(), chunk.Name, nullableString(chunk.Sym), chunk.Signature,
 		chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language, embeddingBytes,
 		chunk.FileMtime, domain, chunk.ID)
 
@@ -707,7 +732,7 @@ func (s *SQLiteStorage) List(ctx context.Context, opts ListOptions) ([]Chunk, er
 		return nil, ErrStorageClosed
 	}
 
-	query := `SELECT id, file_path, type, name, signature, content, start_line, end_line, language, COALESCE(domain, 'code') FROM chunks WHERE 1=1`
+	query := `SELECT id, file_path, type, name, COALESCE(sym, ''), signature, content, start_line, end_line, language, COALESCE(domain, 'code') FROM chunks WHERE 1=1`
 	args := []interface{}{}
 
 	if opts.FilePath != "" {
@@ -744,7 +769,7 @@ func (s *SQLiteStorage) List(ctx context.Context, opts ListOptions) ([]Chunk, er
 		var typeStr string
 
 		if err := rows.Scan(&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name,
-			&chunk.Signature, &chunk.Content, &chunk.StartLine, &chunk.EndLine, &chunk.Language, &chunk.Domain); err != nil {
+			&chunk.Sym, &chunk.Signature, &chunk.Content, &chunk.StartLine, &chunk.EndLine, &chunk.Language, &chunk.Domain); err != nil {
 			return nil, fmt.Errorf("failed to scan chunk: %w", err)
 		}
 
@@ -766,7 +791,7 @@ func (s *SQLiteStorage) Search(ctx context.Context, queryEmbedding []float32, op
 
 	// For now, we do brute-force cosine similarity search
 	// In production, consider using sqlite-vss or FAISS
-	query := `SELECT id, file_path, type, name, signature, content, start_line, end_line, language, COALESCE(domain, 'code'), embedding, file_mtime FROM chunks WHERE 1=1`
+	query := `SELECT id, file_path, type, name, COALESCE(sym, ''), signature, content, start_line, end_line, language, COALESCE(domain, 'code'), embedding, file_mtime FROM chunks WHERE 1=1`
 	args := []interface{}{}
 
 	if opts.Type != "" {
@@ -802,7 +827,7 @@ func (s *SQLiteStorage) Search(ctx context.Context, queryEmbedding []float32, op
 		var fileMtime sql.NullInt64
 
 		if err := rows.Scan(&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name,
-			&chunk.Signature, &chunk.Content, &chunk.StartLine, &chunk.EndLine,
+			&chunk.Sym, &chunk.Signature, &chunk.Content, &chunk.StartLine, &chunk.EndLine,
 			&chunk.Language, &chunk.Domain, &embeddingBytes, &fileMtime); err != nil {
 			return nil, fmt.Errorf("failed to scan chunk: %w", err)
 		}

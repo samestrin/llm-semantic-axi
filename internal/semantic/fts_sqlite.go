@@ -228,7 +228,7 @@ func (s *SQLiteStorage) LexicalSearch(ctx context.Context, query string, opts Le
 	// Build the query with optional filters
 	// Join with chunks table to get full chunk info and apply filters
 	sqlQuery := `
-		SELECT c.id, c.file_path, c.type, c.name, c.signature, c.content,
+		SELECT c.id, c.file_path, c.type, c.name, COALESCE(c.sym, ''), c.signature, c.content,
 		       c.start_line, c.end_line, c.language, bm25(chunks_fts) as score
 		FROM chunks_fts f
 		JOIN chunks c ON c.rowid = f.rowid
@@ -266,7 +266,7 @@ func (s *SQLiteStorage) LexicalSearch(ctx context.Context, query string, opts Le
 		var bm25Score float64
 
 		if err := rows.Scan(
-			&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name, &chunk.Signature,
+			&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name, &chunk.Sym, &chunk.Signature,
 			&chunk.Content, &chunk.StartLine, &chunk.EndLine, &chunk.Language, &bm25Score,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan result: %w", err)
