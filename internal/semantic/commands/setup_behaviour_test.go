@@ -171,9 +171,13 @@ func TestSetupDryRunWritesNothing(t *testing.T) {
 func TestSetupDryRunWithExistingSettingsLeavesBytes(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".claude", "settings.json")
-	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	orig := []byte(`{"model":"x"}`)
-	os.WriteFile(p, orig, 0o644)
+	if err := os.WriteFile(p, orig, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := runSetup(&bytes.Buffer{}, dir, setupOptions{dryRun: true}); err != nil {
 		t.Fatal(err)
@@ -189,9 +193,13 @@ func TestSetupDryRunWithExistingSettingsLeavesBytes(t *testing.T) {
 func TestSetupRefusesUnparseableSettings(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".claude", "settings.json")
-	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	orig := []byte(`{ not json`)
-	os.WriteFile(p, orig, 0o644)
+	if err := os.WriteFile(p, orig, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := runSetup(&bytes.Buffer{}, dir, setupOptions{}); err == nil {
 		t.Fatal("expected an error for invalid settings JSON")
@@ -208,8 +216,12 @@ func TestSetupRefusesWrongShapedHooks(t *testing.T) {
 	for _, body := range []string{`{"hooks":"nope"}`, `{"hooks":{"SessionStart":"nope"}}`, `[]`} {
 		dir := t.TempDir()
 		p := filepath.Join(dir, ".claude", "settings.json")
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		os.WriteFile(p, []byte(body), 0o644)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		if err := runSetup(&bytes.Buffer{}, dir, setupOptions{}); err == nil {
 			t.Errorf("%s: expected an error", body)
 		}
@@ -225,8 +237,12 @@ func TestSetupRefusesWrongShapedHooks(t *testing.T) {
 func TestSetupRewritesStaleSkill(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".claude", "skills", "llm-semantic", "SKILL.md")
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	os.WriteFile(p, []byte("old"), 0o644)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	var out bytes.Buffer
 	if err := runSetup(&out, dir, setupOptions{}); err != nil {
@@ -263,8 +279,12 @@ func TestSetupCmdRegistered(t *testing.T) {
 func TestSetupRefusesNullSettings(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".claude", "settings.json")
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	os.WriteFile(p, []byte("null"), 0o644)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("null"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := runSetup(&bytes.Buffer{}, dir, setupOptions{}); err == nil {
 		t.Fatal("expected an error for null settings")
 	}
@@ -278,8 +298,12 @@ func TestSetupRefusesNullSettings(t *testing.T) {
 func TestSetupMergeKeepsLargeIntegers(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".claude", "settings.json")
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	os.WriteFile(p, []byte(`{"someId": 9007199254740993}`), 0o644)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"someId": 9007199254740993}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := runSetup(&bytes.Buffer{}, dir, setupOptions{}); err != nil {
 		t.Fatal(err)
 	}

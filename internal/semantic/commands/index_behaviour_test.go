@@ -55,7 +55,11 @@ func TestRunIndexWritesADatabaseAndReportsWhatItIndexed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	stats, err := storage.Stats(context.Background())
 	if err != nil {
 		t.Fatalf("Stats: %v", err)
@@ -166,7 +170,11 @@ func indexedFiles(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	files, err := storage.ListIndexedFiles(context.Background())
 	if err != nil {
 		t.Fatalf("ListIndexedFiles: %v", err)
@@ -331,7 +339,11 @@ func TestRunIndexRefusesWhenAnotherRunHoldsTheLock(t *testing.T) {
 	if err := held.Lock(time.Second); err != nil {
 		t.Fatalf("could not take the lock the test needs to hold: %v", err)
 	}
-	defer held.Unlock()
+	defer func() {
+		if err := held.Unlock(); err != nil {
+			t.Errorf("unlock held: %v", err)
+		}
+	}()
 
 	saved := indexLockTimeout
 	indexLockTimeout = 200 * time.Millisecond
@@ -371,7 +383,11 @@ func TestRunCalibrationStoresThresholdsOnAFreshIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	meta, err := storage.GetCalibrationMetadata(context.Background())
 	if err != nil {
 		t.Fatalf("GetCalibrationMetadata: %v", err)
@@ -548,7 +564,11 @@ func TestCreateStorageOpensSQLiteAtTheGivenPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("createStorage: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("createStorage did not create %s: %v", path, err)

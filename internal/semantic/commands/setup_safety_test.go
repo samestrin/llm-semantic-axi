@@ -29,8 +29,12 @@ func TestSetupRefusesTrailingJSON(t *testing.T) {
 	for _, body := range []string{"{\"a\":1}\n{\"b\":2}\n", `{"a":1} trailing`, `{"a":1}]`} {
 		dir := t.TempDir()
 		p := filepath.Join(dir, ".claude", "settings.json")
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		os.WriteFile(p, []byte(body), 0o644)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 
 		err := runSetup(&bytes.Buffer{}, dir, setupOptions{})
 
@@ -72,7 +76,9 @@ func TestSetupRefusesSymlinkOutOfProject(t *testing.T) {
 		if l.file {
 			target = filepath.Join(outside, "settings.json")
 		}
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, l.link)), 0o755)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, l.link)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.Symlink(target, filepath.Join(dir, l.link)); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +96,9 @@ func TestSetupRefusesSymlinkOutOfProject(t *testing.T) {
 // an ordinary layout, not an escape, and keeps working.
 func TestSetupAllowsSymlinkInsideProject(t *testing.T) {
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "agent-config"), 0o755)
+	if err := os.MkdirAll(filepath.Join(dir, "agent-config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(filepath.Join(dir, "agent-config"), filepath.Join(dir, ".claude")); err != nil {
 		t.Fatal(err)
 	}

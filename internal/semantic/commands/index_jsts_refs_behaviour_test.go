@@ -42,7 +42,11 @@ func storedRefRows(t *testing.T, chunks []semantic.Chunk) []string {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	var rows []string
 	for _, c := range chunks {
 		refs, err := storage.GetRefs(context.Background(), c.ID)

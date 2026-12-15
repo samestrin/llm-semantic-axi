@@ -163,7 +163,9 @@ func TestIndexIsEmptySurfacesAStatsFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	storage.Close()
+	if err := storage.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := indexIsEmpty(context.Background(), storage); err == nil {
 		t.Error("a failed count over a closed index returned no error")

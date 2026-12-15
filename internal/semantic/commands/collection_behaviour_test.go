@@ -18,7 +18,11 @@ func chunkCount(t *testing.T) int {
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer storage.Close()
+	defer func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	}()
 	stats, err := storage.Stats(context.Background())
 	if err != nil {
 		t.Fatalf("Stats: %v", err)

@@ -18,7 +18,9 @@ func TestIndexRefusesHomeAndFilesystemRoot(t *testing.T) {
 		t.Run("index "+arg, func(t *testing.T) {
 			home := newWorkspace(t)
 			t.Setenv("HOME", home)
-			os.WriteFile("main.go", []byte("package main\n"), 0o644)
+			if err := os.WriteFile("main.go", []byte("package main\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			fe := newFakeEmbedder(t)
 			args := []string{"index", "--api-url", fe.URL}
 			if arg != "" {
@@ -50,7 +52,9 @@ func TestIndexRefusesHomeAndFilesystemRoot(t *testing.T) {
 func TestIndexAllowHomeIndexesHome(t *testing.T) {
 	home := newWorkspace(t)
 	t.Setenv("HOME", home)
-	os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644)
+	if err := os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	fe := newFakeEmbedder(t)
 
 	if err := executeRoot(t, "index", ".", "--allow-home", "--skip-calibration", "--api-url", fe.URL); err != nil {
@@ -65,9 +69,15 @@ func TestIndexAllowHomeIndexesHome(t *testing.T) {
 // not silently dropped.
 func TestIndexPlainReportsWithheldFiles(t *testing.T) {
 	newWorkspace(t)
-	os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644)
-	os.WriteFile("secrets.json", []byte(`{"k":"v"}`), 0o644)
-	os.WriteFile("blob.txt", []byte("a\x00b"), 0o644)
+	if err := os.WriteFile("main.go", []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("secrets.json", []byte(`{"k":"v"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("blob.txt", []byte("a\x00b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	fe := newFakeEmbedder(t)
 
 	var err error
