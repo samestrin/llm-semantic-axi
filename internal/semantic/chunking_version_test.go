@@ -132,8 +132,8 @@ func TestGotreesitterVersionMatchesGoMod(t *testing.T) {
 	// source, which raises it to 8 (Epic 60 T1). Recording receiver calls
 	// (obj.f()) as calls_by_name adds refs for unchanged JavaScript,
 	// TypeScript, Python and Rust source, which raises it to 9 (Epic 28.2 T2).
-	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 9 {
-		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 9", GotreesitterVersion, CurrentChunkingVersion)
+	if GotreesitterVersion != "v0.58.0" || CurrentChunkingVersion != 10 {
+		t.Errorf("GotreesitterVersion = %q, CurrentChunkingVersion = %d; want v0.58.0 at chunking version 10", GotreesitterVersion, CurrentChunkingVersion)
 	}
 }
 
@@ -167,6 +167,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 		{"v6", false, LastIndex{ChunkingVersion: 6, ParserVersion: "v0.58.0"}, "chunking version 6 (gotreesitter v0.58.0)"},
 		{"v7", false, LastIndex{ChunkingVersion: 7, ParserVersion: "v0.58.0"}, "chunking version 7 (gotreesitter v0.58.0)"},
 		{"v8", false, LastIndex{ChunkingVersion: 8, ParserVersion: "v0.58.0"}, "chunking version 8 (gotreesitter v0.58.0)"},
+		{"v9", false, LastIndex{ChunkingVersion: 9, ParserVersion: "v0.58.0"}, "chunking version 9 (gotreesitter v0.58.0)"},
 	}
 	for name, newBackend := range chunkingBackends() {
 		for _, old := range olds {
@@ -203,7 +204,7 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 					if !errors.Is(err, ErrChunkingVersionMismatch) {
 						t.Fatalf("shipped binary on a version %d index: error = %v, want ErrChunkingVersionMismatch", recorded, err)
 					}
-					for _, want := range []string{old.want, "version 9 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
+					for _, want := range []string{old.want, "version 10 (gotreesitter v0.58.0)", "llm-semantic index --force"} {
 						if !strings.Contains(err.Error(), want) {
 							t.Errorf("error %q does not name %q", err, want)
 						}
@@ -216,8 +217,8 @@ func TestIndexManager_ShippedBinaryRefusesAPreUpgradeIndex(t *testing.T) {
 				if _, err := shipped.Index(ctx, repo, IndexOptions{Force: true}); err != nil {
 					t.Fatalf("Index(--force) error = %v", err)
 				}
-				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 9 || got.ParserVersion != "v0.58.0" {
-					t.Errorf("after --force: record = %+v, want chunking version 9 and parser v0.58.0", *got)
+				if got := mustLastIndex(t, b.storage); got.ChunkingVersion != 10 || got.ParserVersion != "v0.58.0" {
+					t.Errorf("after --force: record = %+v, want chunking version 10 and parser v0.58.0", *got)
 				}
 			})
 		}
@@ -275,8 +276,34 @@ func TestCheckStaleness_ShippedBinaryReportsAVersion8IndexStale(t *testing.T) {
 			if s.State != StalenessStale || s.Reason != StalenessReasonChunkerChanged {
 				t.Fatalf("State = %q, Reason = %q; want stale, %q", s.State, s.Reason, StalenessReasonChunkerChanged)
 			}
-			if s.IndexedChunkingVersion != 8 || s.CurrentChunkingVersion != 9 || s.LegacyChunking {
-				t.Errorf("versions = indexed %d, current %d, legacy %v; want 8, 9, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking)
+			if s.IndexedChunkingVersion != 8 || s.CurrentChunkingVersion != 10 || s.LegacyChunking {
+				t.Errorf("versions = indexed %d, current %d, legacy %v; want 8, 10, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking)
+			}
+		})
+	}
+}
+
+// TestCheckStaleness_ShippedBinaryReportsAVersion9IndexStale defends the version 10
+// bump on the search side: a version 9 index has no stored symbol IDs, so it must
+// report chunker_changed rather than looking current while every sym reads empty.
+func TestCheckStaleness_ShippedBinaryReportsAVersion9IndexStale(t *testing.T) {
+	chunk := Chunk{ID: "c1", FilePath: "/a.go", Name: "a", Type: ChunkFunction, Language: "go", Content: "func a() {}"}
+	for name, newBackend := range chunkingBackends() {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := t.TempDir()
+			gitRun(t, repo, "init")
+			commitGoFile(t, repo, "one.go", "One")
+			b := newBackend(t)
+			mustCreate(t, b.storage, chunk)
+			mustSetLast(t, b.storage, LastIndex{Commit: gitHead(t, repo), IndexedAt: recordedIndexTime, Root: repo, ChunkingVersion: 9, ParserVersion: "v0.58.0"})
+
+			s := CheckStaleness(ctx, b.storage, repo)
+			if s.State != StalenessStale || s.Reason != StalenessReasonChunkerChanged {
+				t.Fatalf("State = %q, Reason = %q; want stale, %q", s.State, s.Reason, StalenessReasonChunkerChanged)
+			}
+			if s.IndexedChunkingVersion != 9 || s.CurrentChunkingVersion != 10 || s.LegacyChunking {
+				t.Errorf("versions = indexed %d, current %d, legacy %v; want 9, 10, false", s.IndexedChunkingVersion, s.CurrentChunkingVersion, s.LegacyChunking)
 			}
 		})
 	}
