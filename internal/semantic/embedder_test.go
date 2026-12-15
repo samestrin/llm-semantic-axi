@@ -19,7 +19,9 @@ func TestEmbedder_Embed(t *testing.T) {
 		// Parse request
 		body, _ := io.ReadAll(r.Body)
 		var req map[string]interface{}
-		json.Unmarshal(body, &req)
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 
 		// Return mock embedding
 		resp := map[string]interface{}{
@@ -38,7 +40,7 @@ func TestEmbedder_Embed(t *testing.T) {
 			},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -73,7 +75,9 @@ func TestEmbedder_EmbedBatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var req map[string]interface{}
-		json.Unmarshal(body, &req)
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 
 		// Get input - could be string or array
 		inputs, ok := req["input"].([]interface{})
@@ -98,7 +102,7 @@ func TestEmbedder_EmbedBatch(t *testing.T) {
 			"model":  "test-model",
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -162,7 +166,7 @@ func TestEmbedderConfig_WithAPIKey(t *testing.T) {
 				{"object": "embedding", "index": 0, "embedding": []float64{0.1, 0.2, 0.3, 0.4}},
 			},
 		}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -191,7 +195,7 @@ func TestEmbedder_Dimensions(t *testing.T) {
 				{"object": "embedding", "index": 0, "embedding": []float64{0.1, 0.2, 0.3, 0.4}},
 			},
 		}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -216,7 +220,7 @@ func TestEmbedder_Dimensions(t *testing.T) {
 func TestEmbedder_ServerError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`{"error": {"message": "server error"}}`))
+		_, _ = w.Write([]byte(`{"error": {"message": "server error"}}`))
 	}))
 	defer server.Close()
 

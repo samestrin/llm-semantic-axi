@@ -14,7 +14,7 @@ func newStatsIndex(t *testing.T) *LexicalIndex {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	t.Cleanup(func() { idx.Close() })
+	t.Cleanup(func() { _ = idx.Close() })
 	return idx
 }
 
@@ -374,7 +374,7 @@ func TestLexicalIndex_GetAllMemoryStats_Standalone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex() error = %v", err)
 	}
-	t.Cleanup(func() { idx.Close() })
+	t.Cleanup(func() { _ = idx.Close() })
 
 	if err := idx.TrackRetrieval("mem-1", "q", 0.5); err != nil {
 		t.Fatalf("TrackRetrieval() error = %v", err)
@@ -401,7 +401,7 @@ func TestLexicalIndex_GetAllMemoryStats_SharedWithSQLiteStorage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage() error = %v", err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { _ = st.Close() })
 	entry := MemoryEntry{ID: "mem-1", Question: "why?", Answer: "a", Status: "active", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z"}
 	if err := st.StoreMemory(context.Background(), entry, []float32{1, 0, 0, 0}); err != nil {
 		t.Fatalf("StoreMemory() error = %v", err)
@@ -411,7 +411,7 @@ func TestLexicalIndex_GetAllMemoryStats_SharedWithSQLiteStorage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLexicalIndex() error = %v", err)
 	}
-	t.Cleanup(func() { idx.Close() })
+	t.Cleanup(func() { _ = idx.Close() })
 	if err := idx.TrackRetrieval("mem-1", "q", 0.5); err != nil {
 		t.Fatalf("TrackRetrieval() error = %v", err)
 	}

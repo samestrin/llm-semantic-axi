@@ -230,7 +230,7 @@ func g() {
 	if err != nil {
 		t.Fatalf("query edges: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var got []goEdge
 	for rows.Next() {
 		var e goEdge

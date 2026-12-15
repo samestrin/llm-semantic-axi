@@ -21,7 +21,7 @@ func TestHuggingFaceEmbedder_Embed(t *testing.T) {
 
 		// Return mock embedding (HF returns [[embedding]] for single input)
 		resp := [][]float64{{0.1, 0.2, 0.3, 0.4}}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -48,7 +48,9 @@ func TestHuggingFaceEmbedder_EmbedBatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Parse request
 		var req huggingFaceRequest
-		json.NewDecoder(r.Body).Decode(&req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
 
 		// Return embeddings for each input
 		var embeddings [][]float64
@@ -61,7 +63,7 @@ func TestHuggingFaceEmbedder_EmbedBatch(t *testing.T) {
 			embeddings = [][]float64{{0.1, 0.2, 0.3, 0.4}}
 		}
 
-		json.NewEncoder(w).Encode(embeddings)
+		_ = json.NewEncoder(w).Encode(embeddings)
 	}))
 	defer server.Close()
 
@@ -124,7 +126,7 @@ func TestHuggingFaceEmbedder_ConfigValidation(t *testing.T) {
 func TestHuggingFaceEmbedder_ErrorHandling(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]string{
+		_ = json.NewEncoder(w).Encode(map[string]string{
 			"error": "Invalid token",
 		})
 	}))
@@ -149,7 +151,7 @@ func TestHuggingFaceEmbedder_ModelLoading(t *testing.T) {
 		if callCount == 1 {
 			// First call returns loading status
 			w.WriteHeader(http.StatusServiceUnavailable)
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"error":          "Model is loading",
 				"estimated_time": 20.0,
 			})
@@ -157,7 +159,7 @@ func TestHuggingFaceEmbedder_ModelLoading(t *testing.T) {
 		}
 		// Subsequent calls succeed
 		resp := [][]float64{{0.1, 0.2, 0.3}}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -177,7 +179,7 @@ func TestHuggingFaceEmbedder_ModelLoading(t *testing.T) {
 func TestHuggingFaceEmbedder_Dimensions(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := [][]float64{{0.1, 0.2, 0.3, 0.4, 0.5}}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -191,7 +193,9 @@ func TestHuggingFaceEmbedder_Dimensions(t *testing.T) {
 		t.Errorf("Initial Dimensions() = %d, want 0", embedder.Dimensions())
 	}
 
-	embedder.Embed(context.Background(), "test")
+	if _, err := embedder.Embed(context.Background(), "test"); err != nil {
+		t.Fatalf("Embed() error = %v", err)
+	}
 
 	// Dimensions should be set after first call
 	if embedder.Dimensions() != 5 {
@@ -223,7 +227,7 @@ func TestHuggingFaceEmbedder_NestedResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Return a 3D array (tokens x dimensions)
 		resp := [][][]float64{{{0.1, 0.2, 0.3, 0.4}}}
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 

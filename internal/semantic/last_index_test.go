@@ -99,7 +99,9 @@ func TestSQLiteStorage_LastIndexClosed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage() error = %v", err)
 	}
-	storage.Close()
+	if err := storage.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 	ctx := context.Background()
 
 	if _, err := storage.GetLastIndex(ctx); !errors.Is(err, ErrStorageClosed) {
@@ -482,7 +484,7 @@ func TestIndexManager_UnreadableFileLeavesLastIndex(t *testing.T) {
 	if err := os.Chmod(unreadable, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(unreadable, 0644) })
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0644) })
 
 	storage := newFileStorage(t)
 	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())

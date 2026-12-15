@@ -338,5 +338,5 @@ func createTestSQLiteStorage(t *testing.T) (*SQLiteStorage, func()) {
 	if err != nil {
 		t.Fatalf("Failed to create test storage: %v", err)
 	}
-	return storage, func() { storage.Close() }
+	return storage, func() { _ = storage.Close() }
 }

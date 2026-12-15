@@ -17,7 +17,7 @@ func TestRunCalibration_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	// Each chunk's content embeds to its own basis vector; the unrelated probe text
@@ -74,7 +74,7 @@ func TestRunCalibration_EmptyIndexIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	_, err = RunCalibration(context.Background(), storage, &tableEmbedder{fallback: []float32{1, 0, 0, 0}}, "m")
 	if !errors.Is(err, ErrEmptyIndex) {
@@ -89,7 +89,7 @@ func TestRunSelfMatchProbes_Errors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	embedder := &tableEmbedder{fallback: []float32{1, 0, 0, 0}}
 	ctx := context.Background()
@@ -111,7 +111,7 @@ func TestRunSelfMatchProbes_EmbedderFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	if err := storage.Create(ctx, Chunk{ID: "a", FilePath: "a.go", Name: "A", Type: ChunkFunction, Content: "x"}, []float32{1, 0, 0, 0}); err != nil {

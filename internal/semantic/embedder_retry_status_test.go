@@ -24,7 +24,7 @@ func TestEmbedderRetriesExhaustedReportTheLastStatus(t *testing.T) {
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		w.Write([]byte(`{"error":{"message":"model overloaded"}}`))
+		_, _ = w.Write([]byte(`{"error":{"message":"model overloaded"}}`))
 	}))
 	defer srv.Close()
 

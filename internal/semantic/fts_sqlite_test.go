@@ -14,7 +14,7 @@ func TestFTS5TableCreation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Verify chunks_fts table exists
 	var tableName string
@@ -77,7 +77,7 @@ func TestFTS5TriggerSync_Insert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -118,7 +118,7 @@ func TestFTS5TriggerSync_InsertBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	chunks := []ChunkWithEmbedding{
@@ -196,7 +196,7 @@ func TestFTS5TriggerSync_Update(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -263,7 +263,7 @@ func TestFTS5TriggerSync_Delete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -317,7 +317,7 @@ func TestFTS5TriggerSync_DeleteByFilePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	chunks := []ChunkWithEmbedding{
@@ -429,7 +429,9 @@ func TestFTS5Migration_ExistingDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to insert existing chunks: %v", err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 
 	// Now open with our storage which should migrate
 	// Note: This test uses :memory: so we need a different approach
@@ -438,7 +440,7 @@ func TestFTS5Migration_ExistingDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Insert existing chunks manually (simulating migration scenario)
 	ctx := context.Background()
@@ -496,7 +498,7 @@ func TestFTS5SpecialCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	testCases := []struct {
@@ -563,7 +565,7 @@ func TestFTS5EmptyContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -604,7 +606,7 @@ func TestFTS5UnicodeContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	chunk := Chunk{
@@ -641,7 +643,7 @@ func TestFTS5LargeContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -688,7 +690,7 @@ func TestFTS5ClearAndRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -755,7 +757,7 @@ func TestFTS5BM25Scoring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -817,7 +819,7 @@ func TestFTS5BM25Scoring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BM25 query failed: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []struct {
 		rowid int64
@@ -856,7 +858,7 @@ func TestMemoryFTS5TableCreation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Verify memory_fts table exists
 	var tableName string
@@ -887,7 +889,7 @@ func TestMemoryFTS5TriggerSync_Insert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	entry := NewMemoryEntry("How do we handle JWT rotation?", "Use short-lived tokens with refresh")
@@ -923,7 +925,7 @@ func TestMemoryFTS5TriggerSync_Update(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	entry := NewMemoryEntry("How do we handle authentication?", "Use OAuth2")
@@ -964,7 +966,7 @@ func TestMemoryFTS5TriggerSync_Delete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	entry := NewMemoryEntry("Database migration strategy", "Use flyway for schema versioning")
@@ -995,7 +997,7 @@ func TestMemoryFTS5TriggerSync_Upsert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	entry := NewMemoryEntry("API versioning approach", "Use URL path versioning /v1/")
@@ -1037,7 +1039,7 @@ func TestMemoryFTS5SpecialCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	// Store memory with special characters
@@ -1064,7 +1066,7 @@ func TestMemoryFTS5Backfill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Insert memory rows directly, bypassing triggers (simulating pre-FTS5 database)
 	embedding, _ := encodeEmbedding([]float32{0.1, 0.2, 0.3, 0.4})
@@ -1082,7 +1084,9 @@ func TestMemoryFTS5Backfill(t *testing.T) {
 
 	// Verify FTS is empty
 	var count int
-	storage.db.QueryRow(`SELECT COUNT(*) FROM memory_fts`).Scan(&count)
+	if err := storage.db.QueryRow(`SELECT COUNT(*) FROM memory_fts`).Scan(&count); err != nil {
+		t.Fatalf("count memory_fts: %v", err)
+	}
 	if count != 0 {
 		t.Fatalf("FTS should be empty after clear, got %d", count)
 	}
@@ -1093,13 +1097,17 @@ func TestMemoryFTS5Backfill(t *testing.T) {
 	}
 
 	// Verify backfill populated FTS
-	storage.db.QueryRow(`SELECT COUNT(*) FROM memory_fts`).Scan(&count)
+	if err := storage.db.QueryRow(`SELECT COUNT(*) FROM memory_fts`).Scan(&count); err != nil {
+		t.Fatalf("count memory_fts: %v", err)
+	}
 	if count != 1 {
 		t.Errorf("expected 1 FTS entry after backfill, got %d", count)
 	}
 
 	// Verify content is searchable
-	storage.db.QueryRow(`SELECT COUNT(*) FROM memory_fts WHERE memory_fts MATCH 'deployment'`).Scan(&count)
+	if err := storage.db.QueryRow(`SELECT COUNT(*) FROM memory_fts WHERE memory_fts MATCH 'deployment'`).Scan(&count); err != nil {
+		t.Fatalf("count memory_fts: %v", err)
+	}
 	if count != 1 {
 		t.Errorf("expected 1 FTS match for 'deployment' after backfill, got %d", count)
 	}
@@ -1123,7 +1131,7 @@ func TestLexicalSearchMemory_ExactMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	storeTestMemory(t, storage, "How do we handle JWT rotation?", "Use short-lived tokens", []string{"auth"})
@@ -1150,7 +1158,7 @@ func TestLexicalSearchMemory_AnswerContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	storeTestMemory(t, storage, "Database choice", "Use PostgreSQL with connection pooling via pgbouncer", nil)
@@ -1169,7 +1177,7 @@ func TestLexicalSearchMemory_BM25Ranking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	// Memory with "authentication" in both question and answer (more relevant)
@@ -1195,7 +1203,7 @@ func TestLexicalSearchMemory_StatusFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 	ctx := context.Background()
 
 	entry1 := storeTestMemory(t, storage, "Pending memory about caching", "Use Redis", nil)
@@ -1227,7 +1235,7 @@ func TestLexicalSearchMemory_TopKLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Store 5 memories all matching "testing"
 	for i := 0; i < 5; i++ {
@@ -1248,7 +1256,7 @@ func TestLexicalSearchMemory_NoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	storeTestMemory(t, storage, "Database choice", "Use PostgreSQL", nil)
 
@@ -1266,7 +1274,7 @@ func TestLexicalSearchMemory_EmptyQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	results, err := storage.LexicalSearchMemory(context.Background(), "", MemoryLexicalSearchOptions{TopK: 10})
 	if err != nil {
@@ -1282,7 +1290,7 @@ func TestSQLiteStorage_ImplementsMemoryLexicalSearcher(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Compile-time interface check
 	var _ MemoryLexicalSearcher = storage

@@ -12,7 +12,7 @@ func TestLexicalSearch_ExactMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -62,7 +62,7 @@ func TestLexicalSearch_PartialMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -143,7 +143,7 @@ func TestLexicalSearch_TypeFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -207,7 +207,7 @@ func TestLexicalSearch_PathFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -271,7 +271,7 @@ func TestLexicalSearch_NoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -311,7 +311,7 @@ func TestLexicalSearch_CaseInsensitive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -349,7 +349,7 @@ func TestLexicalSearch_BooleanOperators(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -423,7 +423,7 @@ func TestLexicalSearch_EmptyQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -454,7 +454,9 @@ func TestLexicalSearch_StorageClosed(t *testing.T) {
 	}
 
 	// Close the storage
-	storage.Close()
+	if err := storage.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 
 	ctx := context.Background()
 	opts := LexicalSearchOptions{TopK: 10}
@@ -472,7 +474,7 @@ func TestLexicalSearch_TopKLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 
@@ -518,7 +520,7 @@ func TestSQLiteStorage_ImplementsLexicalSearcher(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Verify it implements the LexicalSearcher interface
 	var _ LexicalSearcher = storage
@@ -532,7 +534,7 @@ func TestLexicalIndex_SearchDelegation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 
@@ -591,7 +593,7 @@ func TestLexicalIndex_SearchWithFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 
@@ -662,7 +664,7 @@ func TestLexicalIndex_EmptyIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	ctx := context.Background()
 
@@ -686,11 +688,13 @@ func TestLexicalIndex_EmptyQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 
 	// Add a chunk first
 	ctx := context.Background()
-	idx.IndexChunk(ctx, Chunk{ID: "test", FilePath: "/test.go", Name: "test", Type: ChunkFunction, Content: "test"})
+	if err := idx.IndexChunk(ctx, Chunk{ID: "test", FilePath: "/test.go", Name: "test", Type: ChunkFunction, Content: "test"}); err != nil {
+		t.Fatalf("IndexChunk() error = %v", err)
+	}
 
 	results, err := idx.Search(ctx, "", LexicalSearchOptions{TopK: 10})
 	if err != nil {
@@ -710,7 +714,9 @@ func TestLexicalIndex_ClosedIndex(t *testing.T) {
 	}
 
 	// Close the index
-	idx.Close()
+	if err := idx.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 
 	ctx := context.Background()
 	_, err = idx.Search(ctx, "test", LexicalSearchOptions{TopK: 10})
@@ -729,13 +735,13 @@ func TestLexicalSearcher_InterfaceCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create SQLite storage: %v", err)
 	}
-	defer sqliteStorage.Close()
+	defer func() { _ = sqliteStorage.Close() }()
 
 	lexicalIdx, err := NewLexicalIndex(":memory:", 4)
 	if err != nil {
 		t.Fatalf("failed to create lexical index: %v", err)
 	}
-	defer lexicalIdx.Close()
+	defer func() { _ = lexicalIdx.Close() }()
 
 	// Add same chunk to both
 	chunk := Chunk{
@@ -808,7 +814,7 @@ func TestDualWrite_CreateSyncsToFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create a chunk
 	chunk := Chunk{
@@ -850,7 +856,7 @@ func TestDualWrite_CreateBatchSyncsToFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create a batch of chunks
 	chunks := []ChunkWithEmbedding{
@@ -913,7 +919,7 @@ func TestDualWrite_DeleteSyncsToFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create a chunk
 	chunk := Chunk{
@@ -964,7 +970,7 @@ func TestDualWrite_DeleteByFilePathSyncsToFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create chunks from different files
 	chunks := []ChunkWithEmbedding{
@@ -1048,7 +1054,7 @@ func TestDualWrite_ClearSyncsToFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create some chunks
 	chunks := []ChunkWithEmbedding{
@@ -1113,7 +1119,7 @@ func TestDualWrite_UpdateSyncsToFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	// Create a chunk
 	chunk := Chunk{

@@ -25,7 +25,7 @@ func newFileStorage(t *testing.T) *SQLiteStorage {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() { _ = storage.Close() })
 	return storage
 }
 
@@ -478,7 +478,7 @@ func TestIndexManager_UnreadableFileReportsProgress(t *testing.T) {
 	if err := os.Chmod(unreadable, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(unreadable, 0644) })
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0644) })
 
 	for _, path := range []struct {
 		name string

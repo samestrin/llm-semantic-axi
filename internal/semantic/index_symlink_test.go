@@ -16,14 +16,14 @@ func TestIndexStoresRefuseASymlinkedPath(t *testing.T) {
 		"sqlite": func(p string) error {
 			s, err := NewSQLiteStorage(p, 4)
 			if err == nil {
-				s.Close()
+				_ = s.Close()
 			}
 			return err
 		},
 		"lexical": func(p string) error {
 			l, err := NewLexicalIndex(p, 4)
 			if err == nil {
-				l.Close()
+				_ = l.Close()
 			}
 			return err
 		},
@@ -36,7 +36,9 @@ func TestIndexStoresRefuseASymlinkedPath(t *testing.T) {
 				t.Fatal(err)
 			}
 			db := filepath.Join(dir, ".index", "semantic.db")
-			os.MkdirAll(filepath.Dir(db), 0o755)
+			if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.Symlink(outside, db); err != nil {
 				t.Fatal(err)
 			}
@@ -60,7 +62,9 @@ func TestIndexStoresRefuseASymlinkedPath(t *testing.T) {
 		t.Run(name+"/wal", func(t *testing.T) {
 			dir := t.TempDir()
 			outside := filepath.Join(t.TempDir(), "victim")
-			os.WriteFile(outside, nil, 0o644)
+			if err := os.WriteFile(outside, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
 			db := filepath.Join(dir, "semantic.db")
 			if err := os.Symlink(outside, db+"-wal"); err != nil {
 				t.Fatal(err)

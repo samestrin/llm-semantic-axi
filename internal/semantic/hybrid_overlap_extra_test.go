@@ -293,7 +293,7 @@ func TestSQLiteStorage_ListFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create storage: %v", err)
 	}
-	defer storage.Close()
+	defer func() { _ = storage.Close() }()
 
 	ctx := context.Background()
 	seed := []Chunk{

@@ -363,7 +363,7 @@ func TestGoChunker_SameLineMethodsGetDistinctIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStorage: %v", err)
 	}
-	t.Cleanup(func() { storage.Close() })
+	t.Cleanup(func() { _ = storage.Close() })
 	factory := NewChunkerFactory()
 	factory.Register("go", chunker)
 	mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, factory)
