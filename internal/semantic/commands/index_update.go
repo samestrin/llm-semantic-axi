@@ -91,7 +91,7 @@ type updateOpts struct {
 	since      string
 }
 
-func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
+func runIndexUpdate(ctx context.Context, path string, opts updateOpts) (retErr error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("failed to resolve path: %w", err)
@@ -122,7 +122,7 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 		}
 		return nil
 	}
-	defer idxLock.Unlock()
+	defer unlockMutationIndex(idxLock, &retErr)
 
 	// Create embedder based on --embedder flag
 	embedder, err := createEmbedder()
@@ -145,7 +145,7 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open index: %w", err)
 	}
-	defer storage.Close()
+	defer closeMutationStorage(storage, &retErr)
 
 	// Create chunker factory with all language support
 	factory := semantic.NewChunkerFactory()
@@ -178,12 +178,10 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) error {
 	}
 
 	if useGit {
-		// Git-aware mode: only process files changed since the given ref
+		// Git-aware mode: only process files changed since the given ref. A
+		// missing git root falls through to the full scan below.
 		gitRoot, err := semantic.GitRepoRoot(absPath)
-		if err != nil {
-			// Fall back to full scan if we can't determine git root
-			useGit = false
-		} else {
+		if err == nil {
 			if !opts.jsonOutput && !GlobalAXIOutput {
 				fmt.Printf("Updating index for %s (git mode, since %s)...\n", absPath, opts.since)
 			}

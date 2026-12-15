@@ -209,7 +209,19 @@ var newIndexLock = func(indexPath, backend, collection string) indexLocker {
 	return semantic.NewIndexLock(indexPath, backend, collection)
 }
 
-func runIndex(ctx context.Context, path string, opts indexOpts) error {
+func unlockMutationIndex(lock indexLocker, retErr *error) {
+	if err := lock.Unlock(); err != nil && *retErr == nil {
+		*retErr = fmt.Errorf("failed to unlock index: %w", err)
+	}
+}
+
+func closeMutationStorage(storage semantic.Storage, retErr *error) {
+	if err := storage.Close(); err != nil && *retErr == nil {
+		*retErr = fmt.Errorf("failed to close storage: %w", err)
+	}
+}
+
+func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	// Resolve absolute path
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -234,7 +246,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	if err := idxLock.Lock(indexLockTimeout); err != nil {
 		return fmt.Errorf("another index operation is in progress: %w", err)
 	}
-	defer idxLock.Unlock()
+	defer unlockMutationIndex(idxLock, &retErr)
 
 	// Create embedder based on --embedder flag
 	embedder, err := createEmbedder()
@@ -266,7 +278,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to create storage: %w", err)
 	}
-	defer storage.Close()
+	defer closeMutationStorage(storage, &retErr)
 
 	// Create chunker factory with all language support
 	factory := semantic.NewChunkerFactory()

@@ -73,7 +73,7 @@ Without --force the command refuses and exits 1; it never prompts.`,
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&minOutput, "min", false, "Minimal output format")
 
-	cmd.MarkFlagRequired("profile")
+	_ = cmd.MarkFlagRequired("profile") // The flag is registered immediately above.
 
 	return cmd
 }
@@ -85,7 +85,7 @@ type collectionDeleteOpts struct {
 	minOutput  bool
 }
 
-func runCollectionDelete(ctx context.Context, opts collectionDeleteOpts) error {
+func runCollectionDelete(ctx context.Context, opts collectionDeleteOpts) (retErr error) {
 	// Never prompt (AXI principle 6). A prompt answered "n", or a closed stdin,
 	// used to return nil, so a delete that never happened exited 0.
 	if !opts.force {
@@ -126,7 +126,7 @@ func runCollectionDelete(ctx context.Context, opts collectionDeleteOpts) error {
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer storage.Close()
+	defer closeMutationStorage(storage, &retErr)
 
 	// Delete by domain
 	count, err := storage.DeleteByDomain(ctx, opts.domain)

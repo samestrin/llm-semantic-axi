@@ -282,7 +282,9 @@ func runSetup(w io.Writer, dir string, opts setupOptions) error {
 		if jsonMode {
 			results = append(results, map[string]string{"path": a.path, "status": status})
 		} else {
-			fmt.Fprintf(w, "%s %s\n", strings.ReplaceAll(status, "_", " "), a.path)
+			if _, err := fmt.Fprintf(w, "%s %s\n", strings.ReplaceAll(status, "_", " "), a.path); err != nil {
+				return err
+			}
 		}
 	}
 	if jsonMode {
@@ -485,10 +487,10 @@ var (
 func tomlCommentIndex(s string) int {
 	for i := 0; i < len(s); {
 		c := s[i]
-		switch {
-		case c == '#':
+		switch c {
+		case '#':
 			return i
-		case c == '"' || c == '\'':
+		case '"', '\'':
 			delim := strings.Repeat(string(c), 3)
 			if strings.HasPrefix(s[i:], delim) {
 				j := strings.Index(s[i+3:], delim)

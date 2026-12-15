@@ -203,37 +203,42 @@ func TestMutatingCommandsReturnStorageCloseErrors(t *testing.T) {
 // cannot be discarded while the command reports success.
 func TestIndexCommandsReturnUnlockErrors(t *testing.T) {
 	tests := []struct {
-		name string
-		run  func(*testing.T) error
+		name  string
+		setup func(*testing.T) func() error
 	}{
 		{
 			name: "index",
-			run: func(t *testing.T) error {
+			setup: func(t *testing.T) func() error {
 				dir := newWorkspace(t)
 				useEmbedder(t, newFakeEmbedder(t))
 				writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource)
-				return runIndex(context.Background(), ".", indexOpts{skipCalibration: true})
+				return func() error {
+					return runIndex(context.Background(), ".", indexOpts{skipCalibration: true})
+				}
 			},
 		},
 		{
 			name: "index update",
-			run: func(t *testing.T) error {
+			setup: func(t *testing.T) func() error {
 				dir := newWorkspace(t)
 				useEmbedder(t, newFakeEmbedder(t))
 				writeFile(t, filepath.Join(dir, "sample.go"), sampleGoSource)
 				if err := runIndex(context.Background(), ".", indexOpts{skipCalibration: true}); err != nil {
 					t.Fatalf("seed index: %v", err)
 				}
-				return runIndexUpdate(context.Background(), ".", updateOpts{noGit: true})
+				return func() error {
+					return runIndexUpdate(context.Background(), ".", updateOpts{noGit: true})
+				}
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			run := tt.setup(t)
 			withFailingIndexUnlock(t)
 			var err error
-			captureStdout(t, func() { err = tt.run(t) })
+			captureStdout(t, func() { err = run() })
 			if !errors.Is(err, errBoom) {
 				t.Errorf("operation returned %v after index unlock failed with %v", err, errBoom)
 			}

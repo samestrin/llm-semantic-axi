@@ -702,7 +702,11 @@ func TestPrintVersion_PrintsTheStampVerbatim(t *testing.T) {
 			t.Run(stamp+"/"+flag, func(t *testing.T) {
 				serverVersion = stamp
 				var out bytes.Buffer
-				if !printVersion([]string{flag}, &out) {
+				handled, err := printVersion([]string{flag}, &out)
+				if err != nil {
+					t.Fatalf("printVersion: %v", err)
+				}
+				if !handled {
 					t.Fatalf("printVersion did not handle %s", flag)
 				}
 				if out.String() != stamp+"\n" {
@@ -716,8 +720,11 @@ func TestPrintVersion_PrintsTheStampVerbatim(t *testing.T) {
 func TestPrintVersion_IgnoresOtherArguments(t *testing.T) {
 	// Without a version flag the server must start as before.
 	var out bytes.Buffer
-	if printVersion(nil, &out) || printVersion([]string{"serve"}, &out) || out.Len() != 0 {
-		t.Errorf("printVersion handled a non-version invocation: %q", out.String())
+	for _, args := range [][]string{nil, {"serve"}} {
+		handled, err := printVersion(args, &out)
+		if handled || err != nil || out.Len() != 0 {
+			t.Errorf("printVersion(%q) = (%v, %v), output %q", args, handled, err, out.String())
+		}
 	}
 }
 
