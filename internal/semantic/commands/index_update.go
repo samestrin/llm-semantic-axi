@@ -122,7 +122,8 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) (retErr e
 		}
 		return nil
 	}
-	defer unlockMutationIndex(idxLock, &retErr)
+	cleanup := &mutationCleanup{lock: idxLock}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Create embedder based on --embedder flag
 	embedder, err := createEmbedder()
@@ -145,7 +146,7 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) (retErr e
 	if err != nil {
 		return fmt.Errorf("failed to open index: %w", err)
 	}
-	defer closeMutationStorage(storage, &retErr)
+	cleanup.storage = storage
 
 	// Create chunker factory with all language support
 	factory := semantic.NewChunkerFactory()
@@ -192,6 +193,9 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) (retErr e
 			}
 			result.Mode = "git"
 
+			if err := cleanup.finish(); err != nil {
+				return err
+			}
 			return reportUpdateResult(result, opts.jsonOutput)
 		}
 	}
@@ -207,6 +211,9 @@ func runIndexUpdate(ctx context.Context, path string, opts updateOpts) (retErr e
 	}
 	result.Mode = "full"
 
+	if err := cleanup.finish(); err != nil {
+		return err
+	}
 	return reportUpdateResult(result, opts.jsonOutput)
 }
 

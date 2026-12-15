@@ -126,12 +126,17 @@ func runCollectionDelete(ctx context.Context, opts collectionDeleteOpts) (retErr
 	if err != nil {
 		return fmt.Errorf("failed to open storage: %w", err)
 	}
-	defer closeMutationStorage(storage, &retErr)
+	cleanup := &mutationCleanup{storage: storage}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Delete by domain
 	count, err := storage.DeleteByDomain(ctx, opts.domain)
 	if err != nil {
 		return fmt.Errorf("failed to delete domain: %w", err)
+	}
+
+	if err := cleanup.finish(); err != nil {
+		return err
 	}
 
 	// Output result

@@ -221,6 +221,33 @@ func closeMutationStorage(storage semantic.Storage, retErr *error) {
 	}
 }
 
+type mutationCleanup struct {
+	lock     indexLocker
+	storage  semantic.Storage
+	finished bool
+}
+
+func (c *mutationCleanup) finish() error {
+	if c.finished {
+		return nil
+	}
+	c.finished = true
+	var retErr error
+	if c.storage != nil {
+		closeMutationStorage(c.storage, &retErr)
+	}
+	if c.lock != nil {
+		unlockMutationIndex(c.lock, &retErr)
+	}
+	return retErr
+}
+
+func deferMutationCleanup(c *mutationCleanup, retErr *error) {
+	if err := c.finish(); err != nil && *retErr == nil {
+		*retErr = err
+	}
+}
+
 func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	// Resolve absolute path
 	absPath, err := filepath.Abs(path)
@@ -246,7 +273,8 @@ func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	if err := idxLock.Lock(indexLockTimeout); err != nil {
 		return fmt.Errorf("another index operation is in progress: %w", err)
 	}
-	defer unlockMutationIndex(idxLock, &retErr)
+	cleanup := &mutationCleanup{lock: idxLock}
+	defer deferMutationCleanup(cleanup, &retErr)
 
 	// Create embedder based on --embedder flag
 	embedder, err := createEmbedder()
@@ -278,7 +306,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	if err != nil {
 		return fmt.Errorf("failed to create storage: %w", err)
 	}
-	defer closeMutationStorage(storage, &retErr)
+	cleanup.storage = storage
 
 	// Create chunker factory with all language support
 	factory := semantic.NewChunkerFactory()
@@ -465,6 +493,13 @@ func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	if result.FilesSkipped > 0 {
 		failed = incompleteError("indexed", result.FilesProcessed, result.FilesSkipped)
 		failed = explainUnreachable(failed, result.Unreachable)
+	}
+
+	if err := cleanup.finish(); err != nil {
+		if failed == nil {
+			return err
+		}
+		failed = fmt.Errorf("%w; %w", failed, err)
 	}
 
 	// Output results
