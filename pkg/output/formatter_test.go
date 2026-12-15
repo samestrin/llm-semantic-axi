@@ -233,7 +233,9 @@ func TestFormatter_PrintLine(t *testing.T) {
 	var buf bytes.Buffer
 	f := New(false, false, &buf)
 
-	f.PrintLine("key", "value")
+	if err := f.PrintLine("key", "value"); err != nil {
+		t.Fatalf("PrintLine: %v", err)
+	}
 	if !strings.Contains(buf.String(), "key: value") {
 		t.Errorf("Expected 'key: value', got: %s", buf.String())
 	}
@@ -243,12 +245,16 @@ func TestFormatter_PrintLine_MinimalOmitsEmpty(t *testing.T) {
 	var buf bytes.Buffer
 	f := New(false, true, &buf)
 
-	f.PrintLine("key", "")
+	if err := f.PrintLine("key", ""); err != nil {
+		t.Fatalf("PrintLine: %v", err)
+	}
 	if buf.Len() > 0 {
 		t.Errorf("Expected empty output for empty value in minimal mode, got: %s", buf.String())
 	}
 
-	f.PrintLine("key", 0)
+	if err := f.PrintLine("key", 0); err != nil {
+		t.Fatalf("PrintLine: %v", err)
+	}
 	if buf.Len() > 0 {
 		t.Errorf("Expected empty output for zero value in minimal mode, got: %s", buf.String())
 	}

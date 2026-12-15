@@ -102,16 +102,17 @@ func (f *Formatter) printJSON(data interface{}) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(f.Writer, string(output))
+		_, err = fmt.Fprintln(f.Writer, string(output))
+		return err
 	} else {
 		// Pretty-printed JSON
 		output, err := json.MarshalIndent(data, "", "  ")
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(f.Writer, string(output))
+		_, err = fmt.Fprintln(f.Writer, string(output))
+		return err
 	}
-	return nil
 }
 
 // processForMinimalJSON converts a struct/map to use abbreviated keys and omit empty values.
@@ -123,7 +124,7 @@ func (f *Formatter) processForMinimalJSON(data interface{}) interface{} {
 	val := reflect.ValueOf(data)
 
 	// Handle pointers
-	if val.Kind() == reflect.Ptr {
+	if val.Kind() == reflect.Pointer {
 		if val.IsNil() {
 			return nil
 		}
@@ -248,7 +249,7 @@ func (f *Formatter) isEmpty(val reflect.Value) bool {
 		return !val.Bool()
 	case reflect.Slice, reflect.Array, reflect.Map:
 		return val.Len() == 0
-	case reflect.Ptr, reflect.Interface:
+	case reflect.Pointer, reflect.Interface:
 		return val.IsNil()
 	default:
 		return false
@@ -314,7 +315,7 @@ func isEmptyValue(v interface{}) bool {
 		return !val.Bool()
 	case reflect.Slice, reflect.Array, reflect.Map:
 		return val.Len() == 0
-	case reflect.Ptr, reflect.Interface:
+	case reflect.Pointer, reflect.Interface:
 		return val.IsNil()
 	default:
 		return false
@@ -322,24 +323,29 @@ func isEmptyValue(v interface{}) bool {
 }
 
 // PrintLine prints a key-value pair to the writer, respecting minimal mode.
-func (f *Formatter) PrintLine(key string, value interface{}) {
+func (f *Formatter) PrintLine(key string, value interface{}) error {
 	if f.Minimal && isEmptyValue(value) {
-		return
+		return nil
 	}
-	fmt.Fprintf(f.Writer, "%s: %v\n", key, value)
+	_, err := fmt.Fprintf(f.Writer, "%s: %v\n", key, value)
+	return err
 }
 
 // PrintSection prints a section header.
-func (f *Formatter) PrintSection(title string) {
-	if !f.Minimal {
-		fmt.Fprintf(f.Writer, "---\n%s\n", title)
+func (f *Formatter) PrintSection(title string) error {
+	if f.Minimal {
+		return nil
 	}
+	_, err := fmt.Fprintf(f.Writer, "---\n%s\n", title)
+	return err
 }
 
 // PrintError outputs an error to the formatter's writer in the active mode:
 // TOON, JSON or text, in every mode on the same stream as a success. stderr is
-// left to diagnostics. Returns the classified exit code (see ExitCodeFor).
-func (f *Formatter) PrintError(err error) int {
+// left to diagnostics. Returns the classified exit code (see ExitCodeFor) and
+// any failure to write the error document.
+func (f *Formatter) PrintError(err error) (int, error) {
+	code := ExitCodeFor(err)
 	if f.AXI {
 		// Emitted in the same encoding as a success, so a consumer reading one
 		// stream never has to switch parsers to learn that the command failed.
@@ -356,8 +362,7 @@ func (f *Formatter) PrintError(err error) int {
 				payload["help"] = help
 			}
 		}
-		_ = EncodeAXI(f.Writer, payload)
-		return ExitCodeFor(err)
+		return code, EncodeAXI(f.Writer, payload)
 	}
 	if f.JSON {
 		if f.Minimal {
@@ -366,32 +371,36 @@ func (f *Formatter) PrintError(err error) int {
 				"err": true,
 				"msg": err.Error(),
 			}
-			output, _ := json.Marshal(result)
-			fmt.Fprintln(f.Writer, string(output))
-		} else {
-			// Pretty JSON
-			result := map[string]interface{}{
-				"error":   true,
-				"message": err.Error(),
+			output, marshalErr := json.Marshal(result)
+			if marshalErr != nil {
+				return code, marshalErr
 			}
-			output, _ := json.MarshalIndent(result, "", "  ")
-			fmt.Fprintln(f.Writer, string(output))
+			_, writeErr := fmt.Fprintln(f.Writer, string(output))
+			return code, writeErr
 		}
-	} else {
-		// Text mode writes to the same writer as every other mode (AXI
-		// principle 6). It used to divert os.Stdout to os.Stderr, which left a
-		// caller reading stdout with an empty stream and only the exit code.
-		if f.Minimal {
-			// Minimal: just the error message
-			fmt.Fprintln(f.Writer, err.Error())
-		} else {
-			// Default: "Error: " prefix
-			fmt.Fprintf(f.Writer, "Error: %v\n", err)
+		// Pretty JSON
+		result := map[string]interface{}{
+			"error":   true,
+			"message": err.Error(),
 		}
+		output, marshalErr := json.MarshalIndent(result, "", "  ")
+		if marshalErr != nil {
+			return code, marshalErr
+		}
+		_, writeErr := fmt.Fprintln(f.Writer, string(output))
+		return code, writeErr
 	}
-	// Classified rather than always 1: AXI requires a malformed invocation to
-	// exit 2, and this return value is what every CLI hands to os.Exit.
-	return ExitCodeFor(err)
+	// Text mode writes to the same writer as every other mode (AXI
+	// principle 6). It used to divert os.Stdout to os.Stderr, which left a
+	// caller reading stdout with an empty stream and only the exit code.
+	if f.Minimal {
+		// Minimal: just the error message
+		_, writeErr := fmt.Fprintln(f.Writer, err.Error())
+		return code, writeErr
+	}
+	// Default: "Error: " prefix
+	_, writeErr := fmt.Fprintf(f.Writer, "Error: %v\n", err)
+	return code, writeErr
 }
 
 // ErrorResult is a helper for creating error responses in handlers.

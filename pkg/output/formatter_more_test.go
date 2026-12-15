@@ -323,13 +323,17 @@ func TestPrintSection_WritesAHeaderOnlyOutsideMinimalMode(t *testing.T) {
 	// output is being parsed or fed to a model, where a `---` line is pure token
 	// cost, so the header is suppressed entirely rather than shortened.
 	var buf bytes.Buffer
-	New(false, false, &buf).PrintSection("Results")
+	if err := New(false, false, &buf).PrintSection("Results"); err != nil {
+		t.Fatalf("PrintSection: %v", err)
+	}
 	if buf.String() != "---\nResults\n" {
 		t.Errorf("PrintSection wrote %q, want %q", buf.String(), "---\nResults\n")
 	}
 
 	buf.Reset()
-	New(false, true, &buf).PrintSection("Results")
+	if err := New(false, true, &buf).PrintSection("Results"); err != nil {
+		t.Fatalf("PrintSection: %v", err)
+	}
 	if buf.Len() != 0 {
 		t.Errorf("PrintSection wrote %q in minimal mode, want nothing", buf.String())
 	}
@@ -452,7 +456,11 @@ func TestPrintError_PrettyJSONCarriesTheFullKeyNames(t *testing.T) {
 	var buf bytes.Buffer
 	f := New(true, false, &buf)
 
-	if code := f.PrintError(errTest("index is missing")); code != 1 {
+	code, writeErr := f.PrintError(errTest("index is missing"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
+	if code != 1 {
 		t.Errorf("PrintError = %d, want 1", code)
 	}
 	var parsed map[string]interface{}
@@ -473,7 +481,11 @@ func TestPrintError_MinimalJSONUsesTheAbbreviatedKeys(t *testing.T) {
 	var buf bytes.Buffer
 	f := New(true, true, &buf)
 
-	if code := f.PrintError(errTest("boom")); code != 1 {
+	code, writeErr := f.PrintError(errTest("boom"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
+	if code != 1 {
 		t.Errorf("PrintError = %d, want 1", code)
 	}
 	out := strings.TrimSpace(buf.String())
@@ -496,7 +508,11 @@ func TestPrintError_TextModePrefixesUnlessMinimal(t *testing.T) {
 	// Plain text keeps the "Error: " prefix a human scans for; --min drops it,
 	// because the message alone is the whole payload.
 	var buf bytes.Buffer
-	if code := New(false, false, &buf).PrintError(errTest("no index")); code != 1 {
+	code, writeErr := New(false, false, &buf).PrintError(errTest("no index"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
+	if code != 1 {
 		t.Errorf("PrintError = %d, want 1", code)
 	}
 	if buf.String() != "Error: no index\n" {
@@ -504,7 +520,11 @@ func TestPrintError_TextModePrefixesUnlessMinimal(t *testing.T) {
 	}
 
 	buf.Reset()
-	if code := New(false, true, &buf).PrintError(errTest("no index")); code != 1 {
+	code, writeErr = New(false, true, &buf).PrintError(errTest("no index"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
+	if code != 1 {
 		t.Errorf("PrintError = %d, want 1", code)
 	}
 	if buf.String() != "no index\n" {
@@ -529,7 +549,10 @@ func TestPrintError_TextModeWritesToStdoutNotStderr(t *testing.T) {
 	os.Stdout, os.Stderr = outW, errW
 	t.Cleanup(func() { os.Stdout, os.Stderr = realStdout, realStderr })
 
-	code := New(false, false, os.Stdout).PrintError(errTest("not diverted"))
+	code, writeErr := New(false, false, os.Stdout).PrintError(errTest("not diverted"))
+	if writeErr != nil {
+		t.Fatalf("PrintError: %v", writeErr)
+	}
 	for _, w := range []*os.File{outW, errW} {
 		if closeErr := w.Close(); closeErr != nil {
 			t.Fatalf("Close: %v", closeErr)

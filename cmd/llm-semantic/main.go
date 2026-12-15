@@ -59,7 +59,11 @@ func main() {
 		}
 		output.SetDefaultAXI(!commands.GlobalJSONOutput && !plain)
 		f := output.New(commands.GlobalJSONOutput, commands.GlobalMinOutput, os.Stdout)
-		os.Exit(f.PrintError(err))
+		code, writeErr := f.PrintError(err)
+		if writeErr != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "Error: could not write error output: %v\n", writeErr)
+		}
+		os.Exit(code)
 	}
 }
 
