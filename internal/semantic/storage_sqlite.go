@@ -326,6 +326,30 @@ func (s *SQLiteStorage) GetCallers(ctx context.Context, chunkID string) ([]Chunk
 	return getCallersSQL(ctx, s.db, chunkID)
 }
 
+// GetCallerEdges returns resolved call edges arriving at exactly this chunk.
+func (s *SQLiteStorage) GetCallerEdges(ctx context.Context, chunkID string) ([]RefEdge, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getCallerEdgesSQL(ctx, s.db, chunkID)
+}
+
+// GetChunksBySym returns chunks with exactly this stable symbol ID.
+func (s *SQLiteStorage) GetChunksBySym(ctx context.Context, sym string) ([]Chunk, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getChunksBySymSQL(ctx, s.db, sym)
+}
+
 // DeleteRefsByChunk removes all references from a chunk.
 func (s *SQLiteStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
 	s.mu.Lock()
