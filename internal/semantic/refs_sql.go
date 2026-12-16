@@ -214,6 +214,53 @@ func getCallersSQL(ctx context.Context, db *sql.DB, chunkID string) ([]ChunkRef,
 		`SELECT `+refColumns+` FROM chunk_refs WHERE ref_target_id = ?`, chunkID)
 }
 
+// getCallerEdgesSQL returns only resolved calls arriving at exactly this chunk,
+// each carrying the location of the caller. Name matches and other edge types
+// are excluded even if a legacy row has a target ID.
+func getCallerEdgesSQL(ctx context.Context, db *sql.DB, chunkID string) ([]RefEdge, error) {
+	return queryRefEdgesSQL(ctx, db, `
+		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.ref_target_id, ''),
+		       COALESCE(c.file_path, ''), COALESCE(c.name, ''),
+		       COALESCE(c.start_line, 0), COALESCE(c.end_line, 0)
+		FROM chunk_refs r
+		JOIN chunks c ON c.id = r.chunk_id
+		WHERE r.ref_type = '`+string(RefCalls)+`'
+		  AND r.ref_target_id = ?
+		ORDER BY c.file_path, c.start_line, r.chunk_id, r.id
+	`, chunkID)
+}
+
+// getChunksBySymSQL returns chunks whose stored stable symbol ID matches
+// exactly. The ID is expected to be unique, but returning every match keeps a
+// corrupt or legacy index visible to the caller instead of picking one silently.
+func getChunksBySymSQL(ctx context.Context, db *sql.DB, sym string) ([]Chunk, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT id, file_path, type, name, COALESCE(sym, ''), signature, content,
+		       start_line, end_line, language
+		FROM chunks
+		WHERE sym = ?
+		ORDER BY file_path, start_line, id
+	`, sym)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // The rows handle is read-only; close errors do not change the query result.
+
+	var chunks []Chunk
+	for rows.Next() {
+		var chunk Chunk
+		var typeStr string
+		if err := rows.Scan(&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name,
+			&chunk.Sym, &chunk.Signature, &chunk.Content, &chunk.StartLine,
+			&chunk.EndLine, &chunk.Language); err != nil {
+			return nil, err
+		}
+		chunk.Type, _ = ParseChunkType(typeStr)
+		chunks = append(chunks, chunk)
+	}
+	return chunks, rows.Err()
+}
+
 // deleteRefsByChunkSQL removes every reference leaving a chunk.
 func deleteRefsByChunkSQL(ctx context.Context, db *sql.DB, chunkID string) error {
 	_, err := db.ExecContext(ctx, `DELETE FROM chunk_refs WHERE chunk_id = ?`, chunkID)

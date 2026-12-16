@@ -42,6 +42,30 @@ func (idx *LexicalIndex) GetCallers(ctx context.Context, chunkID string) ([]Chun
 	return getCallersSQL(ctx, idx.db, chunkID)
 }
 
+// GetCallerEdges returns resolved call edges arriving at exactly this chunk.
+func (idx *LexicalIndex) GetCallerEdges(ctx context.Context, chunkID string) ([]RefEdge, error) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	if idx.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getCallerEdgesSQL(ctx, idx.db, chunkID)
+}
+
+// GetChunksBySym returns chunks with exactly this stable symbol ID.
+func (idx *LexicalIndex) GetChunksBySym(ctx context.Context, sym string) ([]Chunk, error) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	if idx.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getChunksBySymSQL(ctx, idx.db, sym)
+}
+
 // DeleteRefsByChunk removes all references leaving a chunk.
 func (idx *LexicalIndex) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
 	idx.mu.Lock()

@@ -49,6 +49,14 @@ type RefStorage interface {
 	// GetCallers retrieves all references TO a chunk (incoming edges).
 	GetCallers(ctx context.Context, chunkID string) ([]ChunkRef, error)
 
+	// GetCallerEdges retrieves resolved call edges arriving at exactly this
+	// chunk, each carrying the caller's location in deterministic file/line order.
+	GetCallerEdges(ctx context.Context, chunkID string) ([]RefEdge, error)
+
+	// GetChunksBySym retrieves chunks with exactly this stable symbol ID. An
+	// unknown symbol returns no chunks and no error.
+	GetChunksBySym(ctx context.Context, sym string) ([]Chunk, error)
+
 	// DeleteRefsByChunk removes all references from a chunk.
 	DeleteRefsByChunk(ctx context.Context, chunkID string) error
 

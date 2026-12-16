@@ -24,6 +24,16 @@ func (s *QdrantStorage) GetCallers(ctx context.Context, chunkID string) ([]Chunk
 	return s.parallelFTS.GetCallers(ctx, chunkID)
 }
 
+// GetCallerEdges returns resolved call edges arriving at exactly this chunk.
+func (s *QdrantStorage) GetCallerEdges(ctx context.Context, chunkID string) ([]RefEdge, error) {
+	return s.parallelFTS.GetCallerEdges(ctx, chunkID)
+}
+
+// GetChunksBySym returns chunks with exactly this stable symbol ID.
+func (s *QdrantStorage) GetChunksBySym(ctx context.Context, sym string) ([]Chunk, error) {
+	return s.parallelFTS.GetChunksBySym(ctx, sym)
+}
+
 // DeleteRefsByChunk removes all references leaving a chunk.
 func (s *QdrantStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
 	return s.parallelFTS.DeleteRefsByChunk(ctx, chunkID)
