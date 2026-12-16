@@ -1,0 +1,276 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
+	"github.com/samestrin/llm-semantic-axi/v2/pkg/output"
+)
+
+const (
+	symTargetA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	symCallerA = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	symSharedA = "1111111111111111111111111111111111111111111111111111111111111111"
+	symSharedB = "2222222222222222222222222222222222222222222222222222222222222222"
+	symFirst   = "3333333333333333333333333333333333333333333333333333333333333333"
+	symSecond  = "4444444444444444444444444444444444444444444444444444444444444444"
+	symFanoutA = "5555555555555555555555555555555555555555555555555555555555555555"
+	symFanoutB = "6666666666666666666666666666666666666666666666666666666666666666"
+	unknownSym = "0000000000000000000000000000000000000000000000000000000000000000"
+)
+
+// symStorage seeds unique symbols for name/sym equivalence and same-named
+// symbols for proving that a bare name keeps every match while a sym selects one.
+func symStorage(t *testing.T) semantic.RefStorage {
+	t.Helper()
+	storage, err := semantic.NewSQLiteStorage(t.TempDir()+"/semantic.db", 4)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
+
+	ctx := context.Background()
+	chunks := []semantic.Chunk{
+		{ID: "target-a", FilePath: "target.go", Type: semantic.ChunkFunction, Name: "Target", Sym: symTargetA, Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
+		{ID: "caller-a", FilePath: "caller.go", Type: semantic.ChunkFunction, Name: "Caller", Sym: symCallerA, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+		{ID: "shared-a", FilePath: "shared-a.go", Type: semantic.ChunkFunction, Name: "Shared", Sym: symSharedA, Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
+		{ID: "shared-b", FilePath: "shared-b.go", Type: semantic.ChunkFunction, Name: "Shared", Sym: symSharedB, Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
+		{ID: "first", FilePath: "first.go", Type: semantic.ChunkFunction, Name: "First", Sym: symFirst, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+		{ID: "second", FilePath: "second.go", Type: semantic.ChunkFunction, Name: "Second", Sym: symSecond, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+		{ID: "fanout-a", FilePath: "fanout-a.go", Type: semantic.ChunkFunction, Name: "Fanout", Sym: symFanoutA, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+		{ID: "fanout-b", FilePath: "fanout-b.go", Type: semantic.ChunkFunction, Name: "Fanout", Sym: symFanoutB, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+	}
+	for _, chunk := range chunks {
+		if err := storage.Create(ctx, chunk, []float32{1, 0, 0, 0}); err != nil {
+			t.Fatalf("Create %s: %v", chunk.ID, err)
+		}
+	}
+	if err := storage.StoreRefs(ctx, []semantic.ChunkRef{
+		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "Target", RefTargetID: "target-a"},
+		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "fmt.Println"},
+		{ChunkID: "first", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-a"},
+		{ChunkID: "second", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-b"},
+		{ChunkID: "fanout-a", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-a"},
+		{ChunkID: "fanout-b", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-b"},
+	}); err != nil {
+		t.Fatalf("StoreRefs: %v", err)
+	}
+	return storage
+}
+
+func symCallers(t *testing.T, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full bool) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := writeCallersWith(context.Background(), &out, io.Discard, rs, symbol, jsonOutput, minOutput, full, true); err != nil {
+		t.Fatalf("writeCallersWith(%s): %v", symbol, err)
+	}
+	return out.String()
+}
+
+func symRefs(t *testing.T, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full bool) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := writeRefs(context.Background(), &out, io.Discard, rs, symbol, jsonOutput, minOutput, full); err != nil {
+		t.Fatalf("writeRefs(%s): %v", symbol, err)
+	}
+	return out.String()
+}
+
+func structuredRows(t *testing.T, out, key string) []map[string]any {
+	t.Helper()
+	var payload map[string]any
+	decodeJSON(t, out, &payload)
+	rows, ok := payload[key].([]any)
+	if !ok {
+		t.Fatalf("%s is not a row list: %v\n%s", key, payload[key], out)
+	}
+	result := make([]map[string]any, len(rows))
+	for i, row := range rows {
+		result[i] = row.(map[string]any)
+	}
+	return result
+}
+
+// TestSymLookupMatchesUniqueNameRows defends the chain from a search result to
+// callers/refs: for a unique symbol, its stable ID returns exactly the name form's rows.
+func TestSymLookupMatchesUniqueNameRows(t *testing.T) {
+	withPlain(t)
+	rs := symStorage(t)
+	for _, tc := range []struct {
+		name, key, symbol, sym string
+		run                    func(string) string
+	}{
+		{name: "callers", key: "callers", symbol: "Target", sym: symTargetA, run: func(s string) string {
+			return symCallers(t, rs, s, true, false, false)
+		}},
+		{name: "refs", key: "references", symbol: "Caller", sym: symCallerA, run: func(s string) string {
+			return symRefs(t, rs, s, true, false, false)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			byName := structuredRows(t, tc.run(tc.symbol), tc.key)
+			bySym := structuredRows(t, tc.run(tc.sym), tc.key)
+			if !reflect.DeepEqual(bySym, byName) {
+				t.Errorf("sym rows = %v, name rows = %v", bySym, byName)
+			}
+		})
+	}
+}
+
+// TestSymLookupSelectsOneOfSeveralSameNamedSymbols defends exact-ID lookup:
+// neither callers nor refs may fall back to merging every chunk with the name.
+func TestSymLookupSelectsOneOfSeveralSameNamedSymbols(t *testing.T) {
+	withPlain(t)
+	rs := symStorage(t)
+	callers := structuredRows(t, symCallers(t, rs, symSharedA, true, false, false), "callers")
+	if len(callers) != 1 || callers[0]["name"] != "First" || callers[0]["sym"] != symFirst {
+		t.Errorf("callers by shared-a sym = %v, want only First with its caller sym", callers)
+	}
+	refs := structuredRows(t, symRefs(t, rs, symFanoutA, true, false, false), "references")
+	if len(refs) != 1 || refs[0]["sym"] != symSharedA {
+		t.Errorf("refs by fanout-a sym = %v, want only the shared-a target", refs)
+	}
+}
+
+// TestBareNameReturnsEveryMatchWithCallerAndTargetSyms defends multi-match name
+// behavior and the direction of sym: caller rows identify callers; resolved refs
+// rows identify targets, while an external reference has no sym.
+func TestBareNameReturnsEveryMatchWithCallerAndTargetSyms(t *testing.T) {
+	withPlain(t)
+	rs := symStorage(t)
+	callers := structuredRows(t, symCallers(t, rs, "Shared", true, false, false), "callers")
+	callerSyms := map[string]any{}
+	for _, row := range callers {
+		callerSyms[row["file"].(string)] = row["sym"]
+	}
+	wantCallers := map[string]any{
+		"fanout-a.go": symFanoutA,
+		"fanout-b.go": symFanoutB,
+		"first.go":    symFirst,
+		"second.go":   symSecond,
+	}
+	if !reflect.DeepEqual(callerSyms, wantCallers) {
+		t.Errorf("callers by bare Shared = %v, want every caller with its own sym %v", callers, wantCallers)
+	}
+
+	refs := structuredRows(t, symRefs(t, rs, "Fanout", true, false, false), "references")
+	if len(refs) != 2 || refs[0]["sym"] != symSharedA || refs[1]["sym"] != symSharedB {
+		t.Errorf("refs by bare Fanout = %v, want both targets with their own syms", refs)
+	}
+
+	unique := structuredRows(t, symRefs(t, rs, "Caller", true, false, false), "references")
+	if len(unique) != 2 {
+		t.Fatalf("refs by Caller = %v, want external fmt.Println and resolved Target", unique)
+	}
+	byRef := map[string]map[string]any{}
+	for _, row := range unique {
+		byRef[row["ref"].(string)] = row
+	}
+	if _, present := byRef["fmt.Println"]["sym"]; present {
+		t.Errorf("external ref carries a sym: %v", byRef["fmt.Println"])
+	}
+	if byRef["Target"]["sym"] != symTargetA {
+		t.Errorf("resolved ref sym = %v, want target sym %s", byRef["Target"]["sym"], symTargetA)
+	}
+}
+
+// TestSymRowsOnlyInJSONAndFullTOON defends the output-width contract: JSON and
+// TOON --full carry sym; default TOON and --min keep their existing narrow rows.
+func TestSymRowsOnlyInJSONAndFullTOON(t *testing.T) {
+	rs := symStorage(t)
+	withAXI(t)
+	defaultCallers := symCallers(t, rs, "Target", false, false, false)
+	if strings.Contains(defaultCallers, "sym:") {
+		t.Errorf("default TOON callers carries sym:\n%s", defaultCallers)
+	}
+	assertFieldSet(t, toonHeaderFields(t, defaultCallers, "callers"), []string{"file", "name", "ref"}, "default callers with stored syms")
+
+	fullCallers := symCallers(t, rs, "Target", false, false, true)
+	assertFieldSet(t, toonHeaderFields(t, fullCallers, "callers"), []string{"file", "line", "name", "ref", "sym", "type"}, "full callers with stored syms")
+	if !strings.Contains(fullCallers, symCallerA) {
+		t.Errorf("full TOON callers omits caller sym:\n%s", fullCallers)
+	}
+
+	defaultRefs := symRefs(t, rs, "Fanout", false, false, false)
+	assertFieldSet(t, toonHeaderFields(t, defaultRefs, "references"), []string{"file", "ref", "resolved", "type"}, "default refs with stored syms")
+	fullRefs := symRefs(t, rs, "Fanout", false, false, true)
+	assertFieldSet(t, toonHeaderFields(t, fullRefs, "references"), []string{"file", "line", "name", "ref", "resolved", "sym", "type"}, "full refs with stored syms")
+
+	minCallers := symCallers(t, rs, "Target", false, true, false)
+	minRefs := symRefs(t, rs, "Fanout", false, true, false)
+	if strings.Contains(minCallers, "sym:") || strings.Contains(minRefs, "sym:") {
+		t.Errorf("TOON --min carries sym:\ncallers:\n%s\nrefs:\n%s", minCallers, minRefs)
+	}
+}
+
+// TestUnknownSymIsNotFoundWithHelp defends an unknown stable ID from degrading
+// into an ordinary empty name result: both commands fail with actionable AXI help.
+func TestUnknownSymIsNotFoundWithHelp(t *testing.T) {
+	withAXI(t)
+	rs := symStorage(t)
+	for _, tc := range []struct {
+		name string
+		run  func() error
+	}{
+		{name: "callers", run: func() error {
+			return writeCallersWith(context.Background(), io.Discard, io.Discard, rs, unknownSym, false, false, false, false)
+		}},
+		{name: "refs", run: func() error {
+			return writeRefs(context.Background(), io.Discard, io.Discard, rs, unknownSym, false, false, false)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run()
+			if err == nil || !strings.Contains(strings.ToLower(err.Error()), "not found") {
+				t.Fatalf("unknown sym error = %v, want not found", err)
+			}
+			var helper output.AXIHelper
+			if !errors.As(err, &helper) || len(helper.AXIHelp()) == 0 {
+				t.Errorf("unknown sym error has no AXI help: %v", err)
+			}
+		})
+	}
+}
+
+// TestSearchAndCodeSearchSurfaceSym defends the search side of the chain in a
+// real index: --json and --full expose each chunk's stored sym, while default
+// TOON keeps its four-field row and --min stays compact.
+func TestSearchAndCodeSearchSurfaceSym(t *testing.T) {
+	indexedWorkspace(t)
+	run := func(args ...string) string {
+		return runRoot(t, append(args, "--api-url", apiURL)...)
+	}
+	jsonOut := run("search", "authenticate bearer token", "--json", "--top", "3")
+	var results []struct {
+		Chunk struct {
+			Sym string `json:"sym"`
+		} `json:"chunk"`
+	}
+	decodeJSON(t, jsonOut, &results)
+	if len(results) == 0 || results[0].Chunk.Sym == "" {
+		t.Fatalf("search --json has no stored sym:\n%s", jsonOut)
+	}
+
+	defaultOut := run("search", "authenticate bearer token", "--top", "1")
+	if strings.Contains(defaultOut, "sym:") {
+		t.Errorf("default TOON search carries sym:\n%s", defaultOut)
+	}
+	fullOut := run("code-search", "authenticate bearer token", "--full", "--top", "1")
+	if !strings.Contains(fullOut, "sym:") {
+		t.Errorf("code-search --full carries no sym:\n%s", fullOut)
+	}
+	minOut := run("code-search", "authenticate bearer token", "--min", "--top", "1")
+	if strings.Contains(minOut, "sym:") {
+		t.Errorf("code-search --min carries sym:\n%s", minOut)
+	}
+}
