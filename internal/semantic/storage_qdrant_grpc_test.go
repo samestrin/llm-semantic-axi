@@ -1872,7 +1872,7 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	ctx := context.Background()
 
 	caller := Chunk{ID: "caller", FilePath: "/a.go", Type: ChunkFunction, Name: "Caller", Content: "func Caller() { Callee() }", Language: "go", StartLine: 1, EndLine: 3}
-	callee := Chunk{ID: "callee", FilePath: "/b.go", Type: ChunkFunction, Name: "Callee", Content: "func Callee() {}", Language: "go", StartLine: 1, EndLine: 2}
+	callee := Chunk{ID: "callee", FilePath: "/b.go", Type: ChunkFunction, Name: "Callee", Sym: "callee-sym", Content: "func Callee() {}", Language: "go", StartLine: 1, EndLine: 2}
 	for _, c := range []Chunk{caller, callee} {
 		if err := storage.Create(ctx, c, []float32{1, 0, 0, 0}); err != nil {
 			t.Fatalf("Create %s: %v", c.ID, err)
@@ -1912,6 +1912,29 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	}
 	if len(byName) != 1 || byName[0].Name != "Caller" {
 		t.Fatalf("GetCallersByName = %v, want the Caller edge", byName)
+	}
+
+	callerEdges, err := storage.GetCallerEdges(ctx, "callee")
+	if err != nil {
+		t.Fatalf("GetCallerEdges: %v", err)
+	}
+	if len(callerEdges) != 1 || callerEdges[0].ChunkID != "caller" || callerEdges[0].FilePath != "/a.go" {
+		t.Fatalf("GetCallerEdges = %v, want the parallel index's Caller edge at /a.go", callerEdges)
+	}
+
+	bySym, err := storage.GetChunksBySym(ctx, "callee-sym")
+	if err != nil {
+		t.Fatalf("GetChunksBySym: %v", err)
+	}
+	if len(bySym) != 1 || bySym[0].ID != "callee" || bySym[0].Sym != "callee-sym" {
+		t.Fatalf("GetChunksBySym = %v, want the parallel index's callee chunk", bySym)
+	}
+	unknown, err := storage.GetChunksBySym(ctx, "unknown-sym")
+	if err != nil {
+		t.Fatalf("GetChunksBySym(unknown): %v", err)
+	}
+	if len(unknown) != 0 {
+		t.Fatalf("GetChunksBySym(unknown) = %v, want no chunks", unknown)
 	}
 
 	outByName, err := storage.GetRefsByName(ctx, "Caller")
