@@ -1784,6 +1784,7 @@ func (s *QdrantStorage) chunkToPoint(chunk Chunk, embedding []float32) *qdrant.P
 			"file_path":    qdrant.NewValueString(chunk.FilePath),
 			"type":         qdrant.NewValueString(chunk.Type.String()),
 			"name":         qdrant.NewValueString(chunk.Name),
+			"sym":          qdrant.NewValueString(chunk.Sym),
 			"signature":    qdrant.NewValueString(chunk.Signature),
 			"content":      qdrant.NewValueString(chunk.Content),
 			"start_line":   qdrant.NewValueInt(int64(chunk.StartLine)),
@@ -1824,6 +1825,9 @@ func payloadToChunk(payload map[string]*qdrant.Value, pointID *qdrant.PointId) C
 	}
 	if v, ok := payload["name"]; ok {
 		chunk.Name = v.GetStringValue()
+	}
+	if v, ok := payload["sym"]; ok {
+		chunk.Sym = v.GetStringValue()
 	}
 	if v, ok := payload["signature"]; ok {
 		chunk.Signature = v.GetStringValue()

@@ -53,6 +53,7 @@ var contractPayloads = map[string]map[string]payloadKind{
 		"language":     kindString,
 		"domain":       kindString,
 		"content_hash": kindString,
+		"sym":          kindString,
 	},
 	"file_hash": {
 		"type":            kindString,
@@ -216,6 +217,7 @@ func TestStorageContract_PayloadKeysAndTypesPerPointKind(t *testing.T) {
 		EndLine:     3,
 		Language:    "go",
 		ContentHash: "abc123",
+		Sym:         "stable-symbol-id",
 	}
 	if err := storage.Create(ctx, chunk, vec); err != nil {
 		t.Fatalf("Create chunk: %v", err)

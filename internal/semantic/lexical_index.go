@@ -74,6 +74,7 @@ func (idx *LexicalIndex) initSchema() error {
 		file_path TEXT NOT NULL,
 		type TEXT NOT NULL,
 		name TEXT,
+		sym TEXT,
 		signature TEXT,
 		content TEXT,
 		start_line INTEGER,
@@ -90,6 +91,10 @@ func (idx *LexicalIndex) initSchema() error {
 	// Migrate existing databases: add file_mtime column if missing
 	// This must run BEFORE creating indexes that reference file_mtime
 	if err := idx.migrateMtimeColumn(); err != nil {
+		return err
+	}
+
+	if err := migrateSymColumn(idx.db); err != nil {
 		return err
 	}
 
@@ -211,9 +216,9 @@ func (idx *LexicalIndex) IndexChunk(ctx context.Context, chunk Chunk) error {
 	}
 
 	_, err := idx.db.ExecContext(ctx, `
-		INSERT OR REPLACE INTO chunks (id, file_path, type, name, signature, content, start_line, end_line, language, file_mtime)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, chunk.ID, chunk.FilePath, chunk.Type.String(), chunk.Name, chunk.Signature,
+		INSERT OR REPLACE INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, file_mtime)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, chunk.ID, chunk.FilePath, chunk.Type.String(), chunk.Name, nullableString(chunk.Sym), chunk.Signature,
 		chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language, nullableInt64Lexical(chunk.FileMtime))
 
 	if err != nil {
@@ -243,8 +248,8 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) (retErr
 	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO chunks (id, file_path, type, name, signature, content, start_line, end_line, language, file_mtime)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT OR REPLACE INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, file_mtime)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -253,7 +258,7 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) (retErr
 
 	for _, chunk := range chunks {
 		if _, err := stmt.ExecContext(ctx, chunk.ID, chunk.FilePath, chunk.Type.String(),
-			chunk.Name, chunk.Signature, chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language,
+			chunk.Name, nullableString(chunk.Sym), chunk.Signature, chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language,
 			nullableInt64Lexical(chunk.FileMtime)); err != nil {
 			return fmt.Errorf("failed to index chunk %s: %w", chunk.ID, err)
 		}
@@ -335,7 +340,7 @@ func (idx *LexicalIndex) Search(ctx context.Context, query string, opts LexicalS
 
 	// Build query with optional filters
 	sqlQuery := `
-		SELECT c.id, c.file_path, c.type, c.name, c.signature, c.content,
+		SELECT c.id, c.file_path, c.type, c.name, COALESCE(c.sym, ''), c.signature, c.content,
 		       c.start_line, c.end_line, c.language, c.file_mtime, bm25(chunks_fts) as score
 		FROM chunks_fts f
 		JOIN chunks c ON c.rowid = f.rowid
@@ -370,7 +375,7 @@ func (idx *LexicalIndex) Search(ctx context.Context, query string, opts LexicalS
 		var fileMtime sql.NullInt64
 
 		if err := rows.Scan(
-			&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name, &chunk.Signature,
+			&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name, &chunk.Sym, &chunk.Signature,
 			&chunk.Content, &chunk.StartLine, &chunk.EndLine, &chunk.Language, &fileMtime, &bm25Score,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan result: %w", err)

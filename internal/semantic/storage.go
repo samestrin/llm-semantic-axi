@@ -78,8 +78,9 @@ type LastIndex struct {
 // unchanged files and would otherwise leave old chunks beside new ones. It also
 // changes when the refs recorded for unchanged source change: version 9 adds
 // calls_by_name refs, which a version 8 index lacks for every file an update
-// skips.
-const CurrentChunkingVersion = 9
+// skips. Version 10 stores a stable symbol ID on every chunk, which a version 9
+// index lacks for every file an update skips.
+const CurrentChunkingVersion = 10
 
 // LegacyChunkingVersion is the version of an index that holds chunks but records no
 // chunking version: every index written before the version was recorded.
