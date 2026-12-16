@@ -60,8 +60,8 @@ func symStorage(t *testing.T) semantic.RefStorage {
 		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "fmt.Println"},
 		{ChunkID: "first", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-a"},
 		{ChunkID: "second", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-b"},
-		{ChunkID: "fanout-a", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-a"},
-		{ChunkID: "fanout-b", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-b"},
+		{ChunkID: "fanout-a", RefType: semantic.RefUsesType, RefName: "Shared", RefTargetID: "shared-a"},
+		{ChunkID: "fanout-b", RefType: semantic.RefUsesType, RefName: "Shared", RefTargetID: "shared-b"},
 	}); err != nil {
 		t.Fatalf("StoreRefs: %v", err)
 	}
@@ -127,6 +127,23 @@ func TestSymLookupMatchesUniqueNameRows(t *testing.T) {
 	}
 }
 
+// TestCallersSymKeepsNameMatches defends the whole unique-name equivalence:
+// exact-ID lookup changes the resolved target, not the receiver-based by_name
+// matches associated with that target's name.
+func TestCallersSymKeepsNameMatches(t *testing.T) {
+	withPlain(t)
+	rs := byNameStorage(t)
+	byName := callersOut(t, rs, "Save", true, false, false, false)
+	bySym := callersOut(t, rs, symTargetA, true, false, false, false)
+	for _, key := range []string{"callers", "by_name"} {
+		nameRows := structuredRows(t, byName, key)
+		symRows := structuredRows(t, bySym, key)
+		if !reflect.DeepEqual(symRows, nameRows) {
+			t.Errorf("%s by sym = %v, by name = %v", key, symRows, nameRows)
+		}
+	}
+}
+
 // TestSymLookupSelectsOneOfSeveralSameNamedSymbols defends exact-ID lookup:
 // neither callers nor refs may fall back to merging every chunk with the name.
 func TestSymLookupSelectsOneOfSeveralSameNamedSymbols(t *testing.T) {
@@ -154,10 +171,8 @@ func TestBareNameReturnsEveryMatchWithCallerAndTargetSyms(t *testing.T) {
 		callerSyms[row["file"].(string)] = row["sym"]
 	}
 	wantCallers := map[string]any{
-		"fanout-a.go": symFanoutA,
-		"fanout-b.go": symFanoutB,
-		"first.go":    symFirst,
-		"second.go":   symSecond,
+		"first.go":  symFirst,
+		"second.go": symSecond,
 	}
 	if !reflect.DeepEqual(callerSyms, wantCallers) {
 		t.Errorf("callers by bare Shared = %v, want every caller with its own sym %v", callers, wantCallers)
@@ -217,6 +232,8 @@ func TestSymRowsOnlyInJSONAndFullTOON(t *testing.T) {
 // into an ordinary empty name result: both commands fail with actionable AXI help.
 func TestUnknownSymIsNotFoundWithHelp(t *testing.T) {
 	withAXI(t)
+	output.SetDefaultAXI(true)
+	t.Cleanup(func() { output.SetDefaultAXI(false) })
 	rs := symStorage(t)
 	for _, tc := range []struct {
 		name string
@@ -237,6 +254,14 @@ func TestUnknownSymIsNotFoundWithHelp(t *testing.T) {
 			var helper output.AXIHelper
 			if !errors.As(err, &helper) || len(helper.AXIHelp()) == 0 {
 				t.Errorf("unknown sym error has no AXI help: %v", err)
+			}
+			var rendered bytes.Buffer
+			code, renderErr := output.New(false, false, &rendered).PrintError(err)
+			if renderErr != nil {
+				t.Fatalf("PrintError: %v", renderErr)
+			}
+			if code != 1 || !strings.Contains(rendered.String(), "error: true") || !strings.Contains(rendered.String(), "help[") {
+				t.Errorf("structured unknown-sym error = code %d, output:\n%s", code, rendered.String())
 			}
 		})
 	}
