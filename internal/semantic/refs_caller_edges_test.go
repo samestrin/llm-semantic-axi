@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -106,5 +107,45 @@ func TestGetChunksBySym(t *testing.T) {
 	}
 	if len(unknown) != 0 {
 		t.Errorf("GetChunksBySym(sym-unknown) = %+v, want no chunks", unknown)
+	}
+}
+
+// TestSQLiteStorage_NewRefReadsRejectedAfterClose defends the closed-store
+// sentinel on both new reads instead of letting a closed SQLite handle leak an
+// implementation-specific SQL error.
+func TestSQLiteStorage_NewRefReadsRejectedAfterClose(t *testing.T) {
+	storage, cleanup := createTestSQLiteStorage(t)
+	defer cleanup()
+
+	if err := storage.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := storage.GetCallerEdges(ctx, "target"); !errors.Is(err, ErrStorageClosed) {
+		t.Errorf("GetCallerEdges on a closed store = %v, want ErrStorageClosed", err)
+	}
+	if _, err := storage.GetChunksBySym(ctx, "sym"); !errors.Is(err, ErrStorageClosed) {
+		t.Errorf("GetChunksBySym on a closed store = %v, want ErrStorageClosed", err)
+	}
+}
+
+// TestLexicalIndex_NewRefReadsRejectedAfterClose defends the same closed-store
+// contract on the sidecar that serves Qdrant's delegated reads.
+func TestLexicalIndex_NewRefReadsRejectedAfterClose(t *testing.T) {
+	idx, err := NewLexicalIndex(":memory:", 4)
+	if err != nil {
+		t.Fatalf("NewLexicalIndex: %v", err)
+	}
+	t.Cleanup(func() { _ = idx.Close() })
+
+	if err := idx.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := idx.GetCallerEdges(ctx, "target"); !errors.Is(err, ErrStorageClosed) {
+		t.Errorf("GetCallerEdges on a closed index = %v, want ErrStorageClosed", err)
+	}
+	if _, err := idx.GetChunksBySym(ctx, "sym"); !errors.Is(err, ErrStorageClosed) {
+		t.Errorf("GetChunksBySym on a closed index = %v, want ErrStorageClosed", err)
 	}
 }
