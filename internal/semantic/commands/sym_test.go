@@ -22,6 +22,8 @@ const (
 	symSecond  = "4444444444444444444444444444444444444444444444444444444444444444"
 	symFanoutA = "5555555555555555555555555555555555555555555555555555555555555555"
 	symFanoutB = "6666666666666666666666666666666666666666666666666666666666666666"
+	symQuietGo = "7777777777777777777777777777777777777777777777777777777777777777"
+	symQuietSh = "8888888888888888888888888888888888888888888888888888888888888888"
 	unknownSym = "0000000000000000000000000000000000000000000000000000000000000000"
 )
 
@@ -49,6 +51,8 @@ func symStorage(t *testing.T) semantic.RefStorage {
 		{ID: "second", FilePath: "second.go", Type: semantic.ChunkFunction, Name: "Second", Sym: symSecond, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
 		{ID: "fanout-a", FilePath: "fanout-a.go", Type: semantic.ChunkFunction, Name: "Fanout", Sym: symFanoutA, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
 		{ID: "fanout-b", FilePath: "fanout-b.go", Type: semantic.ChunkFunction, Name: "Fanout", Sym: symFanoutB, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+		{ID: "quiet-go", FilePath: "quiet.go", Type: semantic.ChunkFunction, Name: "Quiet", Sym: symQuietGo, Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
+		{ID: "quiet-sh", FilePath: "quiet.sh", Type: semantic.ChunkFunction, Name: "Quiet", Sym: symQuietSh, Content: "x", StartLine: 1, EndLine: 2, Language: "sh"},
 	}
 	for _, chunk := range chunks {
 		if err := storage.Create(ctx, chunk, []float32{1, 0, 0, 0}); err != nil {
@@ -59,6 +63,7 @@ func symStorage(t *testing.T) semantic.RefStorage {
 		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "Target", RefTargetID: "target-a"},
 		{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "fmt.Println"},
 		{ChunkID: "first", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-a"},
+		{ChunkID: "first", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-b"},
 		{ChunkID: "second", RefType: semantic.RefCalls, RefName: "Shared", RefTargetID: "shared-b"},
 		{ChunkID: "fanout-a", RefType: semantic.RefUsesType, RefName: "Shared", RefTargetID: "shared-a"},
 		{ChunkID: "fanout-b", RefType: semantic.RefUsesType, RefName: "Shared", RefTargetID: "shared-b"},
@@ -196,6 +201,106 @@ func TestBareNameReturnsEveryMatchWithCallerAndTargetSyms(t *testing.T) {
 	}
 	if byRef["Target"]["sym"] != symTargetA {
 		t.Errorf("resolved ref sym = %v, want target sym %s", byRef["Target"]["sym"], symTargetA)
+	}
+}
+
+// TestCallersCountsOneCallerAcrossSameNamedTargets defends the caller count:
+// target identity is absent from the row, so one function calling two distinct
+// chunks named Shared must remain one visible caller, not two identical rows.
+func TestCallersCountsOneCallerAcrossSameNamedTargets(t *testing.T) {
+	withPlain(t)
+	rs := symStorage(t)
+	callers := structuredRows(t, symCallers(t, rs, "Shared", true, false, false), "callers")
+	if len(callers) != 2 {
+		t.Fatalf("callers = %v, want only First and Second", callers)
+	}
+	var payload struct {
+		Count int `json:"count"`
+	}
+	decodeJSON(t, symCallers(t, rs, "Shared", true, false, false), &payload)
+	if payload.Count != 2 {
+		t.Errorf("caller count = %d, want 2 distinct callers", payload.Count)
+	}
+	for _, row := range callers {
+		if row["name"] == "First" && row["sym"] != symFirst {
+			t.Errorf("First row = %v, want its caller sym", row)
+		}
+	}
+}
+
+// TestSymZeroDiagnosisIgnoresSameNamedChunks defends exact-symbol empty answers:
+// shell has no edge support while Go does, and neither answer may borrow the
+// other language's status or caveat. The message names the queried stable ID.
+func TestSymZeroDiagnosisIgnoresSameNamedChunks(t *testing.T) {
+	withAXI(t)
+	rs := symStorage(t)
+	for _, tc := range []struct {
+		name, sym, status, absent string
+	}{
+		{name: "go", sym: symQuietGo, status: zeroNoneRecorded, absent: "sh"},
+		{name: "sh", sym: symQuietSh, status: zeroNotIndexedForEdges, absent: "go"},
+	} {
+		for _, command := range []string{"callers", "refs"} {
+			t.Run(command+" "+tc.name, func(t *testing.T) {
+				var out string
+				if command == "callers" {
+					out = symCallers(t, rs, tc.sym, false, false, false)
+				} else {
+					out = symRefs(t, rs, tc.sym, false, false, false)
+				}
+				if !strings.Contains(out, "status: "+tc.status+"\n") {
+					t.Errorf("status is not %s:\n%s", tc.status, out)
+				}
+				if !strings.Contains(out, tc.sym) {
+					t.Errorf("message does not name the queried sym:\n%s", out)
+				}
+				if strings.Contains(out, "its "+tc.absent+" chunks") || strings.Contains(out, "as "+tc.absent+",") {
+					t.Errorf("message borrows same-named %s chunks:\n%s", tc.absent, out)
+				}
+			})
+		}
+	}
+}
+
+// TestHashShapedNonHexNameUsesNameLookup defends the fallback for a legal
+// 64-character symbol name that is not hexadecimal: it is a name, never an
+// unknown stable ID, for both callers and refs.
+func TestHashShapedNonHexNameUsesNameLookup(t *testing.T) {
+	withPlain(t)
+	rs := symStorage(t)
+	const hashShapedName = "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+	ctx := context.Background()
+	for _, chunk := range []semantic.Chunk{
+		{ID: "hash-name-target", FilePath: "hash.go", Type: semantic.ChunkFunction, Name: hashShapedName, Sym: "9999999999999999999999999999999999999999999999999999999999999999", Language: "go"},
+		{ID: "hash-name-caller", FilePath: "hash.go", Type: semantic.ChunkFunction, Name: "HashNameCaller", Sym: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Language: "go"},
+	} {
+		if err := rs.(*semantic.SQLiteStorage).Create(ctx, chunk, []float32{1, 0, 0, 0}); err != nil {
+			t.Fatalf("Create %s: %v", chunk.ID, err)
+		}
+	}
+	if err := rs.StoreRefs(ctx, []semantic.ChunkRef{{ChunkID: "hash-name-caller", RefType: semantic.RefCalls, RefName: hashShapedName, RefTargetID: "hash-name-target"}}); err != nil {
+		t.Fatalf("StoreRefs: %v", err)
+	}
+	if rows := structuredRows(t, symCallers(t, rs, hashShapedName, true, false, false), "callers"); len(rows) != 1 || rows[0]["name"] != "HashNameCaller" {
+		t.Errorf("callers of non-hex 64-character name = %v, want HashNameCaller", rows)
+	}
+	if rows := structuredRows(t, symRefs(t, rs, hashShapedName, true, false, false), "references"); len(rows) != 0 {
+		t.Errorf("refs of non-hex 64-character name = %v, want its real empty refs answer", rows)
+	}
+}
+
+type failingSymLookup struct{ semantic.RefStorage }
+
+func (failingSymLookup) GetChunksBySym(context.Context, string) ([]semantic.Chunk, error) {
+	return nil, errors.New("symbol lookup unavailable")
+}
+
+// TestChunksForSymPropagatesLookupFailure defends the stable-ID read error:
+// an unavailable index is not an unknown symbol and must not get not-found help.
+func TestChunksForSymPropagatesLookupFailure(t *testing.T) {
+	chunks, err := chunksForSym(context.Background(), failingSymLookup{}, symTargetA)
+	if err == nil || !strings.Contains(err.Error(), "symbol lookup unavailable") || chunks != nil {
+		t.Fatalf("chunksForSym = %v, %v; want no chunks and the storage failure", chunks, err)
 	}
 }
 
