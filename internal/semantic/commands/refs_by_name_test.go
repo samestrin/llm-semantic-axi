@@ -248,8 +248,9 @@ var (
 
 // TestCallersUnchangedWithoutReceiverCalls pins the answer for an index with
 // no receiver calls: it gains no by_name key, block or note. Epic 30 adds the
-// caller's sym to JSON and --full; the other formats stay byte-identical to
-// their pre-by_name golden output (captured from main 968c422).
+// caller's sym to JSON and --full, and epic 30 T4 adds depth to those rows; the
+// other formats stay byte-identical to their pre-by_name golden output (captured
+// from main 968c422).
 func TestCallersUnchangedWithoutReceiverCalls(t *testing.T) {
 	dir := ""
 	normalise := func(s string) string {
@@ -258,11 +259,11 @@ func TestCallersUnchangedWithoutReceiverCalls(t *testing.T) {
 	}
 	golden := map[string]string{
 		"plain":     "2 caller(s) of Helper\n\n  <dir>/sample.go:5  Caller\n  <dir>/sample.go:10  Caller2\n\nIndex staleness unknown: the directory is not in a git repository (indexed on <time>), so these results may not match the working tree.\n",
-		"json":      "{\n  \"callers\": [\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    },\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
-		"min":       "{\n  \"callers\": [\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\"\n    },\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
+		"json":      "{\n  \"callers\": [\n    {\n      \"depth\": 1,\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    },\n    {\n      \"depth\": 1,\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
+		"min":       "{\n  \"callers\": [\n    {\n      \"depth\": 1,\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\"\n    },\n    {\n      \"depth\": 1,\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
 		"toon":      "callers[2]{file,name,ref}:\n  \"<dir>/sample.go:5\",Caller,Helper\n  \"<dir>/sample.go:10\",Caller2,Helper\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
 		"toon min":  "callers[2]{file,line,name}:\n  <dir>/sample.go,5,Caller\n  <dir>/sample.go,10,Caller2\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
-		"toon full": "callers[2]{file,line,name,ref,sym,type}:\n  <dir>/sample.go,5,Caller,Helper,<sym>,calls\n  <dir>/sample.go,10,Caller2,Helper,<sym>,calls\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
+		"toon full": "callers[2]{depth,file,line,name,ref,sym,type}:\n  1,<dir>/sample.go,5,Caller,Helper,<sym>,calls\n  1,<dir>/sample.go,10,Caller2,Helper,<sym>,calls\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
 	}
 
 	doubleCallWorkspace(t)

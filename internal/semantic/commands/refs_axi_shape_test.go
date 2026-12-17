@@ -125,7 +125,7 @@ func TestCallersAXIFullRestoresEveryField(t *testing.T) {
 	if !strings.Contains(out, "total: 1\n") {
 		t.Errorf("--full callers does not state total: 1:\n%s", out)
 	}
-	assertFieldSet(t, toonHeaderFields(t, out, "callers"), []string{"file", "line", "name", "ref", "sym", "type"}, "--full callers row")
+	assertFieldSet(t, toonHeaderFields(t, out, "callers"), []string{"file", "line", "name", "ref", "sym", "type", "depth"}, "--full callers row")
 }
 
 // TestRefsAXIFullRestoresEveryField: --full restores the separate line key,

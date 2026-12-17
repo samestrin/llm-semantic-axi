@@ -3,12 +3,15 @@ package commands
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
+	"github.com/samestrin/llm-semantic-axi/v2/pkg/output"
 )
 
 func callerWalkStorage(t *testing.T) semantic.RefStorage {
@@ -118,9 +121,13 @@ func TestCallersDepthCapReportsDiscoveredWork(t *testing.T) {
 	}
 
 	complete := callerWalkOut(t, rs, "WalkTarget", 5, 100, true, false, false)
-	decodeJSON(t, complete, &payload)
-	if payload.Count != 3 || payload.Truncated {
-		t.Errorf("complete count/truncated = %d/%v, want 3/false:\n%s", payload.Count, payload.Truncated, complete)
+	var completePayload struct {
+		Count     int  `json:"count"`
+		Truncated bool `json:"truncated"`
+	}
+	decodeJSON(t, complete, &completePayload)
+	if completePayload.Count != 3 || completePayload.Truncated {
+		t.Errorf("complete count/truncated = %d/%v, want 3/false:\n%s", completePayload.Count, completePayload.Truncated, complete)
 	}
 }
 
@@ -142,6 +149,12 @@ func TestCallersLimitBoundsTheWholeWalk(t *testing.T) {
 	decodeJSON(t, out, &payload)
 	if payload.Count != 2 || !payload.Truncated {
 		t.Errorf("limited count/truncated = %d/%v, want 2/true:\n%s", payload.Count, payload.Truncated, out)
+	}
+
+	withAXI(t)
+	toon := callerWalkOut(t, rs, "WalkTarget", 5, 2, false, false, false)
+	if !strings.Contains(toon, "total: 2\n") || !strings.Contains(toon, "truncated: true\n") {
+		t.Errorf("limited TOON does not state emitted total and truncation:\n%s", toon)
 	}
 }
 
@@ -188,7 +201,15 @@ func TestCallersWalkKeepsSameNamedSymbolsApart(t *testing.T) {
 // default TOON and --min at depth 1. New depth and truncation fields must not
 // leak into these existing untruncated answers.
 func TestCallersDepthOneOutputMatchesGolden(t *testing.T) {
-	rs := symStorage(t)
+	edges := []callerEdge{{
+		RefEdge: semantic.RefEdge{
+			ChunkRef:  semantic.ChunkRef{ChunkID: "caller-a", RefType: semantic.RefCalls, RefName: "Target", RefTargetID: "target-a"},
+			FilePath:  "caller.go",
+			Name:      "Caller",
+			StartLine: 3,
+		},
+		depth: 1,
+	}}
 	for _, tc := range []struct {
 		name string
 		axi  bool
@@ -205,7 +226,11 @@ func TestCallersDepthOneOutputMatchesGolden(t *testing.T) {
 			} else {
 				withPlain(t)
 			}
-			got := callerWalkOut(t, rs, "Target", 1, 100, false, tc.min, false)
+			var out bytes.Buffer
+			if err := formatCallersWalk(&out, io.Discard, "Target", edges, nil, nil, nil, false, tc.min, false, 1, false); err != nil {
+				t.Fatalf("formatCallersWalk: %v", err)
+			}
+			got := out.String()
 			if got != tc.want {
 				t.Errorf("depth-1 output changed\ngot:\n%s\nwant:\n%s", got, tc.want)
 			}
@@ -220,6 +245,8 @@ func TestCallersDepthFieldRules(t *testing.T) {
 	withAXI(t)
 	defaultDeep := callerWalkOut(t, rs, "Target", 2, 100, false, false, false)
 	assertFieldSet(t, toonHeaderFields(t, defaultDeep, "callers"), []string{"file", "name", "ref", "depth"}, "deep default callers row")
+	minDeep := callerWalkOut(t, rs, "Target", 2, 100, false, true, false)
+	assertFieldSet(t, toonHeaderFields(t, minDeep, "callers"), []string{"file", "line", "name", "depth"}, "deep min callers row")
 	full := callerWalkOut(t, rs, "Target", 1, 100, false, false, true)
 	assertFieldSet(t, toonHeaderFields(t, full, "callers"), []string{"file", "line", "name", "ref", "sym", "type", "depth"}, "depth-1 full callers row")
 
@@ -228,6 +255,51 @@ func TestCallersDepthFieldRules(t *testing.T) {
 	rows := structuredRows(t, jsonOut, "callers")
 	if len(rows) != 1 || rows[0]["depth"] != float64(1) {
 		t.Errorf("depth-1 JSON rows = %v, want depth 1", rows)
+	}
+
+	plain := callerWalkOut(t, callerWalkStorage(t), "WalkTarget", 2, 100, false, false, false)
+	for _, want := range []string{"walk.go:3  WalkA  depth 1", "walk.go:5  WalkB  depth 2"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("deep plain output lacks %q:\n%s", want, plain)
+		}
+	}
+}
+
+// TestCallersDepthAndLimitFlagsEndToEnd defends the public flag path against a
+// real indexed Go call chain: the command emits two breadth-first rows and
+// reports the third discovered caller as truncated work.
+func TestCallersDepthAndLimitFlagsEndToEnd(t *testing.T) {
+	withPlain(t)
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	writeFile(t, filepath.Join(dir, "walk.go"), `package walk
+
+func WalkTarget() {}
+func WalkA() { WalkTarget() }
+func WalkB() { WalkA() }
+func WalkC() { WalkB() }
+`)
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+
+	out := captureStdout(t, func() {
+		if _, err := executeCommand(t, RootCmd(), "callers", "WalkTarget", "--depth", "3", "--limit", "2", "--json", "--resolved-only"); err != nil {
+			t.Fatalf("callers --depth --limit: %v", err)
+		}
+	})
+	names, depths := callerWalkNamesAndDepths(t, out)
+	if want := []string{"WalkA", "WalkB"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("CLI callers = %v, want %v", names, want)
+	}
+	if want := []int{1, 2}; !reflect.DeepEqual(depths, want) {
+		t.Errorf("CLI depths = %v, want %v", depths, want)
+	}
+	var payload struct {
+		Count     int  `json:"count"`
+		Truncated bool `json:"truncated"`
+	}
+	decodeJSON(t, out, &payload)
+	if payload.Count != 2 || !payload.Truncated {
+		t.Errorf("CLI count/truncated = %d/%v, want 2/true:\n%s", payload.Count, payload.Truncated, out)
 	}
 }
 
@@ -253,6 +325,18 @@ func TestCallersWalkFlagDefaultsAndValidation(t *testing.T) {
 		err := writeCallersWalk(context.Background(), io.Discard, io.Discard, nil, "Target", false, false, false, true, tc.depth, tc.limit)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("depth %d limit %d error = %v, want validation naming %s", tc.depth, tc.limit, err, tc.want)
+		}
+	}
+
+	for _, args := range [][]string{
+		{"callers", "Target", "--depth", "0"},
+		{"callers", "Target", "--depth", "6"},
+		{"callers", "Target", "--limit", "0"},
+	} {
+		_, err := executeCommand(t, RootCmd(), args...)
+		var usage *output.UsageError
+		if !errors.As(err, &usage) {
+			t.Errorf("%v error = %T %v, want a usage error (exit 2)", args, err, err)
 		}
 	}
 }
