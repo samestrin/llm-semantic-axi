@@ -158,7 +158,7 @@ func writeCallersWith(ctx context.Context, w, errW io.Writer, rs semantic.RefSto
 		byName = dedupeCallerEdges(byName)
 	}
 
-	zero, err := diagnoseWhenUsed(ctx, rs, lookupName, "callers of", true, len(edges), jsonOutput, minOutput)
+	zero, err := diagnoseWhenUsed(ctx, rs, symbol, chunks, "callers of", true, len(edges), jsonOutput, minOutput)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func writeRefs(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, s
 		edges = exact
 	}
 
-	zero, err := diagnoseWhenUsed(ctx, rs, lookupName, "references from", false, len(edges), jsonOutput, minOutput)
+	zero, err := diagnoseWhenUsed(ctx, rs, symbol, chunks, "references from", false, len(edges), jsonOutput, minOutput)
 	if err != nil {
 		return err
 	}
@@ -232,11 +232,11 @@ const (
 // diagnoseWhenUsed runs diagnoseZeroEdges only when the output carries its
 // result. Under --json or --min without --axi the diagnosis is discarded, so a
 // failed lookup must not fail an answer that never prints it.
-func diagnoseWhenUsed(ctx context.Context, rs semantic.RefStorage, symbol, noun string, calls bool, count int, jsonOutput, minOutput bool) (*zeroEdges, error) {
+func diagnoseWhenUsed(ctx context.Context, rs semantic.RefStorage, symbol string, chunks []semantic.Chunk, noun string, calls bool, count int, jsonOutput, minOutput bool) (*zeroEdges, error) {
 	if (jsonOutput || minOutput) && !GlobalAXIOutput {
 		return nil, nil
 	}
-	return diagnoseZeroEdges(ctx, rs, symbol, noun, calls, count)
+	return diagnoseZeroEdgesForChunks(ctx, rs, symbol, chunks, noun, calls, count)
 }
 
 // diagnoseZeroEdges looks up the chunks named symbol when an answer came back
@@ -245,13 +245,53 @@ func diagnoseWhenUsed(ctx context.Context, rs semantic.RefStorage, symbol, noun 
 // callers answers from call edges alone; an import edge says nothing about
 // whether a language's calls were indexed.
 func diagnoseZeroEdges(ctx context.Context, rs semantic.RefStorage, symbol, noun string, calls bool, count int) (*zeroEdges, error) {
+	return diagnoseZeroEdgesForChunks(ctx, rs, symbol, nil, noun, calls, count)
+}
+
+// diagnoseZeroEdgesForChunks scopes a stable-ID answer to its resolved chunks.
+// SymbolLanguages also supplies language-wide edge support, but only those
+// languages and the selected chunks' file-only status belong in this answer.
+func diagnoseZeroEdgesForChunks(ctx context.Context, rs semantic.RefStorage, symbol string, chunks []semantic.Chunk, noun string, calls bool, count int) (*zeroEdges, error) {
 	if count > 0 {
 		return nil, nil
 	}
 
-	langs, err := rs.SymbolLanguages(ctx, symbol)
+	lookupName := symbol
+	selected := map[string]bool{}
+	fileOnlyByLanguage := map[string]bool{}
+	if len(chunks) > 0 {
+		lookupName = chunks[0].Name
+		for _, chunk := range chunks {
+			if !selected[chunk.Language] {
+				selected[chunk.Language] = true
+				fileOnlyByLanguage[chunk.Language] = true
+			}
+			fileOnlyByLanguage[chunk.Language] = fileOnlyByLanguage[chunk.Language] && chunk.Type == semantic.ChunkFile
+		}
+	}
+	langs, err := rs.SymbolLanguages(ctx, lookupName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up %s: %w", symbol, err)
+	}
+	if len(chunks) > 0 {
+		found := map[string]bool{}
+		scoped := make([]semantic.SymbolLanguage, 0, len(selected))
+		for _, lang := range langs {
+			if !selected[lang.Language] {
+				continue
+			}
+			lang.FileChunksOnly = fileOnlyByLanguage[lang.Language]
+			scoped = append(scoped, lang)
+			found[lang.Language] = true
+		}
+		for _, chunk := range chunks {
+			if found[chunk.Language] {
+				continue
+			}
+			scoped = append(scoped, semantic.SymbolLanguage{Language: chunk.Language, FileChunksOnly: fileOnlyByLanguage[chunk.Language]})
+			found[chunk.Language] = true
+		}
+		langs = scoped
 	}
 	if len(langs) == 0 {
 		return &zeroEdges{
@@ -506,10 +546,10 @@ func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, s
 	payload["note"] = byNameNote
 }
 
-// dedupeCallerEdges collapses call sites that share a caller chunk and target.
-// Each edge carries the caller's definition line, not the call site, so two calls
-// from one function to one target arrive as identical rows; listing both says
-// "2 callers" when there is one. Calls to same-named targets stay distinct.
+// dedupeCallerEdges collapses call sites that share a visible caller row.
+// Each edge carries the caller's definition line, not the call site or target
+// identity, so two calls from one function arrive as identical rows even when
+// they reach same-named targets; listing both would say "2 callers" for one.
 // Reporting call-site lines themselves is a separate change (plan 28's scope).
 func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
 	type callerKey struct {
@@ -517,14 +557,13 @@ func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
 		line     int
 		name     string
 		ref      string
-		target   string
 		refType  semantic.RefType
 		receiver string
 	}
 	seen := make(map[callerKey]bool, len(edges))
 	out := make([]semantic.RefEdge, 0, len(edges))
 	for _, e := range edges {
-		k := callerKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefTargetID, e.RefType, e.Receiver}
+		k := callerKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType, e.Receiver}
 		if seen[k] {
 			continue
 		}
