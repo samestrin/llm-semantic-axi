@@ -36,11 +36,11 @@ func byNameStorage(t *testing.T) semantic.RefStorage {
 	})
 
 	for _, c := range []semantic.Chunk{
-		{ID: "save", FilePath: "b.go", Type: semantic.ChunkMethod, Name: "Save", Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
-		{ID: "direct", FilePath: "c.go", Type: semantic.ChunkFunction, Name: "Direct", Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
-		{ID: "run", FilePath: "a.py", Type: semantic.ChunkFunction, Name: "run", Content: "x", StartLine: 10, EndLine: 12, Language: "python"},
-		{ID: "flush", FilePath: "d.py", Type: semantic.ChunkMethod, Name: "flush", Content: "x", StartLine: 5, EndLine: 9, Language: "python"},
-		{ID: "other", FilePath: "e.py", Type: semantic.ChunkFunction, Name: "other", Content: "x", StartLine: 1, EndLine: 2, Language: "python"},
+		{ID: "save", FilePath: "b.go", Type: semantic.ChunkMethod, Name: "Save", Sym: symTargetA, Content: "x", StartLine: 1, EndLine: 2, Language: "go"},
+		{ID: "direct", FilePath: "c.go", Type: semantic.ChunkFunction, Name: "Direct", Sym: symCallerA, Content: "x", StartLine: 3, EndLine: 5, Language: "go"},
+		{ID: "run", FilePath: "a.py", Type: semantic.ChunkFunction, Name: "run", Sym: symFirst, Content: "x", StartLine: 10, EndLine: 12, Language: "python"},
+		{ID: "flush", FilePath: "d.py", Type: semantic.ChunkMethod, Name: "flush", Sym: symSecond, Content: "x", StartLine: 5, EndLine: 9, Language: "python"},
+		{ID: "other", FilePath: "e.py", Type: semantic.ChunkFunction, Name: "other", Sym: symFanoutA, Content: "x", StartLine: 1, EndLine: 2, Language: "python"},
 	} {
 		if err := storage.Create(ctx, c, []float32{1, 0, 0, 0}); err != nil {
 			t.Fatalf("Create %s: %v", c.ID, err)
@@ -112,8 +112,8 @@ func TestCallersJSONAddsByNameKey(t *testing.T) {
 	}
 	first := payload.ByName[0]
 	if first["file"] != "a.py" || first["line"] != float64(10) || first["name"] != "run" ||
-		first["receiver"] != "s.store" || first["type"] != "calls_by_name" {
-		t.Errorf("--json by_name row = %v, want a.py line 10 run through s.store, type calls_by_name", first)
+		first["receiver"] != "s.store" || first["type"] != "calls_by_name" || first["sym"] != symFirst {
+		t.Errorf("--json by_name row = %v, want a.py line 10 run through s.store, type calls_by_name and the caller's sym", first)
 	}
 	if payload.Note != byNameNote {
 		t.Errorf("--json note = %q, want %q", payload.Note, byNameNote)
@@ -143,7 +143,7 @@ func TestCallersTOONAddsByNameList(t *testing.T) {
 		t.Errorf("TOON --min by_name rows are not file,line,name,receiver:\n%s", min)
 	}
 	full := callersOut(t, byNameStorage(t), "Save", false, false, true, false)
-	if !strings.Contains(full, "by_name[2]{file,line,name,receiver,ref,type}:") {
+	if !strings.Contains(full, "by_name[2]{file,line,name,receiver,ref,sym,type}:") {
 		t.Errorf("TOON --full by_name rows do not restore ref and type:\n%s", full)
 	}
 }
@@ -243,25 +243,26 @@ func TestCallersResolvedFlagRegistered(t *testing.T) {
 
 var (
 	goldenStamp = regexp.MustCompile(`20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
+	goldenSym   = regexp.MustCompile(`[0-9a-f]{64}`)
 )
 
 // TestCallersUnchangedWithoutReceiverCalls pins the answer for an index with
-// no receiver calls, in every format, to the bytes callers printed before
-// by_name existed (captured from main 968c422): an index with nothing to name
-// match gains no key, no block and no note.
+// no receiver calls: it gains no by_name key, block or note. Epic 30 adds the
+// caller's sym to JSON and --full; the other formats stay byte-identical to
+// their pre-by_name golden output (captured from main 968c422).
 func TestCallersUnchangedWithoutReceiverCalls(t *testing.T) {
 	dir := ""
 	normalise := func(s string) string {
 		s = strings.ReplaceAll(s, dir+string(filepath.Separator), "<dir>/")
-		return goldenStamp.ReplaceAllString(s, "<time>")
+		return goldenSym.ReplaceAllString(goldenStamp.ReplaceAllString(s, "<time>"), "<sym>")
 	}
 	golden := map[string]string{
 		"plain":     "2 caller(s) of Helper\n\n  <dir>/sample.go:5  Caller\n  <dir>/sample.go:10  Caller2\n\nIndex staleness unknown: the directory is not in a git repository (indexed on <time>), so these results may not match the working tree.\n",
-		"json":      "{\n  \"callers\": [\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\",\n      \"ref\": \"Helper\",\n      \"type\": \"calls\"\n    },\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\",\n      \"ref\": \"Helper\",\n      \"type\": \"calls\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
+		"json":      "{\n  \"callers\": [\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    },\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
 		"min":       "{\n  \"callers\": [\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\"\n    },\n    {\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
 		"toon":      "callers[2]{file,name,ref}:\n  \"<dir>/sample.go:5\",Caller,Helper\n  \"<dir>/sample.go:10\",Caller2,Helper\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
 		"toon min":  "callers[2]{file,line,name}:\n  <dir>/sample.go,5,Caller\n  <dir>/sample.go,10,Caller2\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
-		"toon full": "callers[2]{file,line,name,ref,type}:\n  <dir>/sample.go,5,Caller,Helper,calls\n  <dir>/sample.go,10,Caller2,Helper,calls\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
+		"toon full": "callers[2]{file,line,name,ref,sym,type}:\n  <dir>/sample.go,5,Caller,Helper,<sym>,calls\n  <dir>/sample.go,10,Caller2,Helper,<sym>,calls\nstale:\n  indexed_at: \"<time>\"\n  reason: not_git\n  state: unknown\nsymbol: Helper\ntotal: 2\n",
 	}
 
 	doubleCallWorkspace(t)

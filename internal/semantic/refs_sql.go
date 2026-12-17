@@ -9,11 +9,13 @@ import (
 
 // RefEdge is a chunk reference paired with the location of the chunk at the far
 // end of the edge: the caller for GetCallersByName, the callee for
-// GetRefsByName. Location fields stay empty when that end is unresolved.
+// GetRefsByName. Sym is that far-end chunk's stable ID. Location fields and Sym
+// stay empty when that end is unresolved.
 type RefEdge struct {
 	ChunkRef
 	FilePath  string `json:"file_path,omitempty"`
 	Name      string `json:"name,omitempty"`
+	Sym       string `json:"sym,omitempty"`
 	StartLine int    `json:"start_line,omitempty"`
 	EndLine   int    `json:"end_line,omitempty"`
 }
@@ -194,7 +196,7 @@ func queryRefEdgesSQL(ctx context.Context, db *sql.DB, query string, args ...int
 	for rows.Next() {
 		var e RefEdge
 		if err := rows.Scan(&e.ChunkID, &e.RefType, &e.RefName, &e.RefTargetID,
-			&e.FilePath, &e.Name, &e.StartLine, &e.EndLine); err != nil {
+			&e.FilePath, &e.Name, &e.Sym, &e.StartLine, &e.EndLine); err != nil {
 			return nil, err
 		}
 		edges = append(edges, e)
@@ -220,7 +222,7 @@ func getCallersSQL(ctx context.Context, db *sql.DB, chunkID string) ([]ChunkRef,
 func getCallerEdgesSQL(ctx context.Context, db *sql.DB, chunkID string) ([]RefEdge, error) {
 	return queryRefEdgesSQL(ctx, db, `
 		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.ref_target_id, ''),
-		       COALESCE(c.file_path, ''), COALESCE(c.name, ''),
+		       COALESCE(c.file_path, ''), COALESCE(c.name, ''), COALESCE(c.sym, ''),
 		       COALESCE(c.start_line, 0), COALESCE(c.end_line, 0)
 		FROM chunk_refs r
 		JOIN chunks c ON c.id = r.chunk_id
@@ -276,7 +278,7 @@ func deleteRefsByChunkSQL(ctx context.Context, db *sql.DB, chunkID string) error
 func getCallersByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, error) {
 	return queryRefEdgesSQL(ctx, db, `
 		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.ref_target_id, ''),
-		       COALESCE(c.file_path, ''), COALESCE(c.name, ''),
+		       COALESCE(c.file_path, ''), COALESCE(c.name, ''), COALESCE(c.sym, ''),
 		       COALESCE(c.start_line, 0), COALESCE(c.end_line, 0)
 		FROM chunk_refs r
 		JOIN chunks c ON c.id = r.chunk_id
@@ -293,7 +295,7 @@ func getCallersByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdg
 func getNameMatchesByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.receiver, ''),
-		       COALESCE(c.file_path, ''), COALESCE(c.name, ''),
+		       COALESCE(c.file_path, ''), COALESCE(c.name, ''), COALESCE(c.sym, ''),
 		       COALESCE(c.start_line, 0), COALESCE(c.end_line, 0)
 		FROM chunk_refs r
 		JOIN chunks c ON c.id = r.chunk_id
@@ -310,7 +312,7 @@ func getNameMatchesByNameSQL(ctx context.Context, db *sql.DB, name string) ([]Re
 	for rows.Next() {
 		var e RefEdge
 		if err := rows.Scan(&e.ChunkID, &e.RefType, &e.RefName, &e.Receiver,
-			&e.FilePath, &e.Name, &e.StartLine, &e.EndLine); err != nil {
+			&e.FilePath, &e.Name, &e.Sym, &e.StartLine, &e.EndLine); err != nil {
 			return nil, err
 		}
 		edges = append(edges, e)
@@ -325,7 +327,7 @@ func getNameMatchesByNameSQL(ctx context.Context, db *sql.DB, name string) ([]Re
 func getRefsByNameSQL(ctx context.Context, db *sql.DB, name string) ([]RefEdge, error) {
 	return queryRefEdgesSQL(ctx, db, `
 		SELECT r.chunk_id, r.ref_type, r.ref_name, COALESCE(r.ref_target_id, ''),
-		       COALESCE(t.file_path, ''), COALESCE(t.name, ''),
+		       COALESCE(t.file_path, ''), COALESCE(t.name, ''), COALESCE(t.sym, ''),
 		       COALESCE(t.start_line, 0), COALESCE(t.end_line, 0)
 		FROM chunk_refs r
 		LEFT JOIN chunks t ON t.id = r.ref_target_id

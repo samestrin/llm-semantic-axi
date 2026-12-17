@@ -12,8 +12,8 @@ import (
 // — at most four fields per row and a stated total — with --full restoring
 // every field. Before the fix, callers rows carried five fields, refs rows
 // six, and both said `count`, an undeclared deviation from principles 2 and 4.
-// --json keeps its pre-AXI schema (board decision, 2026-10-31): `count` and
-// every field, untouched by the shaping.
+// --json keeps its pre-AXI `count` and existing fields, untouched by the TOON
+// shaping; epic 30 adds the stable sym to those full rows.
 
 // toonHeaderFields returns the field set of a uniform TOON row list, the
 // `name[N]{a,b,c}:` header go-axi prints when every row carries the same keys.
@@ -111,7 +111,8 @@ func TestRefsAXIDefaultIsShapedAndStatesTotal(t *testing.T) {
 }
 
 // TestCallersAXIFullRestoresEveryField: --full is the escape hatch the AXI
-// shape promises — every field the row ever carried, with the total kept.
+// shape promises — every field the row ever carried, plus the caller's stable
+// sym, with the total kept.
 func TestCallersAXIFullRestoresEveryField(t *testing.T) {
 	callGraphWorkspace(t)
 
@@ -124,11 +125,11 @@ func TestCallersAXIFullRestoresEveryField(t *testing.T) {
 	if !strings.Contains(out, "total: 1\n") {
 		t.Errorf("--full callers does not state total: 1:\n%s", out)
 	}
-	assertFieldSet(t, toonHeaderFields(t, out, "callers"), []string{"file", "line", "name", "ref", "type"}, "--full callers row")
+	assertFieldSet(t, toonHeaderFields(t, out, "callers"), []string{"file", "line", "name", "ref", "sym", "type"}, "--full callers row")
 }
 
-// TestRefsAXIFullRestoresEveryField: --full restores the separate line key
-// and the referring chunk's name that the default row drops.
+// TestRefsAXIFullRestoresEveryField: --full restores the separate line key,
+// the target chunk's name and its stable sym.
 func TestRefsAXIFullRestoresEveryField(t *testing.T) {
 	callGraphWorkspace(t)
 
@@ -141,7 +142,7 @@ func TestRefsAXIFullRestoresEveryField(t *testing.T) {
 	if !strings.Contains(out, "total: 1\n") {
 		t.Errorf("--full refs does not state total: 1:\n%s", out)
 	}
-	assertFieldSet(t, toonHeaderFields(t, out, "references"), []string{"file", "line", "name", "ref", "resolved", "type"}, "--full refs row")
+	assertFieldSet(t, toonHeaderFields(t, out, "references"), []string{"file", "line", "name", "ref", "resolved", "sym", "type"}, "--full refs row")
 	if strings.Contains(out, "count:") {
 		t.Errorf("--full refs still says count:\n%s", out)
 	}
@@ -162,8 +163,9 @@ func TestRefCommandsHaveFullFlag(t *testing.T) {
 }
 
 // TestCallersAndRefsJSONKeepCountAndFullFields: the board kept --json's
-// pre-AXI schema (2026-10-31). The TOON shaping must not leak into it:
-// `count`, the separate line key and every field stay exactly as they were.
+// pre-AXI fields (2026-10-31). The TOON shaping must not leak into it:
+// `count`, the separate line key and the existing fields stay; epic 30's sym
+// addition is covered separately with chunks that have stored IDs.
 func TestCallersAndRefsJSONKeepCountAndFullFields(t *testing.T) {
 	withPlain(t)
 

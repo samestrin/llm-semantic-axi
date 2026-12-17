@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -100,26 +101,64 @@ func writeCallers(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage
 	return writeCallersWith(ctx, w, errW, rs, symbol, jsonOutput, minOutput, full, false)
 }
 
+// chunksForSym resolves the stable-ID form. Other arguments stay name queries;
+// a well-formed but unknown ID is an error rather than an empty name result.
+func chunksForSym(ctx context.Context, rs semantic.RefStorage, symbol string) ([]semantic.Chunk, error) {
+	if len(symbol) != 64 {
+		return nil, nil
+	}
+	if _, err := hex.DecodeString(symbol); err != nil {
+		return nil, nil
+	}
+	chunks, err := rs.GetChunksBySym(ctx, symbol)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up symbol ID %q: %w", symbol, err)
+	}
+	if len(chunks) == 0 {
+		return nil, withHelp(fmt.Errorf("symbol ID %q not found", symbol),
+			"Run `llm-semantic search <query> --full` and copy `sym` from the intended result",
+			"Or pass a symbol name; a name matching several symbols returns every match")
+	}
+	return chunks, nil
+}
+
 // writeCallersWith answers runCallersWith from an opened call graph view. A
 // failed name-match lookup fails the answer: printing it without by_name would
 // read as "no name matches".
 func writeCallersWith(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full, resolvedOnly bool) error {
-	edges, err := rs.GetCallersByName(ctx, symbol)
+	chunks, err := chunksForSym(ctx, rs, symbol)
 	if err != nil {
-		return fmt.Errorf("failed to look up callers of %q: %w", symbol, err)
+		return err
+	}
+	lookupName := symbol
+	var edges []semantic.RefEdge
+	if len(chunks) > 0 {
+		lookupName = chunks[0].Name
+		for _, chunk := range chunks {
+			matches, err := rs.GetCallerEdges(ctx, chunk.ID)
+			if err != nil {
+				return fmt.Errorf("failed to look up callers of symbol ID %q: %w", symbol, err)
+			}
+			edges = append(edges, matches...)
+		}
+	} else {
+		edges, err = rs.GetCallersByName(ctx, symbol)
+		if err != nil {
+			return fmt.Errorf("failed to look up callers of %q: %w", symbol, err)
+		}
 	}
 	edges = dedupeCallerEdges(edges)
 
 	var byName []semantic.RefEdge
 	if !resolvedOnly {
-		byName, err = rs.GetNameMatchesByName(ctx, symbol)
+		byName, err = rs.GetNameMatchesByName(ctx, lookupName)
 		if err != nil {
-			return fmt.Errorf("failed to look up name matches for %q: %w", symbol, err)
+			return fmt.Errorf("failed to look up name matches for %q: %w", lookupName, err)
 		}
 		byName = dedupeCallerEdges(byName)
 	}
 
-	zero, err := diagnoseWhenUsed(ctx, rs, symbol, "callers of", true, len(edges), jsonOutput, minOutput)
+	zero, err := diagnoseWhenUsed(ctx, rs, symbol, chunks, "callers of", true, len(edges), jsonOutput, minOutput)
 	if err != nil {
 		return err
 	}
@@ -140,12 +179,33 @@ func runRefs(ctx context.Context, symbol string, jsonOutput, minOutput, full boo
 
 // writeRefs answers runRefs from an opened call graph view.
 func writeRefs(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full bool) error {
-	edges, err := rs.GetRefsByName(ctx, symbol)
+	chunks, err := chunksForSym(ctx, rs, symbol)
 	if err != nil {
-		return fmt.Errorf("failed to look up references from %q: %w", symbol, err)
+		return err
+	}
+	lookupName := symbol
+	if len(chunks) > 0 {
+		lookupName = chunks[0].Name
+	}
+	edges, err := rs.GetRefsByName(ctx, lookupName)
+	if err != nil {
+		return fmt.Errorf("failed to look up references from %q: %w", lookupName, err)
+	}
+	if len(chunks) > 0 {
+		ids := make(map[string]bool, len(chunks))
+		for _, chunk := range chunks {
+			ids[chunk.ID] = true
+		}
+		exact := make([]semantic.RefEdge, 0, len(edges))
+		for _, edge := range edges {
+			if ids[edge.ChunkID] {
+				exact = append(exact, edge)
+			}
+		}
+		edges = exact
 	}
 
-	zero, err := diagnoseWhenUsed(ctx, rs, symbol, "references from", false, len(edges), jsonOutput, minOutput)
+	zero, err := diagnoseWhenUsed(ctx, rs, symbol, chunks, "references from", false, len(edges), jsonOutput, minOutput)
 	if err != nil {
 		return err
 	}
@@ -172,11 +232,11 @@ const (
 // diagnoseWhenUsed runs diagnoseZeroEdges only when the output carries its
 // result. Under --json or --min without --axi the diagnosis is discarded, so a
 // failed lookup must not fail an answer that never prints it.
-func diagnoseWhenUsed(ctx context.Context, rs semantic.RefStorage, symbol, noun string, calls bool, count int, jsonOutput, minOutput bool) (*zeroEdges, error) {
+func diagnoseWhenUsed(ctx context.Context, rs semantic.RefStorage, symbol string, chunks []semantic.Chunk, noun string, calls bool, count int, jsonOutput, minOutput bool) (*zeroEdges, error) {
 	if (jsonOutput || minOutput) && !GlobalAXIOutput {
 		return nil, nil
 	}
-	return diagnoseZeroEdges(ctx, rs, symbol, noun, calls, count)
+	return diagnoseZeroEdgesForChunks(ctx, rs, symbol, chunks, noun, calls, count)
 }
 
 // diagnoseZeroEdges looks up the chunks named symbol when an answer came back
@@ -185,13 +245,53 @@ func diagnoseWhenUsed(ctx context.Context, rs semantic.RefStorage, symbol, noun 
 // callers answers from call edges alone; an import edge says nothing about
 // whether a language's calls were indexed.
 func diagnoseZeroEdges(ctx context.Context, rs semantic.RefStorage, symbol, noun string, calls bool, count int) (*zeroEdges, error) {
+	return diagnoseZeroEdgesForChunks(ctx, rs, symbol, nil, noun, calls, count)
+}
+
+// diagnoseZeroEdgesForChunks scopes a stable-ID answer to its resolved chunks.
+// SymbolLanguages also supplies language-wide edge support, but only those
+// languages and the selected chunks' file-only status belong in this answer.
+func diagnoseZeroEdgesForChunks(ctx context.Context, rs semantic.RefStorage, symbol string, chunks []semantic.Chunk, noun string, calls bool, count int) (*zeroEdges, error) {
 	if count > 0 {
 		return nil, nil
 	}
 
-	langs, err := rs.SymbolLanguages(ctx, symbol)
+	lookupName := symbol
+	selected := map[string]bool{}
+	fileOnlyByLanguage := map[string]bool{}
+	if len(chunks) > 0 {
+		lookupName = chunks[0].Name
+		for _, chunk := range chunks {
+			if !selected[chunk.Language] {
+				selected[chunk.Language] = true
+				fileOnlyByLanguage[chunk.Language] = true
+			}
+			fileOnlyByLanguage[chunk.Language] = fileOnlyByLanguage[chunk.Language] && chunk.Type == semantic.ChunkFile
+		}
+	}
+	langs, err := rs.SymbolLanguages(ctx, lookupName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up %s: %w", symbol, err)
+	}
+	if len(chunks) > 0 {
+		found := map[string]bool{}
+		scoped := make([]semantic.SymbolLanguage, 0, len(selected))
+		for _, lang := range langs {
+			if !selected[lang.Language] {
+				continue
+			}
+			lang.FileChunksOnly = fileOnlyByLanguage[lang.Language]
+			scoped = append(scoped, lang)
+			found[lang.Language] = true
+		}
+		for _, chunk := range chunks {
+			if found[chunk.Language] {
+				continue
+			}
+			scoped = append(scoped, semantic.SymbolLanguage{Language: chunk.Language, FileChunksOnly: fileOnlyByLanguage[chunk.Language]})
+			found[chunk.Language] = true
+		}
+		langs = scoped
 	}
 	if len(langs) == 0 {
 		return &zeroEdges{
@@ -361,8 +461,8 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 	// The default TOON row is the AXI shape (EST-6829): location as path:line,
 	// the caller's name and the written reference — three fields. The edge type
 	// is always "calls" here, so it is what --full restores, not what the
-	// default spends tokens on. --json keeps its pre-AXI schema (board decision,
-	// 2026-10-31) and --min its own compact rows.
+	// default spends tokens on. --json keeps its pre-AXI fields and adds the
+	// caller's sym; TOON --full adds it too. --min keeps its compact rows.
 	shaped := GlobalAXIOutput && !minimal && !full
 	callers := make([]map[string]interface{}, 0, len(edges))
 	for _, e := range edges {
@@ -384,6 +484,9 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 				entry["ref"] = e.RefName
 			}
 		}
+		if e.Sym != "" && !minimal && (!GlobalAXIOutput || full) {
+			entry["sym"] = e.Sym
+		}
 		callers = append(callers, entry)
 	}
 
@@ -397,7 +500,7 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 	} else {
 		payload["count"] = len(callers)
 	}
-	addNameMatches(payload, byName, shaped, minimal)
+	addNameMatches(payload, byName, shaped, minimal, full)
 	addZeroEdges(payload, zero)
 	if err := addStaleness(errW, payload, stale); err != nil {
 		return err
@@ -410,7 +513,7 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 // they were). The rows take the callers row shapes plus the receiver. With no
 // name matches nothing is added, so the payload is the resolved answer alone;
 // total and count never include a name match.
-func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, shaped, minimal bool) {
+func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, shaped, minimal, full bool) {
 	if len(byName) == 0 {
 		return
 	}
@@ -434,17 +537,20 @@ func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, s
 			}
 		}
 		entry["receiver"] = e.Receiver
+		if e.Sym != "" && !minimal && (!GlobalAXIOutput || full) {
+			entry["sym"] = e.Sym
+		}
 		rows = append(rows, entry)
 	}
 	payload["by_name"] = rows
 	payload["note"] = byNameNote
 }
 
-// dedupeCallerEdges collapses call sites that share a caller chunk. Each
-// edge carries the caller's definition line, not the call site, so two calls
-// from one function arrive as identical rows; listing both says "2 callers"
-// when there is one. Reporting the call-site lines themselves is a separate
-// change (plan 28's scope).
+// dedupeCallerEdges collapses call sites that share a visible caller row.
+// Each edge carries the caller's definition line, not the call site or target
+// identity, so two calls from one function arrive as identical rows even when
+// they reach same-named targets; listing both would say "2 callers" for one.
+// Reporting call-site lines themselves is a separate change (plan 28's scope).
 func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
 	type callerKey struct {
 		file     string
@@ -467,18 +573,23 @@ func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
 	return out
 }
 
-// collapseRefEdges reports each referenced name once. A method call records
-// both a call edge and a uses_type edge under the same name, so listing every
-// edge shows most references twice. The call edge wins where both exist;
-// distinct names, such as an import, are left alone.
+// collapseRefEdges reports each referenced name once per referring chunk. A
+// method call records both a call edge and a uses_type edge under the same name,
+// so listing every edge shows most references twice. The call edge wins where
+// both exist; distinct names and same-named referring chunks stay distinct.
 func collapseRefEdges(edges []semantic.RefEdge) []semantic.RefEdge {
-	position := make(map[string]int, len(edges))
+	type refKey struct {
+		chunkID string
+		name    string
+	}
+	position := make(map[refKey]int, len(edges))
 	out := make([]semantic.RefEdge, 0, len(edges))
 
 	for _, e := range edges {
-		i, seen := position[e.RefName]
+		key := refKey{chunkID: e.ChunkID, name: e.RefName}
+		i, seen := position[key]
 		if !seen {
-			position[e.RefName] = len(out)
+			position[key] = len(out)
 			out = append(out, e)
 			continue
 		}
@@ -534,11 +645,10 @@ func writeRefsJSON(w, errW io.Writer, symbol string, edges []semantic.RefEdge, z
 	// carries file as path:line, ref, resolved and type — four fields; an
 	// external one carries ref, resolved and type, because it has no location.
 	// `resolved` stays in the default so an external reference never reads as
-	// an indexed one with a missing file. The referring chunk's name is the
-	// queried symbol, already stated in the payload, so --full is where it
-	// lives. --min under TOON goes one field narrower still (it drops type),
-	// never wider than the default (EST-6878). --json keeps its pre-AXI schema
-	// (board decision, 2026-10-31) and --min its own compact rows.
+	// an indexed one with a missing file. The target chunk's name and stable sym
+	// live in --full and JSON. --min under TOON goes one field narrower still (it
+	// drops type), never wider than the default (EST-6878). --json keeps its
+	// pre-AXI fields and --min its own compact rows.
 	shaped := GlobalAXIOutput && !minimal && !full
 	refs := make([]map[string]interface{}, 0, len(edges))
 	for _, e := range edges {
@@ -573,6 +683,9 @@ func writeRefsJSON(w, errW io.Writer, symbol string, edges []semantic.RefEdge, z
 					entry["name"] = e.Name
 				}
 			}
+		}
+		if e.Sym != "" && !minimal && (!GlobalAXIOutput || full) {
+			entry["sym"] = e.Sym
 		}
 		refs = append(refs, entry)
 	}
