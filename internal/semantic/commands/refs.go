@@ -12,12 +12,20 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	defaultCallersDepth = 1
+	maxCallersDepth     = 5
+	defaultCallersLimit = 100
+)
+
 func callersCmd() *cobra.Command {
 	var (
 		jsonOutput   bool
 		minOutput    bool
 		full         bool
 		resolvedOnly bool
+		depth        int
+		limit        int
 	)
 
 	cmd := &cobra.Command{
@@ -33,11 +41,22 @@ Calls through another object, such as obj.Save(), follow in a separate by_name
 list with the receiver as written. Without type information they are name
 matches, not proof of a call; --resolved-only leaves them out.
 
-Example:
-  llm-semantic callers ResolveRefs`,
+--depth walks resolved callers breadth-first, from 1 (the default) to 5 levels.
+--limit caps unique caller rows across the whole walk and defaults to 100.
+Name matches are listed only for the requested symbol and are never walked.
+
+Examples:
+  llm-semantic callers ResolveRefs
+  llm-semantic callers ResolveRefs --depth 3 --limit 50`,
 		Args: cobra.ExactArgs(1),
+		PreRunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateCallersWalk(depth, limit); err != nil {
+				return usageError(cmd, err.Error(), exampleHelp(cmd, "--depth")...)
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCallersWith(cmd.Context(), args[0], jsonOutput, minOutput, full, resolvedOnly)
+			return runCallersWalk(cmd.Context(), args[0], jsonOutput, minOutput, full, resolvedOnly, depth, limit)
 		},
 	}
 
@@ -45,6 +64,8 @@ Example:
 	cmd.Flags().BoolVar(&minOutput, "min", false, "Minimal output format")
 	cmd.Flags().BoolVar(&full, "full", false, "Return every field of each result")
 	cmd.Flags().BoolVar(&resolvedOnly, "resolved-only", false, "List resolved callers only, without the by_name name matches")
+	cmd.Flags().IntVar(&depth, "depth", defaultCallersDepth, "Walk callers up to this many levels (1-5)")
+	cmd.Flags().IntVar(&limit, "limit", defaultCallersLimit, "Maximum unique callers to emit across the walk")
 
 	return cmd
 }
@@ -87,13 +108,30 @@ func runCallers(ctx context.Context, symbol string, jsonOutput, minOutput, full 
 // runCallersWith is runCallers with --resolved-only, which leaves out the
 // by_name name matches.
 func runCallersWith(ctx context.Context, symbol string, jsonOutput, minOutput, full, resolvedOnly bool) error {
+	return runCallersWalk(ctx, symbol, jsonOutput, minOutput, full, resolvedOnly, defaultCallersDepth, defaultCallersLimit)
+}
+
+func runCallersWalk(ctx context.Context, symbol string, jsonOutput, minOutput, full, resolvedOnly bool, depth, limit int) error {
+	if err := validateCallersWalk(depth, limit); err != nil {
+		return err
+	}
 	rs, cleanup, err := openRefStorage(ctx)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
-	return writeCallersWith(ctx, os.Stdout, os.Stderr, rs, symbol, jsonOutput, minOutput, full, resolvedOnly)
+	return writeCallersWalk(ctx, os.Stdout, os.Stderr, rs, symbol, jsonOutput, minOutput, full, resolvedOnly, depth, limit)
+}
+
+func validateCallersWalk(depth, limit int) error {
+	if depth < 1 || depth > maxCallersDepth {
+		return fmt.Errorf("--depth must be between 1 and %d", maxCallersDepth)
+	}
+	if limit < 1 {
+		return fmt.Errorf("--limit must be a positive integer")
+	}
+	return nil
 }
 
 // writeCallers answers runCallers from an opened call graph view.
@@ -122,32 +160,61 @@ func chunksForSym(ctx context.Context, rs semantic.RefStorage, symbol string) ([
 	return chunks, nil
 }
 
-// writeCallersWith answers runCallersWith from an opened call graph view. A
-// failed name-match lookup fails the answer: printing it without by_name would
-// read as "no name matches".
+// writeCallersWith answers runCallersWith from an opened call graph view.
 func writeCallersWith(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full, resolvedOnly bool) error {
+	return writeCallersWalk(ctx, w, errW, rs, symbol, jsonOutput, minOutput, full, resolvedOnly, defaultCallersDepth, defaultCallersLimit)
+}
+
+// callerEdge is one unique caller in the breadth-first walk. Depth is one for a
+// direct caller of the requested symbol.
+type callerEdge struct {
+	semantic.RefEdge
+	depth int
+}
+
+// writeCallersWalk answers callers from an opened call graph view. A failed
+// name-match lookup fails the answer: printing it without by_name would read as
+// "no name matches". Name matches belong only to the requested symbol; the walk
+// follows resolved call edges by chunk ID.
+func writeCallersWalk(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, jsonOutput, minOutput, full, resolvedOnly bool, depth, limit int) error {
+	if err := validateCallersWalk(depth, limit); err != nil {
+		return err
+	}
 	chunks, err := chunksForSym(ctx, rs, symbol)
 	if err != nil {
 		return err
 	}
 	lookupName := symbol
-	var edges []semantic.RefEdge
+	var direct []semantic.RefEdge
+	var roots []string
 	if len(chunks) > 0 {
 		lookupName = chunks[0].Name
 		for _, chunk := range chunks {
+			roots = append(roots, chunk.ID)
 			matches, err := rs.GetCallerEdges(ctx, chunk.ID)
 			if err != nil {
 				return fmt.Errorf("failed to look up callers of symbol ID %q: %w", symbol, err)
 			}
-			edges = append(edges, matches...)
+			direct = append(direct, matches...)
 		}
 	} else {
-		edges, err = rs.GetCallersByName(ctx, symbol)
+		direct, err = rs.GetCallersByName(ctx, symbol)
 		if err != nil {
 			return fmt.Errorf("failed to look up callers of %q: %w", symbol, err)
 		}
+		seenRoots := make(map[string]bool)
+		for _, edge := range direct {
+			if edge.RefTargetID != "" && !seenRoots[edge.RefTargetID] {
+				seenRoots[edge.RefTargetID] = true
+				roots = append(roots, edge.RefTargetID)
+			}
+		}
 	}
-	edges = dedupeCallerEdges(edges)
+
+	edges, truncated, err := walkCallerEdges(ctx, rs, roots, direct, depth, limit)
+	if err != nil {
+		return err
+	}
 
 	var byName []semantic.RefEdge
 	if !resolvedOnly {
@@ -164,7 +231,80 @@ func writeCallersWith(ctx context.Context, w, errW io.Writer, rs semantic.RefSto
 	}
 
 	stale := refStaleness(ctx, rs)
-	return formatCallers(w, errW, symbol, edges, byName, zero, &stale, jsonOutput, minOutput, full)
+	return formatCallersWalk(w, errW, symbol, edges, byName, zero, &stale, jsonOutput, minOutput, full, depth, truncated)
+}
+
+// walkCallerEdges walks each chunk once in breadth-first order. Depth-1 rows
+// retain the legacy visible-row dedupe, while distinct chunk IDs still expand.
+// Roots join the visited set after depth 1 so a root that calls its same-named
+// sibling remains a direct caller. At the depth cap, one final lookup
+// distinguishes omitted callers from a frontier whose only incoming edges close
+// an already-seen cycle.
+func walkCallerEdges(ctx context.Context, rs semantic.RefStorage, roots []string, direct []semantic.RefEdge, maxDepth, limit int) ([]callerEdge, bool, error) {
+	visited := make(map[string]bool, len(roots))
+	frontier := roots
+	current := direct
+	rows := make([]callerEdge, 0)
+
+	for depth := 1; depth <= maxDepth; depth++ {
+		if depth > 1 {
+			current = nil
+			for _, targetID := range frontier {
+				matches, err := rs.GetCallerEdges(ctx, targetID)
+				if err != nil {
+					return nil, false, fmt.Errorf("failed to look up callers of chunk %q: %w", targetID, err)
+				}
+				current = append(current, matches...)
+			}
+		}
+
+		next := make([]string, 0)
+		visible := make(map[callerRowKey]bool)
+		for _, edge := range current {
+			callerID := edge.ChunkID
+			if callerID == "" || visited[callerID] {
+				continue
+			}
+			visited[callerID] = true
+			next = append(next, callerID)
+			if depth == 1 {
+				key := visibleCallerKey(edge)
+				if visible[key] {
+					continue
+				}
+				visible[key] = true
+			}
+			if len(rows) == limit {
+				return rows, true, nil
+			}
+			rows = append(rows, callerEdge{RefEdge: edge, depth: depth})
+		}
+		if depth == 1 {
+			for _, id := range roots {
+				visited[id] = true
+			}
+		}
+
+		if depth == maxDepth {
+			for _, targetID := range next {
+				matches, err := rs.GetCallerEdges(ctx, targetID)
+				if err != nil {
+					return nil, false, fmt.Errorf("failed to look up callers of chunk %q: %w", targetID, err)
+				}
+				for _, edge := range matches {
+					if edge.ChunkID != "" && !visited[edge.ChunkID] {
+						return rows, true, nil
+					}
+				}
+			}
+			return rows, false, nil
+		}
+		if len(next) == 0 {
+			return rows, false, nil
+		}
+		frontier = next
+	}
+	return rows, false, nil
 }
 
 func runRefs(ctx context.Context, symbol string, jsonOutput, minOutput, full bool) error {
@@ -405,9 +545,17 @@ const byNameNote = "name matches: calls to a method with this name through a rec
 // in their own list. zero is the diagnosis of an empty answer; with none, the
 // empty text can only say the symbol may not be indexed. With no name matches
 // the output is exactly the resolved answer.
-func formatCallers(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) (retErr error) {
+func formatCallers(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool) error {
+	walk := make([]callerEdge, 0, len(edges))
+	for _, edge := range edges {
+		walk = append(walk, callerEdge{RefEdge: edge, depth: 1})
+	}
+	return formatCallersWalk(w, errW, symbol, walk, byName, zero, stale, jsonOutput, minOutput, full, 1, false)
+}
+
+func formatCallersWalk(w, errW io.Writer, symbol string, edges []callerEdge, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, minOutput, full bool, maxDepth int, truncated bool) (retErr error) {
 	if jsonOutput || minOutput || GlobalAXIOutput {
-		return writeCallersJSON(w, errW, symbol, edges, byName, zero, stale, minOutput, full)
+		return writeCallersJSON(w, errW, symbol, edges, byName, zero, stale, minOutput, full, maxDepth, truncated)
 	}
 	defer func() {
 		if err := writeStalenessLine(w, stale); retErr == nil {
@@ -429,11 +577,28 @@ func formatCallers(w, errW io.Writer, symbol string, edges, byName []semantic.Re
 		return retErr
 	}
 
-	if _, err := fmt.Fprintf(w, "%d caller(s) of %s\n\n", len(edges), symbol); err != nil {
+	if _, err := fmt.Fprintf(w, "%d caller(s) of %s", len(edges), symbol); err != nil {
 		return err
 	}
+	if truncated {
+		if _, err := fmt.Fprint(w, " (truncated)"); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprint(w, "\n\n"); err != nil {
+		return err
+	}
+	showDepth := full || maxDepth > 1
 	for _, e := range edges {
-		if _, err := fmt.Fprintf(w, "  %s:%d  %s\n", e.FilePath, e.StartLine, e.Name); err != nil {
+		if _, err := fmt.Fprintf(w, "  %s:%d  %s", e.FilePath, e.StartLine, e.Name); err != nil {
+			return err
+		}
+		if showDepth {
+			if _, err := fmt.Fprintf(w, "  depth %d", e.depth); err != nil {
+				return err
+			}
+		}
+		if _, err := fmt.Fprintln(w); err != nil {
 			return err
 		}
 	}
@@ -457,13 +622,15 @@ func writeNameMatches(w io.Writer, symbol string, byName []semantic.RefEdge) err
 	return nil
 }
 
-func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, minimal, full bool) error {
+func writeCallersJSON(w, errW io.Writer, symbol string, edges []callerEdge, byName []semantic.RefEdge, zero *zeroEdges, stale *semantic.Staleness, minimal, full bool, maxDepth int, truncated bool) error {
 	// The default TOON row is the AXI shape (EST-6829): location as path:line,
 	// the caller's name and the written reference — three fields. The edge type
 	// is always "calls" here, so it is what --full restores, not what the
 	// default spends tokens on. --json keeps its pre-AXI fields and adds the
-	// caller's sym; TOON --full adds it too. --min keeps its compact rows.
+	// caller's sym and depth; TOON --full adds them too. --min keeps its compact
+	// rows, with depth under --json or a deeper walk.
 	shaped := GlobalAXIOutput && !minimal && !full
+	showDepth := full || !GlobalAXIOutput || maxDepth > 1
 	callers := make([]map[string]interface{}, 0, len(edges))
 	for _, e := range edges {
 		var entry map[string]interface{}
@@ -484,6 +651,9 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 				entry["ref"] = e.RefName
 			}
 		}
+		if showDepth {
+			entry["depth"] = e.depth
+		}
 		if e.Sym != "" && !minimal && (!GlobalAXIOutput || full) {
 			entry["sym"] = e.Sym
 		}
@@ -499,6 +669,9 @@ func writeCallersJSON(w, errW io.Writer, symbol string, edges, byName []semantic
 		payload["total"] = len(callers)
 	} else {
 		payload["count"] = len(callers)
+	}
+	if truncated {
+		payload["truncated"] = true
 	}
 	addNameMatches(payload, byName, shaped, minimal, full)
 	addZeroEdges(payload, zero)
@@ -546,24 +719,29 @@ func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, s
 	payload["note"] = byNameNote
 }
 
+type callerRowKey struct {
+	file     string
+	line     int
+	name     string
+	ref      string
+	refType  semantic.RefType
+	receiver string
+}
+
+func visibleCallerKey(e semantic.RefEdge) callerRowKey {
+	return callerRowKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType, e.Receiver}
+}
+
 // dedupeCallerEdges collapses call sites that share a visible caller row.
 // Each edge carries the caller's definition line, not the call site or target
 // identity, so two calls from one function arrive as identical rows even when
 // they reach same-named targets; listing both would say "2 callers" for one.
 // Reporting call-site lines themselves is a separate change (plan 28's scope).
 func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
-	type callerKey struct {
-		file     string
-		line     int
-		name     string
-		ref      string
-		refType  semantic.RefType
-		receiver string
-	}
-	seen := make(map[callerKey]bool, len(edges))
+	seen := make(map[callerRowKey]bool, len(edges))
 	out := make([]semantic.RefEdge, 0, len(edges))
 	for _, e := range edges {
-		k := callerKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType, e.Receiver}
+		k := visibleCallerKey(e)
 		if seen[k] {
 			continue
 		}

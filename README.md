@@ -135,7 +135,7 @@ $ llm-semantic callers EnrichForEmbedding --plain
 | `index-status` | Shows files, chunks, calibration and text-window files. Exits 1 when there is no index. |
 | `search <query>` | Finds code by meaning. `code-search`, `docs-search` and `memory-search` are the same search on one profile. |
 | `multisearch <q1> [q2] ...` | Runs several queries, removes duplicates and boosts results more than one query found. |
-| `callers <symbol>` | Lists what calls a symbol, from recorded call edges. `--full` restores every field of each row. |
+| `callers <symbol>` | Lists what calls a symbol, from recorded call edges. `--depth N` walks resolved callers breadth-first (1-5, default 1), and `--limit N` caps unique callers across the walk (positive, default 100). `--full` restores every field of each row. |
 | `refs <symbol>` | Lists what a symbol calls, imports and uses. `--full` restores every field of each row. |
 | `memory <store\|search\|list\|delete\|promote\|stats\|import>` | Stores and searches question and answer pairs (decisions, clarifications). |
 | `collection delete --profile <name>` | Deletes every chunk in one profile, from that profile's own index. Requires `--force`. |

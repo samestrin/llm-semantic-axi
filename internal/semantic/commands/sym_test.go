@@ -316,7 +316,7 @@ func TestSymRowsOnlyInJSONAndFullTOON(t *testing.T) {
 	assertFieldSet(t, toonHeaderFields(t, defaultCallers, "callers"), []string{"file", "name", "ref"}, "default callers with stored syms")
 
 	fullCallers := symCallers(t, rs, "Target", false, false, true)
-	assertFieldSet(t, toonHeaderFields(t, fullCallers, "callers"), []string{"file", "line", "name", "ref", "sym", "type"}, "full callers with stored syms")
+	assertFieldSet(t, toonHeaderFields(t, fullCallers, "callers"), []string{"file", "line", "name", "ref", "sym", "type", "depth"}, "full callers with stored syms")
 	if !strings.Contains(fullCallers, symCallerA) {
 		t.Errorf("full TOON callers omits caller sym:\n%s", fullCallers)
 	}
