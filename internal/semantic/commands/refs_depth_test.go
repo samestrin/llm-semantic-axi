@@ -340,3 +340,108 @@ func TestCallersWalkFlagDefaultsAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func callerWalkFixture(t *testing.T, chunks []semantic.Chunk, refs []semantic.ChunkRef) semantic.RefStorage {
+	t.Helper()
+	storage, err := semantic.NewSQLiteStorage(t.TempDir()+"/semantic.db", 4)
+	if err != nil {
+		t.Fatalf("NewSQLiteStorage: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close storage: %v", err)
+		}
+	})
+	ctx := context.Background()
+	for _, chunk := range chunks {
+		if err := storage.Create(ctx, chunk, []float32{1, 0, 0, 0}); err != nil {
+			t.Fatalf("Create %s: %v", chunk.ID, err)
+		}
+	}
+	if err := storage.StoreRefs(ctx, refs); err != nil {
+		t.Fatalf("StoreRefs: %v", err)
+	}
+	return storage
+}
+
+// TestCallersDepthOneDedupesVisibleRowsWithoutMergingChunks defends the legacy
+// visible-row shape for same-line overloads while both chunk IDs still expand.
+func TestCallersDepthOneDedupesVisibleRowsWithoutMergingChunks(t *testing.T) {
+	withPlain(t)
+	rs := callerWalkFixture(t, []semantic.Chunk{
+		{ID: "target", FilePath: "target.go", Type: semantic.ChunkFunction, Name: "Target", StartLine: 1, Language: "go"},
+		{ID: "overload-int", FilePath: "overload.go", Type: semantic.ChunkFunction, Name: "Overload", StartLine: 3, Language: "go"},
+		{ID: "overload-string", FilePath: "overload.go", Type: semantic.ChunkFunction, Name: "Overload", StartLine: 3, Language: "go"},
+		{ID: "root-int", FilePath: "root-int.go", Type: semantic.ChunkFunction, Name: "RootInt", StartLine: 1, Language: "go"},
+		{ID: "root-string", FilePath: "root-string.go", Type: semantic.ChunkFunction, Name: "RootString", StartLine: 1, Language: "go"},
+	}, []semantic.ChunkRef{
+		{ChunkID: "overload-int", RefType: semantic.RefCalls, RefName: "Target", RefTargetID: "target"},
+		{ChunkID: "overload-string", RefType: semantic.RefCalls, RefName: "Target", RefTargetID: "target"},
+		{ChunkID: "root-int", RefType: semantic.RefCalls, RefName: "Overload", RefTargetID: "overload-int"},
+		{ChunkID: "root-string", RefType: semantic.RefCalls, RefName: "Overload", RefTargetID: "overload-string"},
+	})
+
+	direct := callerWalkOut(t, rs, "Target", 1, 100, true, false, false)
+	names, _ := callerWalkNamesAndDepths(t, direct)
+	if want := []string{"Overload"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("depth-1 visible rows = %v, want %v", names, want)
+	}
+	var payload struct {
+		Count     int  `json:"count"`
+		Truncated bool `json:"truncated"`
+	}
+	decodeJSON(t, direct, &payload)
+	if payload.Count != 1 || payload.Truncated {
+		t.Errorf("depth-1 count/truncated = %d/%v, want 1/false:\n%s", payload.Count, payload.Truncated, direct)
+	}
+
+	deep := callerWalkOut(t, rs, "Target", 2, 3, true, false, false)
+	names, depths := callerWalkNamesAndDepths(t, deep)
+	got := make(map[string]int, len(names))
+	for i, name := range names {
+		got[name] = depths[i]
+	}
+	want := map[string]int{"Overload": 1, "RootInt": 2, "RootString": 2}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("depth-2 rows = %v, want both distinct overload subtrees %v:\n%s", got, want, deep)
+	}
+	decodeJSON(t, deep, &payload)
+	if payload.Count != 3 || payload.Truncated {
+		t.Errorf("depth-2 count/truncated = %d/%v, want 3/false:\n%s", payload.Count, payload.Truncated, deep)
+	}
+}
+
+// TestCallersDepthOneKeepsARootThatCallsItsSibling defends a bare-name query
+// whose direct caller is also one of the same-named roots: it remains a row.
+func TestCallersDepthOneKeepsARootThatCallsItsSibling(t *testing.T) {
+	withPlain(t)
+	rs := callerWalkFixture(t, []semantic.Chunk{
+		{ID: "dup-a", FilePath: "dup-a.go", Type: semantic.ChunkFunction, Name: "Dup", StartLine: 1, Language: "go"},
+		{ID: "dup-b", FilePath: "dup-b.go", Type: semantic.ChunkFunction, Name: "Dup", StartLine: 1, Language: "go"},
+		{ID: "other", FilePath: "other.go", Type: semantic.ChunkFunction, Name: "Other", StartLine: 1, Language: "go"},
+		{ID: "root", FilePath: "root.go", Type: semantic.ChunkFunction, Name: "Root", StartLine: 1, Language: "go"},
+	}, []semantic.ChunkRef{
+		{ChunkID: "dup-a", RefType: semantic.RefCalls, RefName: "Dup", RefTargetID: "dup-b"},
+		{ChunkID: "other", RefType: semantic.RefCalls, RefName: "Dup", RefTargetID: "dup-b"},
+		{ChunkID: "root", RefType: semantic.RefCalls, RefName: "Dup", RefTargetID: "dup-a"},
+	})
+
+	out := callerWalkOut(t, rs, "Dup", 1, 100, true, false, false)
+	names, _ := callerWalkNamesAndDepths(t, out)
+	got := make(map[string]bool, len(names))
+	for _, name := range names {
+		got[name] = true
+	}
+	want := map[string]bool{"Dup": true, "Other": true, "Root": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("same-named direct callers = %v, want %v:\n%s", names, want, out)
+	}
+	var payload struct {
+		Count     int  `json:"count"`
+		Truncated bool `json:"truncated"`
+	}
+	decodeJSON(t, out, &payload)
+	if payload.Count != 3 || payload.Truncated {
+		t.Errorf("same-named count/truncated = %d/%v, want 3/false:\n%s", payload.Count, payload.Truncated, out)
+	}
+}
