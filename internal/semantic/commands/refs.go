@@ -234,15 +234,14 @@ func writeCallersWalk(ctx context.Context, w, errW io.Writer, rs semantic.RefSto
 	return formatCallersWalk(w, errW, symbol, edges, byName, zero, &stale, jsonOutput, minOutput, full, depth, truncated)
 }
 
-// walkCallerEdges emits each non-root chunk once in breadth-first order. The
-// first level is supplied by the existing name/sym lookup so depth-1 ordering
-// stays compatible. At the depth cap, one final lookup distinguishes omitted
-// callers from a frontier whose only incoming edges close an already-seen cycle.
+// walkCallerEdges walks each chunk once in breadth-first order. Depth-1 rows
+// retain the legacy visible-row dedupe, while distinct chunk IDs still expand.
+// Roots join the visited set after depth 1 so a root that calls its same-named
+// sibling remains a direct caller. At the depth cap, one final lookup
+// distinguishes omitted callers from a frontier whose only incoming edges close
+// an already-seen cycle.
 func walkCallerEdges(ctx context.Context, rs semantic.RefStorage, roots []string, direct []semantic.RefEdge, maxDepth, limit int) ([]callerEdge, bool, error) {
 	visited := make(map[string]bool, len(roots))
-	for _, id := range roots {
-		visited[id] = true
-	}
 	frontier := roots
 	current := direct
 	rows := make([]callerEdge, 0)
@@ -260,17 +259,30 @@ func walkCallerEdges(ctx context.Context, rs semantic.RefStorage, roots []string
 		}
 
 		next := make([]string, 0)
+		visible := make(map[callerRowKey]bool)
 		for _, edge := range current {
 			callerID := edge.ChunkID
 			if callerID == "" || visited[callerID] {
 				continue
 			}
 			visited[callerID] = true
+			next = append(next, callerID)
+			if depth == 1 {
+				key := visibleCallerKey(edge)
+				if visible[key] {
+					continue
+				}
+				visible[key] = true
+			}
 			if len(rows) == limit {
 				return rows, true, nil
 			}
 			rows = append(rows, callerEdge{RefEdge: edge, depth: depth})
-			next = append(next, callerID)
+		}
+		if depth == 1 {
+			for _, id := range roots {
+				visited[id] = true
+			}
 		}
 
 		if depth == maxDepth {
@@ -707,24 +719,29 @@ func addNameMatches(payload map[string]interface{}, byName []semantic.RefEdge, s
 	payload["note"] = byNameNote
 }
 
+type callerRowKey struct {
+	file     string
+	line     int
+	name     string
+	ref      string
+	refType  semantic.RefType
+	receiver string
+}
+
+func visibleCallerKey(e semantic.RefEdge) callerRowKey {
+	return callerRowKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType, e.Receiver}
+}
+
 // dedupeCallerEdges collapses call sites that share a visible caller row.
 // Each edge carries the caller's definition line, not the call site or target
 // identity, so two calls from one function arrive as identical rows even when
 // they reach same-named targets; listing both would say "2 callers" for one.
 // Reporting call-site lines themselves is a separate change (plan 28's scope).
 func dedupeCallerEdges(edges []semantic.RefEdge) []semantic.RefEdge {
-	type callerKey struct {
-		file     string
-		line     int
-		name     string
-		ref      string
-		refType  semantic.RefType
-		receiver string
-	}
-	seen := make(map[callerKey]bool, len(edges))
+	seen := make(map[callerRowKey]bool, len(edges))
 	out := make([]semantic.RefEdge, 0, len(edges))
 	for _, e := range edges {
-		k := callerKey{e.FilePath, e.StartLine, e.Name, e.RefName, e.RefType, e.Receiver}
+		k := visibleCallerKey(e)
 		if seen[k] {
 			continue
 		}

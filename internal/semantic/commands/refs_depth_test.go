@@ -391,8 +391,8 @@ func TestCallersDepthOneDedupesVisibleRowsWithoutMergingChunks(t *testing.T) {
 		Truncated bool `json:"truncated"`
 	}
 	decodeJSON(t, direct, &payload)
-	if payload.Count != 1 || payload.Truncated {
-		t.Errorf("depth-1 count/truncated = %d/%v, want 1/false:\n%s", payload.Count, payload.Truncated, direct)
+	if payload.Count != 1 || !payload.Truncated {
+		t.Errorf("depth-1 count/truncated = %d/%v, want 1/true with deeper roots discovered:\n%s", payload.Count, payload.Truncated, direct)
 	}
 
 	deep := callerWalkOut(t, rs, "Target", 2, 3, true, false, false)
@@ -405,9 +405,13 @@ func TestCallersDepthOneDedupesVisibleRowsWithoutMergingChunks(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("depth-2 rows = %v, want both distinct overload subtrees %v:\n%s", got, want, deep)
 	}
-	decodeJSON(t, deep, &payload)
-	if payload.Count != 3 || payload.Truncated {
-		t.Errorf("depth-2 count/truncated = %d/%v, want 3/false:\n%s", payload.Count, payload.Truncated, deep)
+	var deepPayload struct {
+		Count     int  `json:"count"`
+		Truncated bool `json:"truncated"`
+	}
+	decodeJSON(t, deep, &deepPayload)
+	if deepPayload.Count != 3 || deepPayload.Truncated {
+		t.Errorf("depth-2 count/truncated = %d/%v, want 3/false:\n%s", deepPayload.Count, deepPayload.Truncated, deep)
 	}
 }
 
