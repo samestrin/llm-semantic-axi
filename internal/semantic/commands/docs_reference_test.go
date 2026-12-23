@@ -482,3 +482,70 @@ func TestStalenessDocKeepsHonestReportingRules(t *testing.T) {
 		}
 	}
 }
+
+// TestCallersWalkDocsCoverStableIDsDepthAndTotals defends the public contract
+// for exact-symbol caller walks: without the name/sym distinction a reader can
+// merge same-named symbols, and without the emitted-total/truncation distinction
+// a capped answer reads as the complete call graph.
+func TestCallersWalkDocsCoverStableIDsDepthAndTotals(t *testing.T) {
+	readme := readPublicDoc(t, "README.md")
+	const callersHeading = "### `callers`"
+	start := strings.Index(readme, callersHeading)
+	if start < 0 {
+		t.Fatalf("README.md has no %q subsection", callersHeading)
+	}
+	section := readme[start+len(callersHeading):]
+	if end := strings.Index(section, "\n### "); end >= 0 {
+		section = section[:end]
+	}
+	for _, want := range []string{
+		"`sym`",
+		"every indexed symbol with that name",
+		"exactly one",
+		"`--depth N`",
+		"breadth-first",
+		"1-5",
+		"default 1",
+		"`--limit N`",
+		"default 100",
+		"unique",
+		"`total`",
+		"emitted",
+		"`truncated`",
+		"never walked",
+		"above depth 1",
+		"`--full`",
+		"`--json`",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("README.md callers section lacks %q", want)
+		}
+	}
+
+	conformance := readPublicDoc(t, "docs/axi-conformance.md")
+	rows := map[string]string{}
+	for _, line := range strings.Split(conformance, "\n") {
+		for _, number := range []string{"2", "4"} {
+			if strings.HasPrefix(line, "| "+number+" |") {
+				rows[number] = line
+			}
+		}
+	}
+	for _, want := range []string{"`sym`", "`depth`", "above depth 1", "`--full`", "`--json`"} {
+		if !strings.Contains(rows["2"], want) {
+			t.Errorf("docs/axi-conformance.md row 2 lacks %q", want)
+		}
+	}
+	for _, want := range []string{"emitted", "`truncated`", "name matches"} {
+		if !strings.Contains(rows["4"], want) {
+			t.Errorf("docs/axi-conformance.md row 4 lacks %q", want)
+		}
+	}
+
+	languages := readPublicDoc(t, "docs/languages.md")
+	for _, want := range []string{"`callers --depth`", "resolved call edges", "languages with call edges", "Name matches"} {
+		if !strings.Contains(languages, want) {
+			t.Errorf("docs/languages.md caller-walk note lacks %q", want)
+		}
+	}
+}
