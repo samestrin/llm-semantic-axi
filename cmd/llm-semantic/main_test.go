@@ -799,3 +799,37 @@ func TestMain_IndexWithEveryFileFailingExitsOneWithOneDocument(t *testing.T) {
 		})
 	}
 }
+
+// TestMain_SetupCheckEmbedderFailurePrintsOneDocumentAndExitsOne: the check
+// prints its own failure report, so main must exit 1 without adding a second
+// error document that would leave stdout unparseable.
+func TestMain_SetupCheckEmbedderFailurePrintsOneDocumentAndExitsOne(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+
+	for _, format := range []string{"--axi", "--plain", "--json"} {
+		t.Run(format, func(t *testing.T) {
+			stdout, stderr, code := runMain(t, "setup", "--check-embedder", "ollama", "--api-url", url, "--model", "m", format)
+
+			if code != 1 {
+				t.Errorf("exit code = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if stderr != "" {
+				t.Errorf("stderr = %q, want empty", stderr)
+			}
+			if n := strings.Count(stdout, "cannot reach Ollama at "); n != 1 {
+				t.Errorf("stdout reports the failure %d times, want once: %q", n, stdout)
+			}
+			if !strings.Contains(stdout, "ollama pull m") {
+				t.Errorf("stdout lacks the pull line: %q", stdout)
+			}
+			if format == "--json" {
+				var got map[string]any
+				if err := json.Unmarshal([]byte(stdout), &got); err != nil || got["error"] != true {
+					t.Errorf("stdout is not one JSON failure (%v): %q", err, stdout)
+				}
+			}
+		})
+	}
+}
