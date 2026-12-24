@@ -516,6 +516,7 @@ func TestCallersWalkDocsCoverStableIDsDepthAndTotals(t *testing.T) {
 		"above depth 1",
 		"`--full`",
 		"`--json`",
+		"unless `--min` is set",
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("README.md callers section lacks %q", want)
@@ -531,7 +532,7 @@ func TestCallersWalkDocsCoverStableIDsDepthAndTotals(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"`sym`", "`depth`", "above depth 1", "`--full`", "`--json`"} {
+	for _, want := range []string{"`sym`", "`depth`", "above depth 1", "`--full`", "`--json`", "unless `--min` is set"} {
 		if !strings.Contains(rows["2"], want) {
 			t.Errorf("docs/axi-conformance.md row 2 lacks %q", want)
 		}
