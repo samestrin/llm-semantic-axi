@@ -135,7 +135,7 @@ type GitHistory struct {
 
 var (
 	gitHistoryTimeout = 5 * time.Second
-	fixCommitSubject  = regexp.MustCompile(`(?i)\b(fix|bug|revert)\b`)
+	fixCommitSubject  = regexp.MustCompile(`(?i)\b(fix(es|ed)?|bugs?|bugfix|revert(s|ed)?)\b`)
 )
 
 // CollectGitHistory reads each symbol's history with one bounded git log -L call.
