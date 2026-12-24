@@ -350,6 +350,18 @@ func (s *SQLiteStorage) GetChunksBySym(ctx context.Context, sym string) ([]Chunk
 	return getChunksBySymSQL(ctx, s.db, sym)
 }
 
+// GetChunksByName returns every chunk with exactly this name.
+func (s *SQLiteStorage) GetChunksByName(ctx context.Context, name string) ([]Chunk, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getChunksByNameSQL(ctx, s.db, name)
+}
+
 // DeleteRefsByChunk removes all references from a chunk.
 func (s *SQLiteStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
 	s.mu.Lock()

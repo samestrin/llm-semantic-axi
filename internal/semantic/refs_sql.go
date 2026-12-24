@@ -236,13 +236,25 @@ func getCallerEdgesSQL(ctx context.Context, db *sql.DB, chunkID string) ([]RefEd
 // exactly. The ID is expected to be unique, but returning every match keeps a
 // corrupt or legacy index visible to the caller instead of picking one silently.
 func getChunksBySymSQL(ctx context.Context, db *sql.DB, sym string) ([]Chunk, error) {
+	return getChunksByColumnSQL(ctx, db, "sym", sym)
+}
+
+// getChunksByNameSQL returns every chunk with exactly this name.
+func getChunksByNameSQL(ctx context.Context, db *sql.DB, name string) ([]Chunk, error) {
+	return getChunksByColumnSQL(ctx, db, "name", name)
+}
+
+func getChunksByColumnSQL(ctx context.Context, db *sql.DB, column, value string) ([]Chunk, error) {
+	if column != "sym" && column != "name" {
+		return nil, fmt.Errorf("unsupported chunk lookup column %q", column)
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, file_path, type, name, COALESCE(sym, ''), signature, content,
 		       start_line, end_line, language
 		FROM chunks
-		WHERE sym = ?
+		WHERE `+column+` = ?
 		ORDER BY file_path, start_line, id
-	`, sym)
+	`, value)
 	if err != nil {
 		return nil, err
 	}
