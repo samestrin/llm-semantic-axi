@@ -91,7 +91,7 @@ In each indexed project, delete `.index/` (the sqlite index). Where `setup` ran,
 
 ## Quick start
 
-There is no bundled model, so `index` and `search` need an OpenAI-compatible embedding endpoint (TEI, Ollama, vLLM, OpenAI, Azure). Point the tool at yours, index a repository and query it:
+There is no bundled model, so `index` and `search` need an OpenAI-compatible embedding endpoint (TEI, Ollama, vLLM, OpenAI, Azure). With no endpoint yet, start with [First run in five minutes](#first-run-in-five-minutes). Otherwise, point the tool at yours, index a repository and query it:
 
 ```bash
 curl -fsSL https://github.com/samestrin/llm-semantic-axi/releases/latest/download/install-release.sh | sh
@@ -124,6 +124,49 @@ $ llm-semantic callers EnrichForEmbedding --plain
   .../internal/semantic/index_manager.go:712  processFileWithDiff
   .../internal/semantic/index_manager.go:1318  prepareFile
 ```
+
+### First run in five minutes
+
+This path needs no account and no API key: [Ollama](https://ollama.com/download) serves the embedding model on your own machine. Install Ollama and start it (`ollama serve`, unless it already runs as a service), [install `llm-semantic`](#install), then run this in a clone of this repository:
+
+```bash
+ollama pull nomic-embed-text   # the model, 274 MB
+export LLM_SEMANTIC_API_URL=http://localhost:11434
+export LLM_SEMANTIC_MODEL=nomic-embed-text
+llm-semantic setup --check-embedder ollama --plain   # checks only: pulls nothing, writes nothing
+llm-semantic index pkg --plain
+llm-semantic search "choose the process exit code for an error" --top 3 --plain
+llm-semantic callers ExitCodeFor --plain
+```
+
+Output of the check, `index` and `callers` (trimmed, paths shortened):
+
+```text
+$ llm-semantic setup --check-embedder ollama --plain
+ready: Ollama at http://localhost:11434 has the model nomic-embed-text
+
+$ llm-semantic index pkg --plain
+Indexing .../llm-semantic-axi/pkg...
+  [8/8 files] 126 chunks...
+
+Running initial calibration...
+Indexed 8 files, created 126 chunks
+
+$ llm-semantic callers ExitCodeFor --plain
+6 caller(s) of ExitCodeFor (truncated)
+
+  .../pkg/output/axi_test.go:232  TestExitCodeForDoesNotClassifyWrappedSubprocessErrors
+  .../pkg/output/exit_test.go:27  TestExitCodeForUsageErrors
+  .../pkg/output/exit_test.go:62  TestExitCodeForTypedUsageError
+  .../pkg/output/exit_test.go:78  TestExitCodeForRuntimeErrors
+  .../pkg/output/exit_test.go:99  TestExitCodeForNilIsSuccess
+  .../pkg/output/formatter.go:343  PrintError
+```
+
+- When Ollama is down or the model is missing, the check exits 1 and prints the `ollama pull` and `export` lines to run.
+- In your own project, name one source directory in place of `pkg`. That index answers for that directory only: an empty search says nothing about the rest of the project. `llm-semantic index .` adds the rest and skips the files already indexed. Without a GPU that can take far longer than five minutes: this whole repository took over 11 in the [recorded measurement](docs/local-embedder-decision.md).
+- Keep Ollama running and both variables set. `search` embeds each query with the same model that built the index.
+- No model is bundled with `llm-semantic`, and the only model download is the `ollama pull` you run yourself. The default binary size is unchanged: this path adds no model or inference code to it, and CI fails a change that grows the binary by more than 1%.
 
 ## Usage
 
