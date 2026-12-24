@@ -274,6 +274,18 @@ func TestSetupCheckEmbedderUnsetURLSuggestsOllamasPort(t *testing.T) {
 	}
 }
 
+// TestSetupCheckEmbedderUnusableURLIsNotEchoed: a URL with no scheme cannot be
+// requested, so printing it back in the env line would never fix the check.
+func TestSetupCheckEmbedderUnusableURLIsNotEchoed(t *testing.T) {
+	for _, url := range []string{"localhost:11434", "127.0.0.1:11434"} {
+		out, err := runCheck(t, "--api-url", url, "--plain")
+		assertReportedFailure(t, out, err)
+		if !strings.Contains(out, "  export LLM_SEMANTIC_API_URL=http://localhost:11434\n") {
+			t.Errorf("%s: output:\n%s", url, out)
+		}
+	}
+}
+
 // TestSetupCheckEmbedderReadsTheEnvironment: the lines the check prints must be
 // the ones that make it pass.
 func TestSetupCheckEmbedderReadsTheEnvironment(t *testing.T) {

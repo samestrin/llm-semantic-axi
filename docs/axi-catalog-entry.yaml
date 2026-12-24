@@ -67,13 +67,13 @@
 #   5. No prompts: internal/semantic/commands/collection.go:91-93 and
 #      internal/semantic/commands/memory.go:1748 (refuse without --force /
 #      --yes); test TestCollectionDeleteWithoutForceRefusesAndNeverPrompts.
-#   6. setup: internal/semantic/commands/setup.go:241-257 (the files per
+#   6. setup: internal/semantic/commands/setup.go:253-269 (the files per
 #      target), setup.go:29 (hook command `index-status || true`),
-#      setup.go:395-461 (SessionStart in .claude/settings.json and
-#      .codex/hooks.json), setup.go:531-578 (planCodexConfig writes
-#      `[features] hooks = true` in .codex/config.toml at :578),
-#      setup.go:620-645 (OpenCode plugin on session.created), setup.go:297-306
-#      (refuseHomeDir, exit 2) and setup.go:322-354 (checkInsideDir refuses a
+#      setup.go:407-473 (SessionStart in .claude/settings.json and
+#      .codex/hooks.json), setup.go:543-590 (planCodexConfig writes
+#      `[features] hooks = true` in .codex/config.toml at :590),
+#      setup.go:632-657 (OpenCode plugin on session.created), setup.go:309-318
+#      (refuseHomeDir, exit 2) and setup.go:334-366 (checkInsideDir refuses a
 #      symlink out of the project, exit 1); `$B setup --dry-run` lists the
 #      five files; tests in setup_targets_behaviour_test.go and
 #      setup_safety_test.go.

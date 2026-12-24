@@ -86,6 +86,7 @@ Run ` + "`llm-semantic`" + ` with no arguments to see whether this directory has
 func setupCmd() *cobra.Command {
 	var dryRun bool
 	var targets []string
+	var checkEmbedder string
 
 	cmd := &cobra.Command{
 		Use:   "setup",
@@ -104,12 +105,21 @@ All three by default; --target narrows (repeatable). The hooks run
 this binary's absolute path; rerun setup after moving the binary to repair
 them. Only files under the current directory are written: a path that is a
 symlink out of it, or a settings file that is not a single JSON object, is
-refused, and so is the home directory. Safe to run again; never prompts.`,
+refused, and so is the home directory. Safe to run again; never prompts.
+
+--check-embedder ollama registers nothing. It asks the Ollama at --api-url
+whether it holds --model, waiting at most 5 seconds, and exits 0 when it does.
+Otherwise it prints the "ollama pull" and environment lines to run and exits 1.
+It never pulls a model or writes a file, with or without --dry-run.`,
 		Example: `  llm-semantic setup
-  llm-semantic setup --target claude --target codex
-  llm-semantic setup --dry-run`,
+  llm-semantic setup --target claude --target codex --dry-run
+  llm-semantic setup --check-embedder ollama`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Changed, not the value: an empty value must not register agents.
+			if cmd.Flags().Changed("check-embedder") {
+				return runSetupCheck(cmd, os.Stdout, checkEmbedder)
+			}
 			for _, t := range targets {
 				if !slices.Contains(setupTargetNames, t) {
 					// Worded as cobra words a bad flag value, so it exits 2.
@@ -129,6 +139,8 @@ refused, and so is the home directory. Safe to run again; never prompts.`,
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be written without writing")
 	cmd.Flags().StringArrayVar(&targets, "target", nil, "Register only this agent: claude, codex or opencode (repeatable; default all)")
+	cmd.Flags().StringVar(&checkEmbedder, "check-embedder", "", "Only check that this embedder is ready, writing nothing: ollama")
+	cmd.MarkFlagsMutuallyExclusive("check-embedder", "target")
 	return cmd
 }
 
