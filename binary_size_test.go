@@ -80,7 +80,7 @@ func runSizeCheck(t *testing.T, base, head, baseRef string) (string, int, []stri
 		t.Errorf("the base worktree was left behind:\n%s", trees)
 	}
 	logged, _ := os.ReadFile(log)
-	return string(out), code, strings.Split(strings.TrimSpace(string(logged)), "\n")
+	return string(out), code, strings.Split(strings.TrimSuffix(string(logged), "\n"), "\n")
 }
 
 // TestBinarySizeCheckLimit: growth above 1% must fail and anything up to and
@@ -131,8 +131,9 @@ func TestBinarySizeCheckFailsWhenItCannotMeasure(t *testing.T) {
 		{"head binary empty", "100000", "0", "HEAD^1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if out, code, _ := runSizeCheck(t, tc.base, tc.head, tc.ref); code == 0 {
-				t.Errorf("exit 0 without a measurement:\n%s", out)
+			out, code, _ := runSizeCheck(t, tc.base, tc.head, tc.ref)
+			if code != 1 || !strings.Contains(out, "::error::") {
+				t.Errorf("exit %d without a measurement, want 1 and an ::error:: line:\n%s", code, out)
 			}
 		})
 	}
