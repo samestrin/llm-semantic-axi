@@ -96,6 +96,72 @@ func TestCollectGitHistoryNotARepo(t *testing.T) {
 	}
 }
 
+// TestCollectGitHistoryWithoutGit defends a missing git binary being reported as
+// git_failed with its cause: it used to read as "not a git repository".
+func TestCollectGitHistoryWithoutGit(t *testing.T) {
+	repo := t.TempDir()
+	gitRun(t, repo, "init")
+	t.Setenv("PATH", "")
+	got := CollectGitHistory(context.Background(), repo, []HistorySymbol{{Name: "Target", FilePath: "target.go", StartLine: 1, EndLine: 2}})
+	if got.Status != "git_failed" || !strings.Contains(got.Detail, "executable file not found") || len(got.Symbols) != 0 {
+		t.Errorf("history = %+v, want git_failed with a detail naming the missing executable", got)
+	}
+}
+
+// TestCollectGitHistoryRootFailures defends the line between git's own "not a git
+// repository" and every other refusal, whatever language git speaks and whatever
+// the refused path is called.
+func TestCollectGitHistoryRootFailures(t *testing.T) {
+	cases := []struct {
+		name       string
+		script     string
+		wantStatus string
+		wantDetail string
+	}{
+		{"localised git", localisedGit, "not_a_git_repo", ""},
+		{"refused repository", "echo \"fatal: detected dubious ownership in repository at '/x'\" >&2; exit 128", "git_failed", "dubious ownership"},
+		{"permission error on a misleading path", "echo \"fatal: error opening '/not a git repository/.git': Permission denied\" >&2; exit 128", "git_failed", "Permission denied"},
+		{"silent failure", "exit 3", "git_failed", "exit status 3"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubGit(t, tc.script)
+			got := CollectGitHistory(context.Background(), t.TempDir(), []HistorySymbol{{Name: "Target", FilePath: "target.go", StartLine: 1, EndLine: 2}})
+			if got.Status != tc.wantStatus || !strings.Contains(got.Detail, tc.wantDetail) || (tc.wantDetail == "") != (got.Detail == "") || len(got.Symbols) != 0 {
+				t.Errorf("history = %+v, want %s with detail %q", got, tc.wantStatus, tc.wantDetail)
+			}
+		})
+	}
+}
+
+// TestCheckStalenessNotGitInAnyLocale defends not_git for a user whose git is
+// localised: the reason is read from git's message, so git must answer in English.
+func TestCheckStalenessNotGitInAnyLocale(t *testing.T) {
+	stubGit(t, localisedGit)
+	if s := measureStaleness(context.Background(), "", t.TempDir(), nil); s.Reason != StalenessReasonNotGit {
+		t.Errorf("staleness = %+v, want %s", s, StalenessReasonNotGit)
+	}
+}
+
+// localisedGit answers outside a repository in German unless told LC_ALL=C.
+const localisedGit = `if [ "$LC_ALL" = C ]; then
+	echo "fatal: not a git repository (or any of the parent directories): .git" >&2
+else
+	echo "fatal: Kein Git-Repository (oder irgendeines der Elternverzeichnisse): .git" >&2
+fi
+exit 128`
+
+// stubGit puts a git running script first on PATH, in a German locale.
+func stubGit(t *testing.T, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
+}
+
 // TestCollectGitHistoryTimeout defends a bounded git call and its explicit
 // timeout status, with no partial counts presented as a successful answer.
 func TestCollectGitHistoryTimeout(t *testing.T) {
