@@ -34,6 +34,11 @@ func (s *QdrantStorage) GetChunksBySym(ctx context.Context, sym string) ([]Chunk
 	return s.parallelFTS.GetChunksBySym(ctx, sym)
 }
 
+// GetChunksByName returns every chunk with exactly this name.
+func (s *QdrantStorage) GetChunksByName(ctx context.Context, name string) ([]Chunk, error) {
+	return s.parallelFTS.GetChunksByName(ctx, name)
+}
+
 // DeleteRefsByChunk removes all references leaving a chunk.
 func (s *QdrantStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
 	return s.parallelFTS.DeleteRefsByChunk(ctx, chunkID)

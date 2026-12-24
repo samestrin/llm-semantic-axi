@@ -86,6 +86,24 @@ var TestDirPatterns = []string{
 	"__fixtures__", // Jest fixtures
 }
 
+// IsTestFile reports whether ExcludeTests would withhold path based on its
+// common test-file basename or an exact test-directory path component.
+func IsTestFile(path string) bool {
+	for _, pattern := range TestFilePatterns {
+		if matched, _ := filepath.Match(pattern, filepath.Base(path)); matched {
+			return true
+		}
+	}
+	for _, part := range strings.Split(filepath.Clean(path), string(filepath.Separator)) {
+		for _, pattern := range TestDirPatterns {
+			if part == pattern {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // IndexOptions configures indexing behavior
 type IndexOptions struct {
 	Includes             []string               // Glob patterns to include (e.g., "*.go")

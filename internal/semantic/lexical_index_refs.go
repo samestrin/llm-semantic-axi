@@ -66,6 +66,18 @@ func (idx *LexicalIndex) GetChunksBySym(ctx context.Context, sym string) ([]Chun
 	return getChunksBySymSQL(ctx, idx.db, sym)
 }
 
+// GetChunksByName returns every chunk with exactly this name.
+func (idx *LexicalIndex) GetChunksByName(ctx context.Context, name string) ([]Chunk, error) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	if idx.closed {
+		return nil, ErrStorageClosed
+	}
+
+	return getChunksByNameSQL(ctx, idx.db, name)
+}
+
 // DeleteRefsByChunk removes all references leaving a chunk.
 func (idx *LexicalIndex) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
 	idx.mu.Lock()

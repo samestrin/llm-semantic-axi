@@ -63,6 +63,8 @@ func mergeProperties(toolProps, common map[string]schemaProperty) map[string]sch
 	return result
 }
 
+func float64Ptr(value float64) *float64 { return &value }
+
 // buildSchema creates a JSON Schema object with merged properties.
 func buildSchema(toolProps map[string]schemaProperty, required []string) json.RawMessage {
 	props := mergeProperties(toolProps, commonProperties())
@@ -649,7 +651,34 @@ func GetToolDefinitions() []ToolDefinition {
 			}, []string{"symbol"}),
 		},
 
-		// 12. Memory stats
+		// 12. Impact - transitive callers and affected files
+		{
+			Name:        ToolPrefix + "impact",
+			Description: "Show the transitive resolved callers and files affected by changing a symbol, summarized by caller depth.",
+			InputSchema: buildSchema(map[string]schemaProperty{
+				"symbol": {
+					Type:        "string",
+					Description: "Symbol name or stable sym to assess",
+				},
+				"depth": {
+					Type:        "integer",
+					Description: "Caller walk depth, 1-5 (default: 1)",
+					Minimum:     float64Ptr(1),
+					Maximum:     float64Ptr(5),
+				},
+				"limit": {
+					Type:        "integer",
+					Description: "Maximum unique callers across the walk (default: 100)",
+					Minimum:     float64Ptr(1),
+				},
+				"history": {
+					Type:        "boolean",
+					Description: "Include per-symbol git history (default: false)",
+				},
+			}, []string{"symbol"}),
+		},
+
+		// 13. Memory stats
 		{
 			Name:        ToolPrefix + "memory_stats",
 			Description: "Display retrieval statistics for stored memories.",

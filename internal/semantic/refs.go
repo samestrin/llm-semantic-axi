@@ -57,6 +57,10 @@ type RefStorage interface {
 	// unknown symbol returns no chunks and no error.
 	GetChunksBySym(ctx context.Context, sym string) ([]Chunk, error)
 
+	// GetChunksByName retrieves every chunk with exactly this symbol name in
+	// deterministic file/line order.
+	GetChunksByName(ctx context.Context, name string) ([]Chunk, error)
+
 	// DeleteRefsByChunk removes all references from a chunk.
 	DeleteRefsByChunk(ctx context.Context, chunkID string) error
 
