@@ -1,11 +1,14 @@
 package semantic
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 )
 
 // gitChangedFiles returns files changed (added/modified) and deleted since gitRef.
@@ -95,3 +98,152 @@ func gitResolveCommit(dir, rev string) (string, error) {
 // errFlagLikeRef is returned for a ref starting with "-", which git would
 // parse as an option rather than a revision.
 var errFlagLikeRef = errors.New("git ref must not start with '-'")
+
+// HistorySymbol identifies the indexed chunk range whose git history is read.
+type HistorySymbol struct {
+	Sym       string
+	Name      string
+	FilePath  string
+	StartLine int
+	EndLine   int
+}
+
+// FixCommit is a commit whose subject records a fix, bug or revert.
+type FixCommit struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+}
+
+// SymbolHistory reports commits touching one indexed symbol's line range.
+type SymbolHistory struct {
+	Name       string      `json:"name"`
+	File       string      `json:"file"`
+	Line       int         `json:"line"`
+	Commits    int         `json:"commits"`
+	FixCommits []FixCommit `json:"fix_commits"`
+	Sym        string      `json:"sym,omitempty"`
+}
+
+// GitHistory is a complete history answer or one explicit failure status.
+type GitHistory struct {
+	Status    string          `json:"status"`
+	Symbols   []SymbolHistory `json:"symbols"`
+	Detail    string          `json:"detail,omitempty"`
+	Truncated bool            `json:"truncated"`
+	Omitted   int             `json:"omitted"`
+}
+
+var (
+	gitHistoryTimeout = 5 * time.Second
+	fixCommitSubject  = regexp.MustCompile(`(?i)\b(fix|bug|revert)\b`)
+)
+
+// CollectGitHistory reads each symbol's history with one bounded git log -L call.
+func CollectGitHistory(ctx context.Context, dir string, symbols []HistorySymbol) GitHistory {
+	root, status, err := gitHistoryRoot(ctx, dir)
+	if err != nil {
+		return GitHistory{Status: status, Detail: err.Error()}
+	}
+	if status != "ok" {
+		return GitHistory{Status: status}
+	}
+	history := GitHistory{Status: "ok", Symbols: make([]SymbolHistory, 0, len(symbols))}
+	for _, symbol := range symbols {
+		path, err := historyRepoPath(root, dir, symbol.FilePath)
+		if err != nil {
+			return GitHistory{Status: "git_failed", Detail: err.Error()}
+		}
+		entry, status, err := collectSymbolHistory(ctx, root, path, symbol)
+		if err != nil {
+			return GitHistory{Status: status, Detail: err.Error()}
+		}
+		history.Symbols = append(history.Symbols, entry)
+	}
+	return history
+}
+
+func gitHistoryRoot(ctx context.Context, dir string) (string, string, error) {
+	out, status, err := runGitHistory(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		if status == "timeout" {
+			return "", status, fmt.Errorf("git repository lookup timed out: %w", err)
+		}
+		return "", "not_a_git_repo", nil
+	}
+	if status != "ok" {
+		return "", status, nil
+	}
+	return strings.TrimSpace(out), "ok", nil
+}
+
+func runGitHistory(ctx context.Context, dir string, args ...string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitHistoryTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return string(out), "timeout", context.DeadlineExceeded
+	}
+	if err != nil {
+		return string(out), "git_failed", err
+	}
+	return string(out), "ok", nil
+}
+
+func historyRepoPath(root, dir, path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve history path %q: %w", path, err)
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("history path %q is outside git repository %q", path, root)
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+func collectSymbolHistory(ctx context.Context, root, path string, symbol HistorySymbol) (SymbolHistory, string, error) {
+	entry := SymbolHistory{
+		Name: symbol.Name, File: symbol.FilePath, Line: symbol.StartLine,
+		Sym: symbol.Sym, FixCommits: make([]FixCommit, 0),
+	}
+	rangeArg := fmt.Sprintf("%d,%d:%s", symbol.StartLine, symbol.EndLine, path)
+	out, status, err := runGitHistory(ctx, root, "log", "--no-patch", "--format=%H%x00%s", "-L", rangeArg, "--")
+	if err != nil {
+		detail := strings.TrimSpace(out)
+		if status == "timeout" {
+			return SymbolHistory{}, status, fmt.Errorf("git log -L for %s timed out after %s", symbol.FilePath, gitHistoryTimeout)
+		}
+		if detail != "" {
+			detail = ": " + detail
+		}
+		return SymbolHistory{}, status, fmt.Errorf("git log -L for %s failed: %w%s", symbol.FilePath, err, detail)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		hash, subject, ok := strings.Cut(line, "\x00")
+		if !ok || !historyCommitHash(hash) {
+			continue
+		}
+		entry.Commits++
+		if len(entry.FixCommits) < 3 && fixCommitSubject.MatchString(subject) {
+			entry.FixCommits = append(entry.FixCommits, FixCommit{Hash: hash, Subject: subject})
+		}
+	}
+	return entry, "ok", nil
+}
+
+func historyCommitHash(hash string) bool {
+	if len(hash) != 40 && len(hash) != 64 {
+		return false
+	}
+	for _, r := range hash {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}

@@ -283,26 +283,3 @@ func TestImpactJSONHasNoLegacyCount(t *testing.T) {
 		t.Errorf("impact JSON has legacy count instead of only total: %v", payload)
 	}
 }
-
-// TestImpactHistoryFailsClosedUntilImplemented defends the repository's core
-// success contract: neither the writer nor the public CLI may print an impact
-// answer and exit 0 when the requested history was not produced.
-func TestImpactHistoryFailsClosedUntilImplemented(t *testing.T) {
-	withPlain(t)
-	var out bytes.Buffer
-	err := writeImpact(context.Background(), &out, io.Discard, nil, "Target", 1, 100, true, false, false)
-	if err == nil || !strings.Contains(err.Error(), "impact --history is not implemented yet") {
-		t.Errorf("writeImpact history error = %v, want the explicit not-implemented error", err)
-	}
-	if out.Len() != 0 {
-		t.Errorf("writeImpact history wrote a payload despite failing: %q", out.String())
-	}
-
-	cliOut, err := executeCommand(t, RootCmd(), "impact", "Target", "--history")
-	if err == nil || !strings.Contains(err.Error(), "impact --history is not implemented yet") {
-		t.Errorf("impact --history error = %v, want a non-zero not-implemented failure", err)
-	}
-	if cliOut != "" {
-		t.Errorf("impact --history wrote output despite failing: %q", cliOut)
-	}
-}

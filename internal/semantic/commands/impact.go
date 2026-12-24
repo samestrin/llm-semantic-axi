@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strings"
 
 	"github.com/samestrin/llm-semantic-axi/v2/internal/semantic"
+	"github.com/samestrin/llm-semantic-axi/v2/pkg/output"
 	"github.com/spf13/cobra"
 )
 
@@ -52,9 +55,6 @@ func runImpact(ctx context.Context, symbol string, depth, limit int, history, fu
 	if err := validateCallersWalk(depth, limit); err != nil {
 		return err
 	}
-	if history {
-		return fmt.Errorf("impact --history is not implemented yet")
-	}
 	rs, cleanup, err := openRefStorage(ctx)
 	if err != nil {
 		return err
@@ -69,9 +69,6 @@ func runImpact(ctx context.Context, symbol string, depth, limit int, history, fu
 func writeImpact(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage, symbol string, depth, limit int, history, jsonOutput, full bool) error {
 	if err := validateCallersWalk(depth, limit); err != nil {
 		return err
-	}
-	if history {
-		return fmt.Errorf("impact --history is not implemented yet")
 	}
 	chunks, err := chunksForSym(ctx, rs, symbol)
 	if err != nil {
@@ -112,8 +109,96 @@ func writeImpact(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage,
 	if err != nil {
 		return err
 	}
-	stale := refStaleness(ctx, rs)
-	return formatImpact(w, errW, symbol, chunks, edges, zero, &stale, jsonOutput, full, truncated)
+	stale := impactRefStaleness(ctx, rs)
+	var historyResult *semantic.GitHistory
+	if history {
+		result := impactHistory(ctx, impactHistoryDir(ctx, rs), stale, chunks, edges)
+		historyResult = &result
+	}
+	return formatImpact(w, errW, symbol, chunks, edges, zero, &stale, historyResult, jsonOutput, full, truncated)
+}
+
+var (
+	impactRefStaleness   = refStaleness
+	impactCollectHistory = semantic.CollectGitHistory
+)
+
+func impactHistoryDir(ctx context.Context, rs semantic.RefStorage) string {
+	dir := "."
+	storage, ok := rs.(semantic.Storage)
+	if !ok {
+		return dir
+	}
+	last, err := storage.GetLastIndex(ctx)
+	if err != nil || last == nil || last.Root == "" {
+		return dir
+	}
+	if info, err := os.Stat(last.Root); err == nil && info.IsDir() {
+		return last.Root
+	}
+	return dir
+}
+
+func impactHistory(ctx context.Context, dir string, stale semantic.Staleness, chunks []semantic.Chunk, edges []callerEdge) semantic.GitHistory {
+	if stale.State == semantic.StalenessStale {
+		return semantic.GitHistory{Status: "stale_index"}
+	}
+	if stale.State == semantic.StalenessUnknown {
+		if stale.Reason == semantic.StalenessReasonNotGit {
+			return semantic.GitHistory{Status: "not_a_git_repo"}
+		}
+		return semantic.GitHistory{Status: "staleness_unknown"}
+	}
+	selected, truncated, omitted := impactHistorySymbols(chunks, edges)
+	result := impactCollectHistory(ctx, dir, selected)
+	result.Truncated = truncated
+	result.Omitted = omitted
+	return result
+}
+
+func impactHistorySymbols(chunks []semantic.Chunk, edges []callerEdge) ([]semantic.HistorySymbol, bool, int) {
+	roots := append([]semantic.Chunk(nil), chunks...)
+	sort.SliceStable(roots, func(i, j int) bool {
+		if roots[i].FilePath != roots[j].FilePath {
+			return roots[i].FilePath < roots[j].FilePath
+		}
+		if roots[i].StartLine != roots[j].StartLine {
+			return roots[i].StartLine < roots[j].StartLine
+		}
+		return roots[i].Sym < roots[j].Sym
+	})
+	callers := append([]callerEdge(nil), edges...)
+	sort.SliceStable(callers, func(i, j int) bool {
+		if callers[i].depth != callers[j].depth {
+			return callers[i].depth < callers[j].depth
+		}
+		if callers[i].FilePath != callers[j].FilePath {
+			return callers[i].FilePath < callers[j].FilePath
+		}
+		if callers[i].StartLine != callers[j].StartLine {
+			return callers[i].StartLine < callers[j].StartLine
+		}
+		return callers[i].Sym < callers[j].Sym
+	})
+	unique := make([]semantic.HistorySymbol, 0, len(roots)+len(callers))
+	seen := map[string]bool{}
+	add := func(symbol semantic.HistorySymbol) {
+		if seen[symbol.Sym] {
+			return
+		}
+		seen[symbol.Sym] = true
+		unique = append(unique, symbol)
+	}
+	for _, chunk := range roots {
+		add(semantic.HistorySymbol{Sym: chunk.Sym, Name: chunk.Name, FilePath: chunk.FilePath, StartLine: chunk.StartLine, EndLine: chunk.EndLine})
+	}
+	for _, edge := range callers {
+		add(semantic.HistorySymbol{Sym: edge.Sym, Name: edge.Name, FilePath: edge.FilePath, StartLine: edge.StartLine, EndLine: edge.EndLine})
+	}
+	if len(unique) <= 20 {
+		return unique, false, 0
+	}
+	return unique[:20], true, len(unique) - 20
 }
 
 type impactDepthSummary struct {
@@ -189,7 +274,7 @@ func impactCallers(edges []callerEdge, shaped bool) []map[string]any {
 	return callers
 }
 
-func formatImpact(w, errW io.Writer, symbol string, chunks []semantic.Chunk, edges []callerEdge, zero *zeroEdges, stale *semantic.Staleness, jsonOutput, full, truncated bool) (retErr error) {
+func formatImpact(w, errW io.Writer, symbol string, chunks []semantic.Chunk, edges []callerEdge, zero *zeroEdges, stale *semantic.Staleness, history *semantic.GitHistory, jsonOutput, full, truncated bool) (retErr error) {
 	if jsonOutput || GlobalAXIOutput {
 		shaped := GlobalAXIOutput && !full
 		byDepth, files, testFiles := summarizeImpact(edges)
@@ -206,12 +291,22 @@ func formatImpact(w, errW io.Writer, symbol string, chunks []semantic.Chunk, edg
 		if stale != nil {
 			payload["stale"] = axiStaleness(*stale)
 		}
-		return emitJSON(w, payload, true)
+		if history != nil {
+			payload["history"] = impactHistoryPayload(history, full || jsonOutput)
+			if impactHistoryFailed(history) {
+				payload["error"] = true
+				payload["message"] = impactHistoryMessage(history)
+			}
+		}
+		if err := emitJSON(w, payload, true); err != nil {
+			return err
+		}
+		return impactHistoryError(history)
 	}
 
 	defer func() {
-		if err := writeStalenessLine(w, stale); retErr == nil {
-			retErr = err
+		if retErr == nil {
+			retErr = writeStalenessLine(w, stale)
 		}
 	}()
 	if _, err := fmt.Fprintf(w, "Impact of %s\n\nRoots (%d):\n", symbol, len(chunks)); err != nil {
@@ -255,5 +350,83 @@ func formatImpact(w, errW io.Writer, symbol string, chunks []semantic.Chunk, edg
 			return err
 		}
 	}
+	if history != nil {
+		if err := writeImpactHistory(w, history); err != nil {
+			return err
+		}
+	}
+	return impactHistoryError(history)
+}
+
+func writeImpactHistory(w io.Writer, history *semantic.GitHistory) error {
+	if _, err := fmt.Fprintln(w, "\nHistory:"); err != nil {
+		return err
+	}
+	for _, symbol := range history.Symbols {
+		fixes := make([]string, 0, len(symbol.FixCommits))
+		for _, fix := range symbol.FixCommits {
+			fixes = append(fixes, strings.TrimSpace(fix.Hash+" "+fix.Subject))
+		}
+		fixText := "none"
+		if len(fixes) > 0 {
+			fixText = strings.Join(fixes, "; ")
+		}
+		if _, err := fmt.Fprintf(w, "%s:%d %s: %d commits, fixes: %s\n", symbol.File, symbol.Line, symbol.Name, symbol.Commits, fixText); err != nil {
+			return err
+		}
+	}
+	if history.Status != "ok" {
+		if _, err := fmt.Fprintf(w, "History status: %s\n", history.Status); err != nil {
+			return err
+		}
+		if history.Detail != "" {
+			if _, err := fmt.Fprintf(w, "History detail: %s\n", history.Detail); err != nil {
+				return err
+			}
+		}
+	}
+	if history.Truncated {
+		if _, err := fmt.Fprintf(w, "History: truncated, omitted %d symbols\n", history.Omitted); err != nil {
+			return err
+		}
+	}
+	if impactHistoryFailed(history) {
+		_, err := fmt.Fprintf(w, "Error: %s\n", impactHistoryMessage(history))
+		return err
+	}
 	return nil
+}
+
+func impactHistoryPayload(history *semantic.GitHistory, includeSym bool) *semantic.GitHistory {
+	if includeSym {
+		return history
+	}
+	shaped := *history
+	shaped.Symbols = append([]semantic.SymbolHistory(nil), history.Symbols...)
+	for i := range shaped.Symbols {
+		shaped.Symbols[i].Sym = ""
+	}
+	return &shaped
+}
+
+func impactHistoryFailed(history *semantic.GitHistory) bool {
+	return history != nil && (history.Status == "timeout" || history.Status == "git_failed")
+}
+
+func impactHistoryMessage(history *semantic.GitHistory) string {
+	message := "impact history failed"
+	if history.Status == "timeout" {
+		message = "impact history timed out"
+	}
+	if history.Detail != "" {
+		message += ": " + history.Detail
+	}
+	return message
+}
+
+func impactHistoryError(history *semantic.GitHistory) error {
+	if !impactHistoryFailed(history) {
+		return nil
+	}
+	return &output.ReportedError{Err: fmt.Errorf("%s", impactHistoryMessage(history))}
 }
