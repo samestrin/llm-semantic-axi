@@ -48,7 +48,7 @@ func getDefaultAPIURL() string {
 	if url := os.Getenv("LLM_SEMANTIC_API_URL"); url != "" {
 		return url
 	}
-	return "http://localhost:8080"
+	return defaultAPIURL
 }
 
 // getDefaultModel returns the model from environment or empty (embedder-specific default)
@@ -488,6 +488,26 @@ func createReranker() (semantic.RerankerInterface, error) {
 	return semantic.NewReranker(cfg)
 }
 
+// defaultAPIURL is the embedding API used when none is configured. A variable so
+// tests can point it at a server of their own.
+var defaultAPIURL = "http://localhost:8080"
+
+// defaultOpenAIModel is the model of the default openai embedder when none is
+// configured: 8K context, fast, good for code.
+const defaultOpenAIModel = "nomic-embed-text"
+
+// openAIKey is the key the default openai embedder sends, or "" for none.
+func openAIKey() string {
+	key := apiKey
+	if key == "" {
+		key = os.Getenv("LLM_SEMANTIC_API_KEY")
+		if key == "" {
+			key = os.Getenv("OPENAI_API_KEY")
+		}
+	}
+	return key
+}
+
 // createEmbedder creates an embedder based on the --embedder flag
 func createEmbedder() (semantic.EmbedderInterface, error) {
 	switch embedderType {
@@ -533,21 +553,14 @@ func createEmbedder() (semantic.EmbedderInterface, error) {
 
 	case "openai", "":
 		// Default: OpenAI-compatible (includes Ollama, vLLM, OpenAI, Azure)
-		key := apiKey
-		if key == "" {
-			key = os.Getenv("LLM_SEMANTIC_API_KEY")
-			if key == "" {
-				key = os.Getenv("OPENAI_API_KEY")
-			}
-		}
 		modelName := model
 		if modelName == "" {
-			modelName = "nomic-embed-text" // Default - 8K context, fast, good for code
+			modelName = defaultOpenAIModel
 		}
 		cfg := semantic.EmbedderConfig{
 			APIURL: apiURL,
 			Model:  modelName,
-			APIKey: key,
+			APIKey: openAIKey(),
 		}
 		return semantic.NewEmbedder(cfg)
 
