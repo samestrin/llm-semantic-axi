@@ -8,9 +8,9 @@ name: test
 on:
   push:
     branches: [main]
-    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', 'Makefile', '.github/workflows/**']
+    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', 'Makefile', '.github/workflows/**', '.github/scripts/**']
   pull_request:
-    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', 'Makefile', '.github/workflows/**']
+    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', 'Makefile', '.github/workflows/**', '.github/scripts/**']
 
 permissions:
   contents: read
@@ -122,7 +122,11 @@ jobs:
       matrix:
         platform: [darwin/amd64, darwin/arm64, linux/amd64, linux/arm64, windows/amd64]
     steps:
+      # Two commits: a pull request is checked out as a merge commit, and the
+      # binary size step below builds its first parent too.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
@@ -136,9 +140,15 @@ jobs:
           GOOS=$os GOARCH=$arch go build -o /tmp/llm-semantic-$os-$arch$ext ./cmd/llm-semantic
           GOOS=$os GOARCH=$arch go build -o /tmp/llm-semantic-mcp-$os-$arch$ext ./cmd/llm-semantic-mcp
 
-      # There is deliberately NO binary size gate here. llm-filesystem-axi caps
-      # its binaries at 20MB, which is right for a tool with four dependencies.
-      # This binary links sqlite, qdrant/grpc and tree-sitter and is ~48MB by
-      # design — that size is the reason this repo was split out of llm-tools in
-      # the first place. Copying the 20MB cap would fail every build for a cost
-      # that was accepted on purpose.
+      # HEAD^1 is the main commit this pull request is merged onto, so main's own
+      # growth since the branch was cut is not charged to it.
+      #
+      # The gate is on growth, not on size. There is deliberately NO absolute
+      # cap here. llm-filesystem-axi caps its binaries at 20MB, which is right
+      # for a tool with four dependencies. This binary links sqlite, qdrant/grpc
+      # and tree-sitter and is ~48MB by design — that size is the reason this
+      # repo was split out of llm-tools in the first place. Copying the 20MB cap
+      # would fail every build for a cost that was accepted on purpose.
+      - name: default binary did not grow more than 1%
+        if: github.event_name == 'pull_request' && matrix.platform == 'linux/amd64'
+        run: .github/scripts/check-binary-size.sh HEAD^1
