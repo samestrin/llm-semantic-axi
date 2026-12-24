@@ -48,7 +48,7 @@ func getDefaultAPIURL() string {
 	if url := os.Getenv("LLM_SEMANTIC_API_URL"); url != "" {
 		return url
 	}
-	return "http://localhost:8080"
+	return defaultAPIURL
 }
 
 // getDefaultModel returns the model from environment or empty (embedder-specific default)
@@ -487,6 +487,10 @@ func createReranker() (semantic.RerankerInterface, error) {
 
 	return semantic.NewReranker(cfg)
 }
+
+// defaultAPIURL is the embedding API used when none is configured. A variable so
+// tests can point it at a server of their own.
+var defaultAPIURL = "http://localhost:8080"
 
 // defaultOpenAIModel is the model of the default openai embedder when none is
 // configured: 8K context, fast, good for code.

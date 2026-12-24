@@ -274,6 +274,45 @@ func TestSetupCheckEmbedderUnsetURLSuggestsOllamasPort(t *testing.T) {
 	}
 }
 
+// TestSetupCheckEmbedderWithNoURLExplainsTheDefault: the first run has no URL
+// set, by leaving --api-url out or by an empty value. The command must ask its
+// own default, say that this is not Ollama's address, and print the lines that
+// point it at Ollama, in every mode.
+func TestSetupCheckEmbedderWithNoURLExplainsTheDefault(t *testing.T) {
+	old := defaultAPIURL
+	t.Cleanup(func() { defaultAPIURL = old })
+	defaultAPIURL = closedURL(t)
+
+	const (
+		note  = "no embedding API URL is set, so this is llm-semantic's default, not Ollama's"
+		pull  = "ollama pull nomic-embed-text"
+		env   = "export LLM_SEMANTIC_API_URL=http://localhost:11434"
+		model = "export LLM_SEMANTIC_MODEL=nomic-embed-text"
+	)
+	for mode, flags := range checkModes {
+		for _, extra := range [][]string{nil, {"--api-url", ""}} {
+			t.Run(fmt.Sprintf("%s%q", mode, extra), func(t *testing.T) {
+				out, err := runCheck(t, slices.Concat(flags, extra)...)
+
+				assertReportedFailure(t, out, err)
+				for _, want := range []string{note, defaultAPIURL, pull, env, model} {
+					if !strings.Contains(out, want) {
+						t.Errorf("output lacks %q:\n%s", want, out)
+					}
+				}
+				if mode != "json" {
+					return
+				}
+				var res setupCheckResult
+				decodeJSON(t, out, &res)
+				if !res.Error || res.Status != "unavailable" || res.URL != defaultAPIURL || res.Pull != pull || !slices.Equal(res.Env, []string{env, model}) {
+					t.Errorf("result = %+v", res)
+				}
+			})
+		}
+	}
+}
+
 // TestSetupCheckEmbedderUnusableURLIsNotEchoed: a URL with no scheme cannot be
 // requested, so printing it back in the env line would never fix the check.
 func TestSetupCheckEmbedderUnusableURLIsNotEchoed(t *testing.T) {

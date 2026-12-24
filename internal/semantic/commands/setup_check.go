@@ -88,7 +88,7 @@ func runSetupCheck(cmd *cobra.Command, w io.Writer, embedder string) error {
 	// An empty --api-url means the built-in default, as it does to the embedder.
 	target, urlSet := apiURL, cmd.Flag("api-url").Changed || os.Getenv("LLM_SEMANTIC_API_URL") != ""
 	if target == "" {
-		target, urlSet = "http://localhost:8080", false
+		target, urlSet = defaultAPIURL, false
 	}
 	res := newSetupCheckResult(target, urlSet, model)
 
