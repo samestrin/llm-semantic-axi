@@ -136,6 +136,7 @@ $ llm-semantic callers EnrichForEmbedding --plain
 | `search <query>` | Finds code by meaning. `code-search`, `docs-search` and `memory-search` are the same search on one profile. |
 | `multisearch <q1> [q2] ...` | Runs several queries, removes duplicates and boosts results more than one query found. |
 | `callers <symbol>` | Lists what calls a symbol, from recorded call edges. `--depth N` walks resolved callers breadth-first (1-5, default 1), and `--limit N` caps unique callers across the walk (positive, default 100). `--full` restores every field of each row. |
+| `impact <symbol\|sym>` | Shows the resolved callers affected by changing a symbol, with per-depth file and test-file summaries. `--history` adds bounded per-symbol git history. |
 | `refs <symbol>` | Lists what a symbol calls, imports and uses. `--full` restores every field of each row. |
 | `memory <store\|search\|list\|delete\|promote\|stats\|import>` | Stores and searches question and answer pairs (decisions, clarifications). |
 | `collection delete --profile <name>` | Deletes every chunk in one profile, from that profile's own index. Requires `--force`. |
@@ -162,6 +163,21 @@ total: 1
 ```
 
 Go is the exception: its existing `recv.f()` and `pkg.Func()` references remain `calls` edges rather than name matches. [docs/languages.md](docs/languages.md) gives the per-language rules.
+
+### `impact`
+
+`impact <symbol|sym>` answers "what can a change to this symbol affect?" from the same resolved call edges as `callers`. A bare name selects every indexed symbol with that name; a stable `sym` selects exactly one. The breadth-first walk has cycle detection. `--depth N` sets its depth (1-5, default 1), and `--limit N` caps unique emitted callers (positive, default 100).
+
+```bash
+llm-semantic impact ResolveRefs --depth 3 --limit 50
+llm-semantic impact ResolveRefs --history --plain
+```
+
+Default TOON returns `roots`, caller rows with `file`, `name`, `depth` and `ref`, a `summary`, `total`, `truncated` and `stale`. `total` counts emitted resolved callers; `truncated` reports discovered work omitted by the depth or limit cap. `summary` uses `by_depth` to count callers, files and test files at each depth, alongside unique file and test-file counts for the emitted walk. `--full` TOON and `--json` add caller `line`, `type` and stable `sym`, and root `sym`.
+
+`--history` is off by default. It adds git history for the roots and emitted callers, deduplicated by stable `sym` and capped at 20 symbols; `history.truncated` and `history.omitted` report whether symbols were left beyond that cap and how many. Each entry's `commits` counts commits touching the symbol's indexed line range, and `fix_commits` lists up to three newest commits whose subjects contain `fix`, `bug` or `revert` as a whole word. History uses local git only, with a five-second timeout per call.
+
+Unavailable history is explicit. Statuses `stale_index`, `staleness_unknown` and `not_a_git_repo` preserve the impact answer and exit 0 without inventing counts. A `timeout` or `git_failed` status includes detail, reports an error and exits 1; the caller answer is still printed. Empty caller results retain the `none_recorded`, `symbol_not_indexed` and `not_indexed_for_edges` distinctions described in [docs/languages.md](docs/languages.md).
 
 ### What `index` reads
 
@@ -291,7 +307,7 @@ The table above measures the tool; this one measures whether `search` finds the 
 
 `index` splits each file into chunks (functions, methods and types through tree-sitter, or `go/ast` for Go; sections for Markdown; text windows for other text), embeds each chunk through the endpoint and stores the vectors with the call edges it found. `search` embeds the query and ranks chunks by similarity, optionally fused with a lexical index (`--hybrid`) and reranked. `callers` and `refs` read the stored edges. With the default SQLite storage they never call the endpoint; with Qdrant they call it once, to learn the embedding dimension before opening the collection.
 
-`llm-semantic-mcp` is an MCP server that runs the CLI with `--axi` for each tool call. A tool's path, query, symbol or id is passed after `--`, and a value starting with `-` is refused, so tool input cannot become a CLI option. It is a fallback for environments that cannot run a CLI; the CLI is the product. TOON encoding goes through [go-axi](https://github.com/samestrin/go-axi), which guards against the raw codec's failure mode: a type it cannot encode does not error, it emits empty output, and a command then silently prints nothing.
+`llm-semantic-mcp` is an MCP server that runs the CLI with `--axi` for each tool call. Its tools include `llm_semantic_impact` for the same bounded caller and optional history analysis as `impact`. A tool's path, query, symbol or id is passed after `--`, and a value starting with `-` is refused, so tool input cannot become a CLI option. It is a fallback for environments that cannot run a CLI; the CLI is the product. TOON encoding goes through [go-axi](https://github.com/samestrin/go-axi), which guards against the raw codec's failure mode: a type it cannot encode does not error, it emits empty output, and a command then silently prints nothing.
 
 The tool was extracted from [samestrin/llm-tools](https://github.com/samestrin/llm-tools), which carried three unrelated tools in one Go module. This binary links sqlite, Qdrant and tree-sitter and is about 48 MiB (a `-s -w` build for linux/amd64), a cost anyone wanting the small file tool used to pay as well, so it lives here on its own.
 
