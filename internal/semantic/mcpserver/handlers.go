@@ -56,6 +56,7 @@ var commandRegistry = map[string]argBuilder{
 	"memory_stats":      {build: buildMemoryStatsArgs, validate: nil, profile: "memory"},
 	"collection_delete": {build: buildCollectionDeleteArgs, validate: nil},
 	"callers":           {build: buildCallersArgs, validate: validateCallersArgs, positional: "symbol"},
+	"impact":            {build: buildImpactArgs, validate: validateImpactArgs, positional: "symbol"},
 }
 
 // RegisteredCommands returns a list of all registered command names.
@@ -321,6 +322,43 @@ func validateCallersArgs(args map[string]interface{}) error {
 	symbol, ok := args["symbol"].(string)
 	if !ok || strings.TrimSpace(symbol) == "" {
 		return fmt.Errorf("callers requires a non-empty symbol")
+	}
+	return nil
+}
+
+func buildImpactArgs(args map[string]interface{}) []string {
+	cmdArgs := []string{"impact"}
+	if storage, ok := args["storage"].(string); ok && storage != "" {
+		cmdArgs = append(cmdArgs, "--storage", storage)
+	}
+	if collection, ok := args["collection"].(string); ok && collection != "" {
+		cmdArgs = append(cmdArgs, "--collection", collection)
+	}
+	if depth, ok := getInt(args, "depth"); ok {
+		cmdArgs = append(cmdArgs, "--depth", strconv.Itoa(depth))
+	}
+	if limit, ok := getInt(args, "limit"); ok {
+		cmdArgs = append(cmdArgs, "--limit", strconv.Itoa(limit))
+	}
+	if getBool(args, "history") {
+		cmdArgs = append(cmdArgs, "--history")
+	}
+	if symbol, ok := args["symbol"].(string); ok && symbol != "" {
+		cmdArgs = withPositionals(cmdArgs, symbol)
+	}
+	return cmdArgs
+}
+
+func validateImpactArgs(args map[string]interface{}) error {
+	symbol, ok := args["symbol"].(string)
+	if !ok || strings.TrimSpace(symbol) == "" {
+		return fmt.Errorf("impact requires a non-empty symbol")
+	}
+	if depth, ok := getInt(args, "depth"); ok && (depth < 1 || depth > 5) {
+		return fmt.Errorf("impact depth must be between 1 and 5")
+	}
+	if limit, ok := getInt(args, "limit"); ok && limit < 1 {
+		return fmt.Errorf("impact limit must be a positive integer")
 	}
 	return nil
 }

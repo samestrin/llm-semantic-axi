@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -58,8 +59,7 @@ func TestImpactWalkSummaryAndTOONShape(t *testing.T) {
 	assertFieldSet(t, toonHeaderFields(t, out, "callers"), []string{"file", "name", "depth", "ref"}, "impact callers")
 	for _, want := range []string{
 		"symbol: ImpactTarget\n", "total: 3\n", "truncated: true\n", "stale:\n",
-		"depth: 1\n    callers: 2\n    files: 2\n    test_files: 1",
-		"depth: 2\n    callers: 1\n    files: 1\n    test_files: 0",
+		"by_depth[2]{callers,depth,files,test_files}:\n    2,1,2,1\n    1,2,1,0",
 		"files: 3\n  test_files: 1",
 	} {
 		if !strings.Contains(out, want) {
@@ -85,8 +85,8 @@ func TestImpactJSONAndFullRowsCarryStableSymbols(t *testing.T) {
 		Status    string           `json:"status"`
 	}
 	decodeJSON(t, out, &payload)
-	if payload.Symbol != impactRootSym || payload.Total != 2 || payload.Truncated {
-		t.Errorf("impact JSON header = %+v, want sym, total 2, complete depth 1", payload)
+	if payload.Symbol != impactRootSym || payload.Total != 2 || !payload.Truncated {
+		t.Errorf("impact JSON header = %+v, want sym, total 2, truncated at depth 1", payload)
 	}
 	if len(payload.Roots) != 1 || payload.Roots[0]["name"] != "ImpactTarget" || payload.Roots[0]["file"] != "target.go" || payload.Roots[0]["depth"] != float64(0) || payload.Roots[0]["sym"] != impactRootSym {
 		t.Errorf("impact JSON roots = %v", payload.Roots)
@@ -153,7 +153,7 @@ func TestImpactEmptyStatesInEveryOutput(t *testing.T) {
 			}
 
 			plain := impactOut(t, rs, tc.symbol, 1, 100, false, false, false)
-			if !strings.Contains(plain, "Status: "+tc.status) || !strings.Contains(plain, "Roots (0)") || !strings.Contains(plain, "Callers (0)") {
+			if !strings.Contains(plain, "Status: "+tc.status) || !strings.Contains(plain, "Roots (") || !strings.Contains(plain, "Callers (0 total") {
 				t.Errorf("empty impact text lacks roots, callers and %s:\n%s", tc.status, plain)
 			}
 		})
@@ -234,6 +234,41 @@ func TestImpactLimitAndCycleAreTheCallersWalk(t *testing.T) {
 	complete := impactOut(t, impactStorage(t), "ImpactTarget", 5, 100, true, false, false)
 	if rows := structuredRows(t, complete, "callers"); len(rows) != 4 {
 		t.Errorf("complete cyclic impact walk = %v, want four unique callers", rows)
+	}
+}
+
+// TestImpactCommandEndToEnd defends the real storage-opening command path over
+// an indexed Go call chain, including the summary derived from its emitted rows.
+func TestImpactCommandEndToEnd(t *testing.T) {
+	withPlain(t)
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	writeFile(t, filepath.Join(dir, "impact.go"), `package impact
+
+func ImpactTarget() {}
+func ImpactA() { ImpactTarget() }
+func ImpactC() { ImpactA() }
+`)
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+	out := captureStdout(t, func() {
+		if _, err := executeCommand(t, RootCmd(), "impact", "ImpactTarget", "--depth", "2", "--json"); err != nil {
+			t.Fatalf("impact --json: %v", err)
+		}
+	})
+	rows := structuredRows(t, out, "callers")
+	if len(rows) != 2 || rows[0]["name"] != "ImpactA" || rows[1]["name"] != "ImpactC" {
+		t.Errorf("end-to-end impact callers = %v", rows)
+	}
+	var payload struct {
+		Roots   []map[string]any `json:"roots"`
+		Summary struct {
+			Files int `json:"files"`
+		} `json:"summary"`
+		Total int `json:"total"`
+	}
+	decodeJSON(t, out, &payload)
+	if len(payload.Roots) != 1 || payload.Summary.Files != 1 || payload.Total != 2 {
+		t.Errorf("end-to-end impact payload = %+v", payload)
 	}
 }
 

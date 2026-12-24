@@ -295,6 +295,7 @@ func unwrappedCommands() []*cobra.Command {
 		collectionCmd(),
 		callersCmd(),
 		refsCmd(),
+		impactCmd(),
 		setupCmd(),
 	}
 }
