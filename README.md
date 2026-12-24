@@ -145,6 +145,10 @@ Every command accepts `--help`. A long run of options is in `llm-semantic <comma
 
 ### `callers` and receiver calls
 
+`callers <symbol>` accepts a bare name or a stable `sym` copied from a `search`, `callers` or `refs` row under `--full` or `--json`. A bare name returns callers of every indexed symbol with that name; a `sym` selects exactly one indexed chunk and keeps same-named symbols separate.
+
+`--depth N` walks resolved callers breadth-first, from direct callers at depth 1 through N levels (1-5, default 1). Each chunk is visited once, so cycles end. `--limit N` (positive, default 100) caps the unique resolved caller rows emitted across the whole walk. `total` counts emitted resolved rows, and `truncated` is true when the depth cap or limit omits discovered work. Name matches in `by_name` belong only to the requested symbol and are never walked. For walks above depth 1, default TOON, `--plain` and `--min` rows add `depth`; `--full` TOON and `--json` rows always carry `depth` and `sym`.
+
 `callers` keeps resolved callers separate from calls through another object, such as `s.store.Save()`. The latter are `calls_by_name` name matches in `by_name`, with the receiver as written. Without type information they are not proof of a call and do not increase `total`; `--resolved-only` leaves them out. This trimmed default TOON answer has one resolved caller and one name match:
 
 ```text
