@@ -550,3 +550,87 @@ func TestCallersWalkDocsCoverStableIDsDepthAndTotals(t *testing.T) {
 		}
 	}
 }
+
+// TestImpactDocsCoverWalkHistoryAndFailures defends the public impact contract:
+// the reader must be able to bound the caller walk, distinguish its compact rows
+// from full output, and tell unavailable history from a failed git query. The
+// conformance rows carry the same distinctions so the two references cannot
+// drift into claiming that missing history is a successful empty history.
+func TestImpactDocsCoverWalkHistoryAndFailures(t *testing.T) {
+	readme := readPublicDoc(t, "README.md")
+	section := publicDocSection(t, readme, "Usage", "README.md")
+	start := strings.Index(section, "### `impact`")
+	if start < 0 {
+		t.Fatal("README.md Usage has no `impact` subsection")
+	}
+	section = section[start+len("### `impact`"):]
+	if end := strings.Index(section, "\n### "); end >= 0 {
+		section = section[:end]
+	}
+	for _, want := range []string{
+		"`impact <symbol|sym>`",
+		"resolved call edges",
+		"breadth-first",
+		"cycle",
+		"`--depth N`",
+		"1-5",
+		"default 1",
+		"`--limit N`",
+		"default 100",
+		"`total`",
+		"emitted",
+		"`truncated`",
+		"`summary`",
+		"`by_depth`",
+		"test files",
+		"`--full`",
+		"`--json`",
+		"`--history`",
+		"20",
+		"`commits`",
+		"`fix_commits`",
+		"`stale_index`",
+		"`staleness_unknown`",
+		"`not_a_git_repo`",
+		"`timeout`",
+		"`git_failed`",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("README.md impact section lacks %q", want)
+		}
+	}
+	mcp := paragraphStartingWith(readme, "`llm-semantic-mcp` is an MCP server")
+	if !strings.Contains(mcp, "`llm_semantic_impact`") {
+		t.Error("README.md MCP paragraph does not name llm_semantic_impact")
+	}
+
+	conformance := readPublicDoc(t, "docs/axi-conformance.md")
+	rows := map[string]string{}
+	for _, line := range strings.Split(conformance, "\n") {
+		for _, number := range []string{"2", "4", "5", "6"} {
+			if strings.HasPrefix(line, "| "+number+" |") {
+				rows[number] = line
+			}
+		}
+	}
+	for _, want := range []string{"`impact`", "`file`", "`name`", "`depth`", "`ref`", "`--full`", "`--json`"} {
+		if !strings.Contains(rows["2"], want) {
+			t.Errorf("docs/axi-conformance.md row 2 lacks impact schema detail %q", want)
+		}
+	}
+	for _, want := range []string{"`impact`", "`total`", "emitted", "`truncated`", "`by_depth`"} {
+		if !strings.Contains(rows["4"], want) {
+			t.Errorf("docs/axi-conformance.md row 4 lacks impact aggregate detail %q", want)
+		}
+	}
+	for _, want := range []string{"`impact`", "`none_recorded`", "`symbol_not_indexed`", "`not_indexed_for_edges`"} {
+		if !strings.Contains(rows["5"], want) {
+			t.Errorf("docs/axi-conformance.md row 5 lacks impact empty-state detail %q", want)
+		}
+	}
+	for _, want := range []string{"`impact --history`", "`stale_index`", "`staleness_unknown`", "`not_a_git_repo`", "`timeout`", "`git_failed`", "exit 0", "exit 1"} {
+		if !strings.Contains(rows["6"], want) {
+			t.Errorf("docs/axi-conformance.md row 6 lacks impact history failure detail %q", want)
+		}
+	}
+}
