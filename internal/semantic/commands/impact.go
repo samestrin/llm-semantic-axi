@@ -112,7 +112,7 @@ func writeImpact(ctx context.Context, w, errW io.Writer, rs semantic.RefStorage,
 	stale := impactRefStaleness(ctx, rs)
 	var historyResult *semantic.GitHistory
 	if history {
-		result := impactHistory(ctx, stale, chunks, edges)
+		result := impactHistory(ctx, impactHistoryDir(ctx, rs), stale, chunks, edges)
 		historyResult = &result
 	}
 	return formatImpact(w, errW, symbol, chunks, edges, zero, &stale, historyResult, jsonOutput, full, truncated)
@@ -123,7 +123,23 @@ var (
 	impactCollectHistory = semantic.CollectGitHistory
 )
 
-func impactHistory(ctx context.Context, stale semantic.Staleness, chunks []semantic.Chunk, edges []callerEdge) semantic.GitHistory {
+func impactHistoryDir(ctx context.Context, rs semantic.RefStorage) string {
+	dir := "."
+	storage, ok := rs.(semantic.Storage)
+	if !ok {
+		return dir
+	}
+	last, err := storage.GetLastIndex(ctx)
+	if err != nil || last == nil || last.Root == "" {
+		return dir
+	}
+	if info, err := os.Stat(last.Root); err == nil && info.IsDir() {
+		return last.Root
+	}
+	return dir
+}
+
+func impactHistory(ctx context.Context, dir string, stale semantic.Staleness, chunks []semantic.Chunk, edges []callerEdge) semantic.GitHistory {
 	if stale.State == semantic.StalenessStale {
 		return semantic.GitHistory{Status: "stale_index"}
 	}
@@ -134,7 +150,7 @@ func impactHistory(ctx context.Context, stale semantic.Staleness, chunks []seman
 		return semantic.GitHistory{Status: "staleness_unknown"}
 	}
 	selected, truncated, omitted := impactHistorySymbols(chunks, edges)
-	result := impactCollectHistory(ctx, ".", selected)
+	result := impactCollectHistory(ctx, dir, selected)
 	result.Truncated = truncated
 	result.Omitted = omitted
 	return result

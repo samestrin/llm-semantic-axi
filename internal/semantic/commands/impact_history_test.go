@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -234,6 +235,71 @@ func ImpactC() { ImpactA() }
 		if symbol.Commits != 1 || len(symbol.FixCommits) != 1 || symbol.FixCommits[0].Subject != "Fix initial call chain" {
 			t.Errorf("history for %s = %+v, want one known fix commit", symbol.Name, symbol)
 		}
+	}
+}
+
+// TestImpactHistoryUsesIndexedRepoRoot defends history identity when the same
+// index is queried from another repository or from a subdirectory of its root.
+func TestImpactHistoryUsesIndexedRepoRoot(t *testing.T) {
+	withPlain(t)
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	runGit(t, dir, "init")
+	writeFile(t, filepath.Join(dir, "impact.go"), `package impact
+
+func ImpactTarget() {}
+func ImpactA() { ImpactTarget() }
+`)
+	runGit(t, dir, "add", "impact.go")
+	runGit(t, dir, "commit", "-m", "indexed repo commit")
+	subdir := filepath.Join(dir, "nested")
+	if err := os.MkdirAll(subdir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+	indexPath := filepath.Join(dir, ".index")
+
+	other := t.TempDir()
+	runGit(t, other, "init")
+	for i := 0; i < 3; i++ {
+		writeFile(t, filepath.Join(other, "impact.go"), fmt.Sprintf(`package impact
+
+func ImpactTarget() { println(%d) }
+func ImpactA() { ImpactTarget() }
+`, i))
+		runGit(t, other, "add", "impact.go")
+		runGit(t, other, "commit", "-m", fmt.Sprintf("other repo commit %d", i))
+	}
+	for _, tc := range []struct {
+		name string
+		dir  string
+	}{{"different repository", other}, {"repository subdirectory", subdir}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.dir)
+			out := captureStdout(t, func() {
+				if _, err := executeCommand(t, RootCmd(), "impact", "ImpactTarget", "--history", "--json", "--index-dir", indexPath); err != nil {
+					t.Fatalf("impact --history from %s: %v", tc.dir, err)
+				}
+			})
+			var payload struct {
+				History struct {
+					Status  string `json:"status"`
+					Symbols []struct {
+						Name    string `json:"name"`
+						Commits int    `json:"commits"`
+					} `json:"symbols"`
+				} `json:"history"`
+			}
+			decodeJSON(t, out, &payload)
+			if payload.History.Status != "ok" || len(payload.History.Symbols) != 2 {
+				t.Fatalf("history from %s = %+v", tc.dir, payload.History)
+			}
+			for _, symbol := range payload.History.Symbols {
+				if symbol.Commits != 1 {
+					t.Errorf("%s history from %s = %d commits, want indexed repo's one", symbol.Name, tc.dir, symbol.Commits)
+				}
+			}
+		})
 	}
 }
 

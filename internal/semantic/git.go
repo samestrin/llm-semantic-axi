@@ -212,7 +212,7 @@ func collectSymbolHistory(ctx context.Context, root, path string, symbol History
 		Sym: symbol.Sym, FixCommits: make([]FixCommit, 0),
 	}
 	rangeArg := fmt.Sprintf("%d,%d:%s", symbol.StartLine, symbol.EndLine, path)
-	out, status, err := runGitHistory(ctx, root, "log", "--format=%H%x00%s", "-L", rangeArg, "--")
+	out, status, err := runGitHistory(ctx, root, "log", "--no-patch", "--format=%H%x00%s", "-L", rangeArg, "--")
 	if err != nil {
 		detail := strings.TrimSpace(out)
 		if status == "timeout" {
