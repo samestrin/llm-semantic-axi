@@ -246,6 +246,37 @@ var (
 	goldenSym   = regexp.MustCompile(`[0-9a-f]{64}`)
 )
 
+func normaliseCallerGolden(s, dir string, toonFull bool) string {
+	s = strings.ReplaceAll(s, dir+string(filepath.Separator), "<dir>/")
+	s = goldenSym.ReplaceAllString(goldenStamp.ReplaceAllString(s, "<time>"), "<sym>")
+	if toonFull {
+		s = strings.ReplaceAll(s, `"<sym>"`, "<sym>")
+	}
+	return s
+}
+
+// TestNormaliseCallerGoldenHandlesNumericTOONSym defends the golden comparison
+// against valid TOON quoting: a numeric-looking sym is a string and toon-go
+// quotes it, while JSON quotes remain part of the expected shape.
+func TestNormaliseCallerGoldenHandlesNumericTOONSym(t *testing.T) {
+	numericSym := strings.Repeat("7", 64)
+	quotedTOON := "1,sample.go,5,Caller,Helper,\"" + numericSym + "\",calls\n"
+	if got, want := normaliseCallerGolden(quotedTOON, "", true), "1,sample.go,5,Caller,Helper,<sym>,calls\n"; got != want {
+		t.Errorf("numeric TOON sym normalised to %q, want %q", got, want)
+	}
+
+	plainSym := strings.Repeat("a", 64)
+	plainTOON := "1,sample.go,5,Caller,Helper," + plainSym + ",calls\n"
+	if got, want := normaliseCallerGolden(plainTOON, "", true), "1,sample.go,5,Caller,Helper,<sym>,calls\n"; got != want {
+		t.Errorf("ordinary TOON sym normalised to %q, want %q", got, want)
+	}
+
+	jsonRow := `{"sym":"` + numericSym + `"}`
+	if got, want := normaliseCallerGolden(jsonRow, "", false), `{"sym":"<sym>"}`; got != want {
+		t.Errorf("JSON sym normalised to %q, want %q", got, want)
+	}
+}
+
 // TestCallersUnchangedWithoutReceiverCalls pins the answer for an index with
 // no receiver calls: it gains no by_name key, block or note. Epic 30 adds the
 // caller's sym to JSON and --full, and epic 30 T4 adds depth to those rows; the
@@ -253,10 +284,6 @@ var (
 // from main 968c422).
 func TestCallersUnchangedWithoutReceiverCalls(t *testing.T) {
 	dir := ""
-	normalise := func(s string) string {
-		s = strings.ReplaceAll(s, dir+string(filepath.Separator), "<dir>/")
-		return goldenSym.ReplaceAllString(goldenStamp.ReplaceAllString(s, "<time>"), "<sym>")
-	}
 	golden := map[string]string{
 		"plain":     "2 caller(s) of Helper\n\n  <dir>/sample.go:5  Caller\n  <dir>/sample.go:10  Caller2\n\nIndex staleness unknown: the directory is not in a git repository (indexed on <time>), so these results may not match the working tree.\n",
 		"json":      "{\n  \"callers\": [\n    {\n      \"depth\": 1,\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 5,\n      \"name\": \"Caller\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    },\n    {\n      \"depth\": 1,\n      \"file\": \"<dir>/sample.go\",\n      \"line\": 10,\n      \"name\": \"Caller2\",\n      \"ref\": \"Helper\",\n      \"sym\": \"<sym>\",\n      \"type\": \"calls\"\n    }\n  ],\n  \"count\": 2,\n  \"symbol\": \"Helper\"\n}\n",
@@ -290,7 +317,7 @@ func TestCallersUnchangedWithoutReceiverCalls(t *testing.T) {
 					t.Fatalf("runCallersWith: %v", err)
 				}
 			})
-			if got := normalise(out); got != golden[mode.name] {
+			if got := normaliseCallerGolden(out, dir, mode.axi && mode.full); got != golden[mode.name] {
 				t.Errorf("%s (resolved-only %v) changed:\n got %q\nwant %q", mode.name, resolvedOnly, got, golden[mode.name])
 			}
 		}

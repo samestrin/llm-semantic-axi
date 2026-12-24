@@ -32,6 +32,8 @@ In a tree-sitter language, a non-blank line outside every function, method and t
 
 `callers` and `refs` read call edges from the index, and only the Go, JavaScript, TypeScript, Python, Rust, Java, C#, Kotlin, C, C++, PHP and Ruby chunkers emit them (see the table above). **An empty `callers` result in a Markdown, HTML or other text file, whose row says `no`, means "not indexed for edges", not "no callers."** Do not read it as proof.
 
+`callers --depth` follows resolved call edges, so multi-level walks are available only in languages with call edges. Name matches in `by_name` belong only to the requested symbol and are never walked.
+
 In the tree-sitter languages below, a receiver call through another object (`obj.f()`, `a.b.f()`, `Type::f()`) that cannot safely be tied to one chunk is stored as a `calls_by_name` name match with the receiver as written. JavaScript and TypeScript `this.foo()` and Python `self.foo()`/`cls.foo()` remain `calls` edges even when unresolved; they do not become `by_name` rows. `callers` lists name matches separately in `by_name` with a note; they are never resolved to a chunk, never counted as resolved callers and are not proof of a call. `--resolved-only` hides them, and `refs` leaves them out.
 
 Go keeps `recv.f()` and `pkg.Func()` as `calls` edges with their receiver or package qualifier in the reference name. It does not emit `calls_by_name` name matches. The resolver can link those existing Go edges; the tree-sitter receiver-call fallback does not apply to Go.
