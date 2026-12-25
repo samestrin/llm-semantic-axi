@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,27 @@ func TestBuildCallersArgs(t *testing.T) {
 			args: map[string]interface{}{"symbol": "ResolveRefs", "resolved_only": false},
 			want: []string{"callers", "--", "ResolveRefs"},
 		},
+		{
+			// Epic 63 T2: the CLI walks callers since Epic 30, but a depth or
+			// limit an MCP client sent was dropped, so it got the depth-1
+			// answer with no sign that its request was ignored.
+			name: "depth and limit as JSON numbers",
+			args: map[string]interface{}{"symbol": "ResolveRefs", "depth": float64(3), "limit": float64(25)},
+			want: []string{"callers", "--depth", "3", "--limit", "25", "--", "ResolveRefs"},
+		},
+		{
+			name: "depth without limit",
+			args: map[string]interface{}{"symbol": "ResolveRefs", "depth": float64(5)},
+			want: []string{"callers", "--depth", "5", "--", "ResolveRefs"},
+		},
+		{
+			name: "every option together",
+			args: map[string]interface{}{
+				"symbol": "ResolveRefs", "storage": "qdrant", "collection": "code",
+				"depth": float64(2), "limit": float64(1), "resolved_only": true,
+			},
+			want: []string{"callers", "--storage", "qdrant", "--collection", "code", "--depth", "2", "--limit", "1", "--resolved-only", "--", "ResolveRefs"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -70,6 +92,46 @@ func TestValidateCallersArgs(t *testing.T) {
 				t.Errorf("validateCallersArgs() error = %v, wantError %v", err, tt.wantError)
 			}
 		})
+	}
+}
+
+// TestCallersAndImpactRejectTheSameWalkArguments defends the shared depth and
+// limit rules: a value one tool refuses must not reach the CLI through the
+// other, and both must say why in the same words after the command name.
+func TestCallersAndImpactRejectTheSameWalkArguments(t *testing.T) {
+	const (
+		badDepth = "depth must be between 1 and 5"
+		badLimit = "limit must be a positive integer"
+	)
+	for _, tc := range []struct {
+		name string
+		key  string
+		val  interface{}
+		want string // empty means accepted
+	}{
+		{"lowest depth", "depth", float64(1), ""},
+		{"highest depth", "depth", float64(5), ""},
+		{"zero depth", "depth", float64(0), badDepth},
+		{"negative depth", "depth", float64(-1), badDepth},
+		{"excess depth", "depth", float64(6), badDepth},
+		{"lowest limit", "limit", float64(1), ""},
+		{"zero limit", "limit", float64(0), badLimit},
+		{"negative limit", "limit", float64(-1), badLimit},
+	} {
+		for _, cmd := range []string{"callers", "impact"} {
+			t.Run(cmd+" "+tc.name, func(t *testing.T) {
+				_, err := buildArgs(cmd, map[string]interface{}{"symbol": "Target", tc.key: tc.val})
+				if tc.want == "" {
+					if err != nil {
+						t.Errorf("buildArgs rejected %s=%v: %v", tc.key, tc.val, err)
+					}
+					return
+				}
+				if want := cmd + " " + tc.want; err == nil || err.Error() != want {
+					t.Errorf("buildArgs(%s=%v) error = %v, want %q", tc.key, tc.val, err, want)
+				}
+			})
+		}
 	}
 }
 
@@ -120,13 +182,17 @@ func TestCallersToolDefinition(t *testing.T) {
 		t.Errorf("callers schema does not list a boolean resolved_only: %v", schema.Properties)
 	}
 
-	requiresSymbol := false
-	for _, r := range schema.Required {
-		if r == "symbol" {
-			requiresSymbol = true
-		}
+	// Epic 63 T2: the bounds are advertised so a client can keep to them
+	// before the call, and they are the CLI's own.
+	depth := schema.Properties["depth"]
+	if depth["type"] != "integer" || depth["minimum"] != float64(1) || depth["maximum"] != float64(5) {
+		t.Errorf("callers depth schema = %v, want an integer from 1 to 5", depth)
 	}
-	if !requiresSymbol {
-		t.Errorf("callers schema should require symbol, required = %v", schema.Required)
+	limit := schema.Properties["limit"]
+	if limit["type"] != "integer" || limit["minimum"] != float64(1) {
+		t.Errorf("callers limit schema = %v, want an integer of at least 1", limit)
+	}
+	if !reflect.DeepEqual(schema.Required, []string{"symbol"}) {
+		t.Errorf("callers required = %v, want symbol only", schema.Required)
 	}
 }
