@@ -163,6 +163,49 @@ func TestImpactHistoryUnavailableKeepsImpactAnswer(t *testing.T) {
 	}
 }
 
+// TestImpactHistoryCombinesDeadlineAndCapOmissions defends partial timeout
+// results at the command layer: collector omissions add to the 20-symbol cap,
+// and either the collector or the cap can mark the history truncated.
+func TestImpactHistoryCombinesDeadlineAndCapOmissions(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		roots       int
+		wantOmitted int
+	}{
+		{name: "deadline and cap", roots: 22, wantOmitted: 5},
+		{name: "deadline only", roots: 1, wantOmitted: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chunks := make([]semantic.Chunk, tc.roots)
+			for i := range chunks {
+				chunks[i] = semantic.Chunk{Sym: fmt.Sprintf("sym-%02d", i), Name: fmt.Sprintf("Symbol%d", i), FilePath: "target.go", StartLine: i + 1, EndLine: i + 1}
+			}
+			stubImpactHistory(t, semantic.Staleness{State: semantic.StalenessFresh}, func(_ context.Context, _ string, symbols []semantic.HistorySymbol) semantic.GitHistory {
+				wantSelected := tc.roots
+				if wantSelected > 20 {
+					wantSelected = 20
+				}
+				if len(symbols) != wantSelected {
+					t.Errorf("selected symbols = %d, want %d", len(symbols), wantSelected)
+				}
+				return semantic.GitHistory{
+					Status: "timeout", Detail: "collection deadline expired",
+					Symbols:   []semantic.SymbolHistory{{Name: "Complete", File: "target.go", Line: 1, Commits: 2}},
+					Truncated: true, Omitted: 3,
+				}
+			})
+
+			got := impactHistory(context.Background(), ".", semantic.Staleness{State: semantic.StalenessFresh}, chunks, nil)
+			if got.Status != "timeout" || got.Omitted != tc.wantOmitted || !got.Truncated {
+				t.Errorf("history = %+v, want timeout, truncated, and %d omitted", got, tc.wantOmitted)
+			}
+			if len(got.Symbols) != 1 || got.Symbols[0].Name != "Complete" || got.Symbols[0].Commits != 2 {
+				t.Errorf("partial symbols = %+v, want the collector's completed symbol", got.Symbols)
+			}
+		})
+	}
+}
+
 // TestImpactHistoryFailuresReportPayloadAndError defends timeout/git_failed as
 // reported command errors in structured and plain output, never as zero counts.
 func TestImpactHistoryFailuresReportPayloadAndError(t *testing.T) {

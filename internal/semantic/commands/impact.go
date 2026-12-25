@@ -154,8 +154,8 @@ func impactHistory(ctx context.Context, dir string, stale semantic.Staleness, ch
 	}
 	selected, truncated, omitted := impactHistorySymbols(chunks, edges)
 	result := impactCollectHistory(ctx, dir, selected)
-	result.Truncated = truncated
-	result.Omitted = omitted
+	result.Truncated = truncated || result.Truncated
+	result.Omitted += omitted
 	return result
 }
 
