@@ -10,7 +10,8 @@ import (
 )
 
 // TestCollectGitHistoryCountsAndFixCommits defends the line-range commit count
-// and newest-first whole-word fix filter on a repository with known commits.
+// and newest-first fix filter on a repository with known commits, and pins the
+// subject stems that filter counts: whole words alone missed "fixes" and "bugfix".
 func TestCollectGitHistoryCountsAndFixCommits(t *testing.T) {
 	repo := t.TempDir()
 	gitRun(t, repo, "init")
@@ -51,7 +52,7 @@ func TestCollectGitHistoryCountsAndFixCommits(t *testing.T) {
 		t.Errorf("commits = %d, want %d", entry.Commits, len(subjects))
 	}
 	if len(entry.FixCommits) != 2 {
-		t.Fatalf("fix commits = %+v, want only whole-word fix/bug/revert subjects", entry.FixCommits)
+		t.Fatalf("fix commits = %+v, want only the fix/bug/revert subjects", entry.FixCommits)
 	}
 	if entry.FixCommits[0].Hash != hashes[5] || entry.FixCommits[0].Subject != subjects[5] ||
 		entry.FixCommits[1].Hash != hashes[3] || entry.FixCommits[1].Subject != subjects[3] {
@@ -59,6 +60,49 @@ func TestCollectGitHistoryCountsAndFixCommits(t *testing.T) {
 	}
 	if entry.Name != "Target" || entry.File != "target.go" || entry.Line != 3 || entry.Sym != "target-sym" {
 		t.Errorf("history identity = %+v", entry)
+	}
+
+	// One file per subject, so the three-fix cap cannot hide a stem.
+	stems := []struct {
+		subject string
+		fix     bool
+	}{
+		{"fix parser", true},
+		{"This fixes the parser", true},
+		{"Fixed parser", true},
+		{"bug in parser", true},
+		{"Squash two bugs", true},
+		{"bugfix: parser", true},
+		{"revert parser", true},
+		{"This reverts the parser", true},
+		{"Reverted parser", true},
+		{"prefix parser", false},
+		{"prefixes and prefixed names", false},
+		{"debug parser", false},
+		{"fixture for parser", false},
+	}
+	symbols := make([]HistorySymbol, 0, len(stems))
+	for i, stem := range stems {
+		name := "stem" + string(rune('a'+i)) + ".go"
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("package fixture\n\nfunc Stem() {}\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, repo, "add", name)
+		gitRun(t, repo, "commit", "-m", stem.subject)
+		symbols = append(symbols, HistorySymbol{Name: "Stem", FilePath: name, StartLine: 3, EndLine: 3})
+	}
+	got = CollectGitHistory(context.Background(), repo, symbols)
+	if got.Status != "ok" || len(got.Symbols) != len(stems) {
+		t.Fatalf("stems history = %+v, want ok with %d symbols", got, len(stems))
+	}
+	for i, stem := range stems {
+		entry := got.Symbols[i]
+		if entry.Commits != 1 {
+			t.Errorf("subject %q: commits = %d, want 1", stem.subject, entry.Commits)
+		}
+		if fix := len(entry.FixCommits) == 1; fix != stem.fix {
+			t.Errorf("subject %q: counted as fix = %v, want %v", stem.subject, fix, stem.fix)
+		}
 	}
 }
 
