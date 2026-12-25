@@ -100,6 +100,21 @@ const rebuildCommand = "llm-semantic index --force"
 // rebuildHelp is the next step for an index of another chunking version.
 var rebuildHelp = "Run `" + rebuildCommand + "` to rebuild the index; an in-place update is refused until then"
 
+// rebuildHint ends a not-found message and leads its help[]. It is unquoted, as
+// the message is prose in every output mode.
+const rebuildHint = "Run " + rebuildCommand + " to rebuild the index"
+
+// notFoundWithHelp is withHelp for a lookup that found nothing. Over an index of
+// another chunking version the symbol may be missing only because the index is old,
+// so the message itself names the rebuild: help[] reaches --axi alone.
+func notFoundWithHelp(ctx context.Context, rs semantic.RefStorage, err error, help ...string) error {
+	if refStaleness(ctx, rs).Reason == semantic.StalenessReasonChunkerChanged {
+		err = fmt.Errorf("%w. %s", err, rebuildHint)
+		help = append([]string{rebuildHint}, help...)
+	}
+	return withHelp(err, help...)
+}
+
 // chunkerChangedText reads "it was built with chunking version 1 (legacy: ...)<when>,
 // but this llm-semantic chunks with version 2".
 func chunkerChangedText(s semantic.Staleness, when string) string {
