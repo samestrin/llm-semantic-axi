@@ -114,6 +114,34 @@ func TestLexicalIndex_MigrateDomainColumn(t *testing.T) {
 	if domain != "code" {
 		t.Errorf("legacy domain = %q, want code", domain)
 	}
+
+	t.Run("schema inspection failure", func(t *testing.T) {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		idx := &LexicalIndex{db: db}
+		if err := idx.migrateDomainColumn(); err == nil {
+			t.Error("migrateDomainColumn on a closed database succeeded")
+		}
+	})
+	t.Run("add column failure", func(t *testing.T) {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if _, err := db.Exec(`CREATE VIEW chunks AS SELECT 'legacy' AS id`); err != nil {
+			t.Fatal(err)
+		}
+		idx := &LexicalIndex{db: db}
+		if err := idx.migrateDomainColumn(); err == nil {
+			t.Error("migrateDomainColumn succeeded when ALTER TABLE failed")
+		}
+	})
 }
 
 func TestLexicalIndex_RefsRejectedAfterClose(t *testing.T) {

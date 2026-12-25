@@ -414,7 +414,6 @@ func diagnoseZeroEdgesForChunks(ctx context.Context, rs semantic.RefStorage, sym
 		return nil, fmt.Errorf("failed to look up %s: %w", symbol, err)
 	}
 	if len(chunks) > 0 {
-		found := map[string]bool{}
 		scoped := make([]semantic.SymbolLanguage, 0, len(selected))
 		for _, lang := range langs {
 			if !selected[lang.Language] {
@@ -422,14 +421,6 @@ func diagnoseZeroEdgesForChunks(ctx context.Context, rs semantic.RefStorage, sym
 			}
 			lang.FileChunksOnly = fileOnlyByLanguage[lang.Language]
 			scoped = append(scoped, lang)
-			found[lang.Language] = true
-		}
-		for _, chunk := range chunks {
-			if found[chunk.Language] {
-				continue
-			}
-			scoped = append(scoped, semantic.SymbolLanguage{Language: chunk.Language, FileChunksOnly: fileOnlyByLanguage[chunk.Language]})
-			found[chunk.Language] = true
 		}
 		langs = scoped
 	}
