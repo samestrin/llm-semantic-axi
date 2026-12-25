@@ -273,8 +273,8 @@ esac`)
 	if elapsed < 50*time.Millisecond || elapsed > time.Second {
 		t.Errorf("collection took %s, want it to end near the single 100 ms test deadline", elapsed)
 	}
-	if got.Status != "timeout" || got.Detail == "" || got.Omitted != 2 || !got.Truncated {
-		t.Errorf("history = %+v, want timeout with interrupted and unstarted symbols omitted", got)
+	if got.Status != "timeout" || !strings.Contains(got.Detail, "history collection") || got.Omitted != 2 || !got.Truncated {
+		t.Errorf("history = %+v, want collection timeout with interrupted and unstarted symbols omitted", got)
 	}
 	if len(got.Symbols) != 1 || got.Symbols[0].Name != "Complete" || got.Symbols[0].Commits != 1 {
 		t.Errorf("completed symbols = %+v, want the first symbol's completed history", got.Symbols)

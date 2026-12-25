@@ -134,27 +134,43 @@ type GitHistory struct {
 }
 
 var (
-	gitHistoryTimeout = 5 * time.Second
-	fixCommitSubject  = regexp.MustCompile(`(?i)\b(fix(es|ed)?|bugs?|bugfix|revert(s|ed)?)\b`)
+	gitHistoryTimeout           = 5 * time.Second
+	gitHistoryCollectionTimeout = 30 * time.Second
+	fixCommitSubject            = regexp.MustCompile(`(?i)\b(fix(es|ed)?|bugs?|bugfix|revert(s|ed)?)\b`)
 )
 
-// CollectGitHistory reads each symbol's history with one bounded git log -L call.
+// CollectGitHistory reads each symbol's history with bounded git log -L calls
+// under one deadline for the complete collection.
 func CollectGitHistory(ctx context.Context, dir string, symbols []HistorySymbol) GitHistory {
+	ctx, cancel := context.WithTimeout(ctx, gitHistoryCollectionTimeout)
+	defer cancel()
 	root, status, err := gitHistoryRoot(ctx, dir)
 	if err != nil {
-		return GitHistory{Status: status, Detail: err.Error()}
+		history := GitHistory{Status: status, Detail: err.Error()}
+		if status == "timeout" {
+			history.Omitted = len(symbols)
+			history.Truncated = history.Omitted > 0
+		}
+		return history
 	}
 	if status != "ok" {
 		return GitHistory{Status: status}
 	}
 	history := GitHistory{Status: "ok", Symbols: make([]SymbolHistory, 0, len(symbols))}
-	for _, symbol := range symbols {
+	for i, symbol := range symbols {
 		path, err := historyRepoPath(root, dir, symbol.FilePath)
 		if err != nil {
 			return GitHistory{Status: "git_failed", Detail: err.Error()}
 		}
 		entry, status, err := collectSymbolHistory(ctx, root, path, symbol)
 		if err != nil {
+			if status == "timeout" {
+				history.Status = status
+				history.Detail = err.Error()
+				history.Omitted = len(symbols) - i
+				history.Truncated = history.Omitted > 0
+				return history
+			}
 			return GitHistory{Status: status, Detail: err.Error()}
 		}
 		history.Symbols = append(history.Symbols, entry)
@@ -195,6 +211,7 @@ func notGitRepository(output string) bool {
 // gitCommand prepares git in dir with untranslated messages, so they can be matched.
 func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.WaitDelay = 100 * time.Millisecond
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
 	return cmd
@@ -238,6 +255,9 @@ func collectSymbolHistory(ctx context.Context, root, path string, symbol History
 	if err != nil {
 		detail := strings.TrimSpace(out)
 		if status == "timeout" {
+			if ctx.Err() == context.DeadlineExceeded {
+				return SymbolHistory{}, status, fmt.Errorf("git history collection for %s timed out: %w", symbol.FilePath, context.DeadlineExceeded)
+			}
 			return SymbolHistory{}, status, fmt.Errorf("git log -L for %s timed out after %s", symbol.FilePath, gitHistoryTimeout)
 		}
 		if detail != "" {
