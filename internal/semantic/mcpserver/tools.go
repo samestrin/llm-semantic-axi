@@ -648,6 +648,17 @@ func GetToolDefinitions() []ToolDefinition {
 					Type:        "boolean",
 					Description: "List resolved callers only, without the by_name name matches",
 				},
+				"depth": {
+					Type:        "integer",
+					Description: "Caller walk depth, 1-5 (default: 1)",
+					Minimum:     float64Ptr(1),
+					Maximum:     float64Ptr(5),
+				},
+				"limit": {
+					Type:        "integer",
+					Description: "Maximum unique callers across the walk (default: 100)",
+					Minimum:     float64Ptr(1),
+				},
 			}, []string{"symbol"}),
 		},
 
