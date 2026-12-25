@@ -1872,7 +1872,7 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	ctx := context.Background()
 
 	caller := Chunk{ID: "caller", FilePath: "/a.go", Type: ChunkFunction, Name: "Caller", Content: "func Caller() { Callee() }", Language: "go", StartLine: 1, EndLine: 3}
-	callee := Chunk{ID: "callee", FilePath: "/b.go", Type: ChunkFunction, Name: "Callee", Sym: "callee-sym", Content: "func Callee() {}", Language: "go", StartLine: 1, EndLine: 2}
+	callee := Chunk{ID: "callee", FilePath: "/b.go", Type: ChunkFunction, Name: "Callee", Sym: "callee-sym", Content: "func Callee() {}", Language: "go", Domain: "docs", StartLine: 1, EndLine: 2}
 	for _, c := range []Chunk{caller, callee} {
 		if err := storage.Create(ctx, c, []float32{1, 0, 0, 0}); err != nil {
 			t.Fatalf("Create %s: %v", c.ID, err)
@@ -1928,6 +1928,13 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	}
 	if len(bySym) != 1 || bySym[0].ID != "callee" || bySym[0].Sym != "callee-sym" {
 		t.Fatalf("GetChunksBySym = %v, want the parallel index's callee chunk", bySym)
+	}
+	direct, err := storage.Read(ctx, "callee")
+	if err != nil {
+		t.Fatalf("Read(callee): %v", err)
+	}
+	if bySym[0].Domain != "docs" || bySym[0].Domain != direct.Domain {
+		t.Errorf("GetChunksBySym domain = %q, Read domain = %q; want both docs", bySym[0].Domain, direct.Domain)
 	}
 	unknown, err := storage.GetChunksBySym(ctx, "unknown-sym")
 	if err != nil {

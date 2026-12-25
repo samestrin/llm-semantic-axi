@@ -66,7 +66,7 @@ func newLexicalIndex(dbPath string, embeddingDim int, openDB func(string, string
 // initSchema creates the FTS5 virtual table and supporting tables.
 func (idx *LexicalIndex) initSchema() error {
 	// Create chunks table to store chunk metadata (mirrors SQLiteStorage schema)
-	// Note: file_mtime column is added via migration for backward compatibility
+	// Note: file_mtime and domain columns are added via migration for backward compatibility
 	chunksSchema := `
 	CREATE TABLE IF NOT EXISTS chunks (
 		rowid INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -80,7 +80,8 @@ func (idx *LexicalIndex) initSchema() error {
 		start_line INTEGER,
 		end_line INTEGER,
 		language TEXT,
-		file_mtime INTEGER
+		file_mtime INTEGER,
+		domain TEXT DEFAULT 'code'
 	);
 	`
 
@@ -95,6 +96,9 @@ func (idx *LexicalIndex) initSchema() error {
 	}
 
 	if err := migrateSymColumn(idx.db); err != nil {
+		return err
+	}
+	if err := idx.migrateDomainColumn(); err != nil {
 		return err
 	}
 
@@ -215,11 +219,15 @@ func (idx *LexicalIndex) IndexChunk(ctx context.Context, chunk Chunk) error {
 		return ErrStorageClosed
 	}
 
+	domain := chunk.Domain
+	if domain == "" {
+		domain = "code"
+	}
 	_, err := idx.db.ExecContext(ctx, `
-		INSERT OR REPLACE INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, file_mtime)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT OR REPLACE INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, file_mtime, domain)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, chunk.ID, chunk.FilePath, chunk.Type.String(), chunk.Name, nullableString(chunk.Sym), chunk.Signature,
-		chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language, nullableInt64Lexical(chunk.FileMtime))
+		chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language, nullableInt64Lexical(chunk.FileMtime), domain)
 
 	if err != nil {
 		return fmt.Errorf("failed to index chunk: %w", err)
@@ -248,8 +256,8 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) (retErr
 	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
 
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, file_mtime)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT OR REPLACE INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language, file_mtime, domain)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare statement: %w", err)
@@ -257,9 +265,13 @@ func (idx *LexicalIndex) IndexBatch(ctx context.Context, chunks []Chunk) (retErr
 	defer func() { retErr = joinStoreCleanupError(retErr, "failed to close insert statement", stmt.Close) }()
 
 	for _, chunk := range chunks {
+		domain := chunk.Domain
+		if domain == "" {
+			domain = "code"
+		}
 		if _, err := stmt.ExecContext(ctx, chunk.ID, chunk.FilePath, chunk.Type.String(),
 			chunk.Name, nullableString(chunk.Sym), chunk.Signature, chunk.Content, chunk.StartLine, chunk.EndLine, chunk.Language,
-			nullableInt64Lexical(chunk.FileMtime)); err != nil {
+			nullableInt64Lexical(chunk.FileMtime), domain); err != nil {
 			return fmt.Errorf("failed to index chunk %s: %w", chunk.ID, err)
 		}
 	}
@@ -514,6 +526,26 @@ func (idx *LexicalIndex) migrateMtimeColumn() error {
 		}
 	}
 
+	return nil
+}
+
+// migrateDomainColumn adds domain to existing LexicalIndex databases. The
+// default also applies to rows written before the column existed.
+func (idx *LexicalIndex) migrateDomainColumn() error {
+	var count int
+	err := idx.db.QueryRow(`
+		SELECT COUNT(*) FROM pragma_table_info('chunks')
+		WHERE name = 'domain'
+	`).Scan(&count)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	if _, err := idx.db.Exec(`ALTER TABLE chunks ADD COLUMN domain TEXT DEFAULT 'code'`); err != nil {
+		return fmt.Errorf("failed to add domain column: %w", err)
+	}
 	return nil
 }
 

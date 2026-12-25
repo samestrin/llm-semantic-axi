@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 )
 
@@ -84,6 +85,63 @@ func TestLexicalIndex_DeleteRefsByChunk(t *testing.T) {
 	if len(refs) != 0 {
 		t.Errorf("GetRefs after delete = %+v, want none", refs)
 	}
+}
+
+// TestLexicalIndex_MigrateDomainColumn defends Qdrant sidecars written before
+// they stored domains: the additive migration keeps their rows, defaults them
+// to code, and is safe to run again on an already-migrated schema.
+func TestLexicalIndex_MigrateDomainColumn(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open legacy sidecar: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chunks (id TEXT PRIMARY KEY); INSERT INTO chunks (id) VALUES ('legacy')`); err != nil {
+		t.Fatalf("create legacy sidecar: %v", err)
+	}
+
+	idx := &LexicalIndex{db: db}
+	if err := idx.migrateDomainColumn(); err != nil {
+		t.Fatalf("migrateDomainColumn: %v", err)
+	}
+	if err := idx.migrateDomainColumn(); err != nil {
+		t.Fatalf("migrateDomainColumn second run: %v", err)
+	}
+	var domain string
+	if err := db.QueryRow(`SELECT domain FROM chunks WHERE id = 'legacy'`).Scan(&domain); err != nil {
+		t.Fatalf("read migrated domain: %v", err)
+	}
+	if domain != "code" {
+		t.Errorf("legacy domain = %q, want code", domain)
+	}
+
+	t.Run("schema inspection failure", func(t *testing.T) {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		idx := &LexicalIndex{db: db}
+		if err := idx.migrateDomainColumn(); err == nil {
+			t.Error("migrateDomainColumn on a closed database succeeded")
+		}
+	})
+	t.Run("add column failure", func(t *testing.T) {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if _, err := db.Exec(`CREATE VIEW chunks AS SELECT 'legacy' AS id`); err != nil {
+			t.Fatal(err)
+		}
+		idx := &LexicalIndex{db: db}
+		if err := idx.migrateDomainColumn(); err == nil {
+			t.Error("migrateDomainColumn succeeded when ALTER TABLE failed")
+		}
+	})
 }
 
 func TestLexicalIndex_RefsRejectedAfterClose(t *testing.T) {
