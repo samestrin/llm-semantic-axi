@@ -238,6 +238,53 @@ func ImpactC() { ImpactA() }
 	}
 }
 
+// TestImpactHistoryWithoutGit defends the whole command with git absent from PATH:
+// the staleness check fails before the history is read, and used to turn a missing
+// git into staleness_unknown with exit 0 and no cause.
+func TestImpactHistoryWithoutGit(t *testing.T) {
+	withPlain(t)
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	runGit(t, dir, "init")
+	writeFile(t, filepath.Join(dir, "impact.go"), `package impact
+
+func ImpactTarget() {}
+func ImpactA() { ImpactTarget() }
+`)
+	runGit(t, dir, "add", "impact.go")
+	runGit(t, dir, "commit", "-m", "initial")
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+	t.Setenv("PATH", "")
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"TOON", nil, []string{"status: git_failed", "error: true"}},
+		{"json", []string{"--json"}, []string{`"status": "git_failed"`, `"error": true`}},
+		{"plain", []string{"--plain"}, []string{"History status: git_failed\n", "History detail: exec: ", "Error: "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			out := captureStdout(t, func() {
+				_, err = executeCommand(t, RootCmd(), append([]string{"impact", "ImpactTarget", "--history"}, tc.args...)...)
+			})
+			var reported *output.ReportedError
+			// The error is built from history.detail; the output alone would not prove
+			// the cause got there, since the stale object prints it too.
+			if !errors.As(err, &reported) || !strings.Contains(err.Error(), "executable file not found") {
+				t.Errorf("error = %T %v, want a ReportedError naming the missing executable", err, err)
+			}
+			for _, want := range append(tc.want, "impact history failed: ", "ImpactA") {
+				if !strings.Contains(out, want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
 // TestImpactHistoryUsesIndexedRepoRoot defends history identity when the same
 // index is queried from another repository or from a subdirectory of its root.
 func TestImpactHistoryUsesIndexedRepoRoot(t *testing.T) {

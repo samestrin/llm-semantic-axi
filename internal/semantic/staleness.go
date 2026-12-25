@@ -125,7 +125,7 @@ func measureStaleness(ctx context.Context, recorded, dir string, ignore []string
 	if err != nil {
 		// Only git's own "not a git repository" means not_git. A missing binary, a refused
 		// repository (safe.directory) or a cancelled check is a failure to measure.
-		if ctx.Err() == nil && strings.Contains(gitStderr(err), "not a git repository") {
+		if ctx.Err() == nil && notGitRepository(gitStderr(err)) {
 			return unknownStaleness(StalenessReasonNotGit, nil)
 		}
 		return gitFailed(ctx, err)
@@ -230,9 +230,7 @@ func gitStderr(err error) string {
 }
 
 func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	return cmd.Output()
+	return gitCommand(ctx, dir, args...).Output()
 }
 
 // ignoredPrefixes turns paths into slash-separated paths relative to the repository root,

@@ -144,8 +144,11 @@ func impactHistory(ctx context.Context, dir string, stale semantic.Staleness, ch
 		return semantic.GitHistory{Status: "stale_index"}
 	}
 	if stale.State == semantic.StalenessUnknown {
-		if stale.Reason == semantic.StalenessReasonNotGit {
+		switch stale.Reason {
+		case semantic.StalenessReasonNotGit:
 			return semantic.GitHistory{Status: "not_a_git_repo"}
+		case semantic.StalenessReasonGitFailed:
+			return semantic.GitHistory{Status: "git_failed", Detail: stale.Detail}
 		}
 		return semantic.GitHistory{Status: "staleness_unknown"}
 	}
