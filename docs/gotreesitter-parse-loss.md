@@ -54,7 +54,7 @@ On v0.13.4 the same files show 3 to 26 `UNCOVERED` lines each. Those are `#inclu
 
 ## PHP: composer `AutoloadGenerator.php`
 
-`src/Composer/Autoload/AutoloadGenerator.php` (1,470 lines, 54,959 bytes) is the one PHP file that flips. It is measured below with a throwaway probe: it calls `Parser.SetTimeoutMicros` directly on a `gotreesitter.NewParser(grammars.PhpLanguage())`, because Epic 54 T1 had not yet put the budget in `ParseSource`. It then times `NewPHPChunker().Chunk` on the same file, with no timeout, as the index calls it at `40d260f`. The probe source is at the end of this page.
+`src/Composer/Autoload/AutoloadGenerator.php` (1,470 lines, 54,959 bytes) is the one PHP file that flips. The historical measurements below use a throwaway probe that calls `Parser.SetTimeoutMicros` directly on a `gotreesitter.NewParser(grammars.PhpLanguage())`, because they predate the budget in `ParseSource`. The probe also times `NewPHPChunker().Chunk` on the same file, with no timeout, as the index called it at `40d260f`. The probe source is at the end of this page; the next section confirms the now-current index path.
 
 | Run | Parse wall time | `ParseStopReason` | `RetryStopReason` | `ParseStoppedEarly` | root `HasError` | root `EndByte` |
 |---|---:|---|---|---|---|---:|
@@ -68,6 +68,28 @@ What this shows:
 - **The stall is the parse itself.** `PHPChunker.Chunk` took 47.9 s on v0.58.0, which is the untimed parse. Almost nothing runs after it. A timeout inside the parse bounds the whole stall.
 - **The timeout fires in the retry passes, not the first pass.** With the timeout on, `ParseStopReason` stays `accepted` and `ParseStoppedEarly` stays false; only `RetryStopReason` says `timeout`. A budget check that reads `ParseStopReason` alone would never see this file stopped. The returned tree still spans the whole file (`EndByte` 54959) and still has an error, so today's `TreeError` already reports it as `ErrParseTree`.
 - **Named chunks lost: 7 of 28.** v0.13.4 gives class `AutoloadGenerator`, 26 methods and function `composerRequire`. v0.58.0 gives 21 chunks and 30 text windows. The class and `getStaticFile`, `parseAutoloadsType`, `getFileIdentifier`, `filterPackageMap`, `sortPackageMap` and `composerRequire` are gone. The 21 that remain are typed `function`, not `method`, because the class around them is no longer recognised.
+
+## The budget through the real index path
+
+On 2026-12-25, main `53057b1`, go1.25.14 on linux/amd64 with `GOMAXPROCS=4`, I checked out composer at the pinned `0dfa8b4c744906792f76e045b803b8587b55972f` and ran the real index comparison over the bytewise-first 300 PHP files, with the loopback hash embedder:
+
+```bash
+S="$PAPERCLIP_RUN_SCRATCH_DIR"
+go run ./benchmarks/cmd/index-cost \
+  -old "$S/bin/llm-semantic-v013" -new "$S/capture-new.sh" \
+  -out "$S/index-cost-capture" -php "$S/composer" -warmup 0 -runs 1
+```
+
+The old binary was `40d260f` built against v0.13.4 as above. The capture wrapper ran the current v0.58.0 binary unchanged, saved its `index --json` stdout, and read the new SQLite `file_hashes` row before the scratch index was removed. `AutoloadGenerator.php` was the only entry in `fallback_parse_budget_files`; its stored `fallback_reason` was `parse_budget`, not `parse_failed`, and `errors` was empty. The PHP total was **17.065 s**, against the earlier **17.1 s** v0.13.4 baseline; the paired v0.13.4 run in this comparison took 17.657 s. Both builds processed all 300 files.
+
+A scratch probe called the current `treesitter.ParseSource` once on the same checkout's `AutoloadGenerator.php` with:
+
+```bash
+cd "$S/parse-probe"
+go run -mod=mod . "$S/composer/src/Composer/Autoload/AutoloadGenerator.php"
+```
+
+It stopped in **5.063 s** with `ParseStopReason=accepted`, `RetryStopReason=timeout`, and `ErrParseBudget=true`. The real path bounds the parse and classifies it as a budget fallback; no code change is needed for T3's budget condition.
 
 ## The heredoc reproduction
 
