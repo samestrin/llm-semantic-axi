@@ -168,7 +168,13 @@ func gitHistoryRoot(ctx context.Context, dir string) (string, string, error) {
 		if status == "timeout" {
 			return "", status, fmt.Errorf("git repository lookup timed out: %w", err)
 		}
-		return "", "not_a_git_repo", nil
+		if notGitRepository(out) {
+			return "", "not_a_git_repo", nil
+		}
+		if detail := strings.TrimSpace(out); detail != "" {
+			err = fmt.Errorf("%w: %s", err, detail)
+		}
+		return "", status, fmt.Errorf("git repository lookup failed: %w", err)
 	}
 	if status != "ok" {
 		return "", status, nil
@@ -176,12 +182,28 @@ func gitHistoryRoot(ctx context.Context, dir string) (string, string, error) {
 	return strings.TrimSpace(out), "ok", nil
 }
 
+// notGitRepositoryMessage matches git's own refusal, not a path that contains the words.
+var notGitRepositoryMessage = regexp.MustCompile(`(?m)^fatal: not a git repository`)
+
+// notGitRepository reports whether a failed git command said that its directory is not
+// in a repository, as opposed to git being unable to answer. The command must come from
+// gitCommand, which keeps the message in English.
+func notGitRepository(output string) bool {
+	return notGitRepositoryMessage.MatchString(output)
+}
+
+// gitCommand prepares git in dir with untranslated messages, so they can be matched.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	return cmd
+}
+
 func runGitHistory(ctx context.Context, dir string, args ...string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitHistoryTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := gitCommand(ctx, dir, args...).CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
 		return string(out), "timeout", context.DeadlineExceeded
 	}
