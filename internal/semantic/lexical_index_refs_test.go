@@ -88,8 +88,8 @@ func TestLexicalIndex_DeleteRefsByChunk(t *testing.T) {
 }
 
 // TestLexicalIndex_MigrateDomainColumn defends Qdrant sidecars written before
-// they stored domains: the additive migration keeps their rows, defaults them
-// to code, and is safe to run again on an already-migrated schema.
+// they stored domains: the additive migration keeps their rows, leaves the
+// stored domain NULL for a primary-storage backfill, and is safe to run again.
 func TestLexicalIndex_MigrateDomainColumn(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -107,12 +107,12 @@ func TestLexicalIndex_MigrateDomainColumn(t *testing.T) {
 	if err := idx.migrateDomainColumn(); err != nil {
 		t.Fatalf("migrateDomainColumn second run: %v", err)
 	}
-	var domain string
+	var domain sql.NullString
 	if err := db.QueryRow(`SELECT domain FROM chunks WHERE id = 'legacy'`).Scan(&domain); err != nil {
 		t.Fatalf("read migrated domain: %v", err)
 	}
-	if domain != "code" {
-		t.Errorf("legacy domain = %q, want code", domain)
+	if domain.Valid {
+		t.Errorf("legacy domain = %q, want NULL until the Qdrant payload backfill", domain.String)
 	}
 
 	t.Run("schema inspection failure", func(t *testing.T) {

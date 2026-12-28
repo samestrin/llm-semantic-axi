@@ -529,8 +529,9 @@ func (idx *LexicalIndex) migrateMtimeColumn() error {
 	return nil
 }
 
-// migrateDomainColumn adds domain to existing LexicalIndex databases. The
-// default also applies to rows written before the column existed.
+// migrateDomainColumn adds domain to existing LexicalIndex databases. Legacy
+// rows stay NULL so Qdrant can restore their payloads; direct reads default a
+// genuinely absent domain to code.
 func (idx *LexicalIndex) migrateDomainColumn() error {
 	var count int
 	err := idx.db.QueryRow(`
@@ -543,7 +544,7 @@ func (idx *LexicalIndex) migrateDomainColumn() error {
 	if count > 0 {
 		return nil
 	}
-	if _, err := idx.db.Exec(`ALTER TABLE chunks ADD COLUMN domain TEXT DEFAULT 'code'`); err != nil {
+	if _, err := idx.db.Exec(`ALTER TABLE chunks ADD COLUMN domain TEXT`); err != nil {
 		return fmt.Errorf("failed to add domain column: %w", err)
 	}
 	return nil

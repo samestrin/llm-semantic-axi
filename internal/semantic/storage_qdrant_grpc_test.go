@@ -1964,12 +1964,9 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	}
 }
 
-// TestQdrantStorage_UpgradeBackfillsSidecarDomains defends an existing Qdrant
-// index whose payloads have domains but whose parallel SQLite sidecar predates
-// its domain column: reopening must backfill the real values so delegated
-// lookups agree with a direct read instead of labelling every legacy row code.
-func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
-	_, url := startFakeQdrant(t)
+func legacyQdrantDomainFixture(t *testing.T) (*fakeQdrant, QdrantConfig, Chunk) {
+	t.Helper()
+	fq, url := startFakeQdrant(t)
 	cfg := QdrantConfig{
 		APIKey:         "test-key",
 		URL:            url,
@@ -1977,14 +1974,12 @@ func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
 		EmbeddingDim:   4,
 		FTSDataDir:     t.TempDir(),
 	}
-	ctx := context.Background()
-
 	first, err := NewQdrantStorage(cfg)
 	if err != nil {
 		t.Fatalf("NewQdrantStorage initial open: %v", err)
 	}
 	chunk := Chunk{ID: "legacy-doc", FilePath: "/README.md", Type: ChunkFile, Name: "Guide", Sym: "guide-sym", Content: "body", Language: "markdown", Domain: "docs", StartLine: 1, EndLine: 1}
-	if err := first.Create(ctx, chunk, []float32{1, 0, 0, 0}); err != nil {
+	if err := first.Create(context.Background(), chunk, []float32{1, 0, 0, 0}); err != nil {
 		_ = first.Close()
 		t.Fatalf("Create legacy chunk: %v", err)
 	}
@@ -1995,6 +1990,17 @@ func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatalf("close initial storage: %v", err)
 	}
+	return fq, cfg, chunk
+}
+
+// TestQdrantStorage_UpgradeBackfillsSidecarDomains defends an existing Qdrant
+// index whose payloads have domains but whose parallel SQLite sidecar predates
+// its domain column: reopening must backfill the real values so delegated
+// lookups agree with a direct read instead of labelling every legacy row code.
+func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
+	fq, cfg, chunk := legacyQdrantDomainFixture(t)
+	fq.seedChunkPoints(cfg.CollectionName, 500)
+	ctx := context.Background()
 
 	storage, err := NewQdrantStorage(cfg)
 	if err != nil {
@@ -2023,6 +2029,41 @@ func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
 	}
 	if bySym[0].Domain != direct.Domain || byName[0].Domain != direct.Domain {
 		t.Errorf("domains disagree: Read = %q, GetChunksBySym = %q, GetChunksByName = %q; want docs", direct.Domain, bySym[0].Domain, byName[0].Domain)
+	}
+}
+
+// TestQdrantStorage_UpgradeBackfillFailure defends the upgrade error path: an
+// unreadable Qdrant payload page must fail the open rather than leave a sidecar
+// whose legacy rows all claim the default code domain.
+func TestQdrantStorage_UpgradeBackfillFailure(t *testing.T) {
+	fq, cfg, _ := legacyQdrantDomainFixture(t)
+	fq.setFailure("Scroll", status.Error(codes.Unavailable, "scroll unavailable"))
+
+	storage, err := NewQdrantStorage(cfg)
+	if err == nil {
+		_ = storage.Close()
+		t.Fatal("NewQdrantStorage succeeded despite the failed domain backfill")
+	}
+	if !strings.Contains(err.Error(), "failed to backfill parallel index domains") {
+		t.Fatalf("NewQdrantStorage error = %v, want the domain backfill failure", err)
+	}
+
+	fq.clearFailure("Scroll")
+	storage, err = NewQdrantStorage(cfg)
+	if err != nil {
+		t.Fatalf("NewQdrantStorage retry: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close retried storage: %v", err)
+		}
+	})
+	chunks, err := storage.GetChunksBySym(context.Background(), "guide-sym")
+	if err != nil {
+		t.Fatalf("GetChunksBySym after retry: %v", err)
+	}
+	if len(chunks) != 1 || chunks[0].Domain != "docs" {
+		t.Errorf("GetChunksBySym after retry = %+v, want the restored docs domain", chunks)
 	}
 }
 
