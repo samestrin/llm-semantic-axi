@@ -1,8 +1,8 @@
 # What the gotreesitter v0.58.0 parse errors cost
 
-gotreesitter v0.58.0 parses some valid C++ and PHP files as error trees that v0.13.4 parsed cleanly. A file with an error tree is not dropped: the fallback wrapper keeps the named chunks the walk still found and covers the rest with text windows, so no line is lost. What can be lost is a **named chunk**: a function, method, class or struct that search and `callers` can address by name. This page counts those losses file by file, and measures the one PHP file whose parse takes 49 seconds.
+gotreesitter v0.58.0 parses some valid C++ and PHP files as error trees that v0.13.4 parsed cleanly. A file with an error tree is not dropped: the fallback wrapper keeps the named chunks the walk still found and covers the rest with text windows, so no line is lost. What can be lost is a **named chunk**: a function, method, class or struct that search and `callers` can address by name. This page counts those losses file by file, and measures the one PHP file whose untimed parse takes 49 seconds but stops after 5.063 seconds at the current index path's budget.
 
-All numbers were taken on 2026-12-09 at `40d260f`, with go1.25.14 on linux/amd64 and 4 CPUs.
+The v0.13.4 and v0.58.0 comparisons below were taken on 2026-12-09 at `40d260f`, with go1.25.14 on linux/amd64 and 4 CPUs. The real-index-path section records its own date and revision.
 
 ## How it was measured
 
