@@ -52,6 +52,50 @@ Four of the 16 files lost a named chunk, 4 of 44 named chunks in all. The other 
 
 On v0.13.4 the same files show 3 to 26 `UNCOVERED` lines each. Those are `#include`, `using` and macro lines outside any function, which no chunker emits on a clean parse. That is how every clean C++ file is chunked under either version (`array.cpp`, clean on v0.58.0, shows the same three lines), not a v0.13.4 defect.
 
+## C++: the constructs behind the four lost chunks
+
+I reduced each file on 2026-12-28 at `ecc9a24`, using go1.25.14 on linux/amd64 and the two parser builds described above. Each snippet below is the complete parse input; includes and type declarations are unnecessary because this is a parse-only reproduction. Every snippet produces `HasError=true` and `ParseStoppedEarly=false` on v0.58.0, and `HasError=false` on v0.13.4.
+
+### `basic_json__CompatibleType.cpp`: a `std::map` declaration with a qualified key type
+
+The trigger is `std::string` as the first template argument of a `std::map` variable declaration. The nested brace initializers, container values, output statements and other declarations can all be removed. In the original file the declaration is local to `main`; the global declaration below is the smallest form and is enough to produce the error tree. An otherwise identical `std::map<int, int>` declaration is clean on v0.58.0.
+
+```cpp
+std::map<std::string, int> values;
+```
+
+That error prevents v0.58.0 from returning function `main`; v0.13.4 returns it.
+
+### `is_json_view.cpp`: `std::is_same` nested in `std::enable_if`
+
+The trigger is the nested `std::is_same<...>::value` in the `std::enable_if` type. The `is_json_view` trait, the `||` expression, the function template, namespace and uses of `person` are all unnecessary. Replacing `std::is_same` with `nlohmann::is_json_view<J>::value`, or using `std::is_same<int, int>::value` by itself in a variable initializer, is clean on v0.58.0.
+
+```cpp
+std::enable_if<std::is_same<int, int>::value, int>::type value;
+```
+
+In the full file the error starts at the namespace and function template; struct `person` is the named chunk that v0.58.0 loses. v0.13.4 returns `person`, `from_json` and `main`.
+
+### `parse_error_position.cpp`: a qualified first template argument in a `std::pair` return type
+
+The error is already in `line_column`'s return type. Its parameters, body, loop and return statement can be removed, and the second `std::size_t` can be replaced with `int`. The qualified first argument matters: `std::pair<size_t, int> f();` and `std::pair<int, std::size_t> f();` are both clean on v0.58.0.
+
+```cpp
+std::pair<std::size_t, int> line_column();
+```
+
+The full function definition is returned by v0.13.4 but not by v0.58.0; `main` survives on both.
+
+### `parse_error_position_diagnostic.cpp`: the same `std::pair` return type
+
+This file has the same `line_column` signature and the same trigger, independently verified with the same one-line input:
+
+```cpp
+std::pair<std::size_t, int> line_column();
+```
+
+`JSON_DIAGNOSTIC_POSITIONS`, the diagnostic calls, parameters and function body are irrelevant to the parse error. As in the non-diagnostic example, v0.58.0 loses `line_column` and keeps `main`; v0.13.4 keeps both.
+
 ## PHP: composer `AutoloadGenerator.php`
 
 `src/Composer/Autoload/AutoloadGenerator.php` (1,470 lines, 54,959 bytes) is the one PHP file that flips. The historical measurements below use a throwaway probe that calls `Parser.SetTimeoutMicros` directly on a `gotreesitter.NewParser(grammars.PhpLanguage())`, because they predate the budget in `ParseSource`. The probe also times `NewPHPChunker().Chunk` on the same file, with no timeout, as the index called it at `40d260f`. The probe source is at the end of this page; the next section confirms the now-current index path.
@@ -157,3 +201,123 @@ func main() {
 	}
 }
 ```
+
+## Draft upstream issue
+
+Copy the title and body below verbatim. The reproductions and numbers are self-contained; filing the issue is left to the owner.
+
+### Title
+
+**C++ error trees and slow PHP heredoc parsing after upgrading from v0.13.4 to v0.58.0**
+
+### Body
+
+On linux/amd64 with go1.25.14, I found valid C++ and PHP inputs that parse cleanly with v0.13.4 but return trees with `RootNode().HasError() == true` on v0.58.0. The PHP case also increases one real file's parse time from 0.321 s to 49.007 s. `ParseStoppedEarly()` is false in these reproductions.
+
+#### Reproduction harness
+
+Save this as `main.go` in a new module. Run `go run . <source-file> cpp` for the C++ inputs and `go run . <source-file> php` for the PHP input after selecting each gotreesitter version with `go get github.com/odvcencio/gotreesitter@v0.58.0` or `go get github.com/odvcencio/gotreesitter@v0.13.4`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars"
+)
+
+func main() {
+	src, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	lang := grammars.CppLanguage()
+	if os.Args[2] == "php" {
+		lang = grammars.PhpLanguage()
+	}
+	tree, err := gotreesitter.NewParser(lang).Parse(src)
+	if err != nil {
+		panic(err)
+	}
+	defer tree.Release()
+	fmt.Printf("has_error=%t stopped_early=%t\n",
+		tree.RootNode().HasError(), tree.ParseStoppedEarly())
+}
+```
+
+#### Reproduction 1: three C++ constructs, affecting four source files
+
+Each of the following is a complete parse input. Includes and type declarations are intentionally omitted because name resolution is not involved.
+
+`std::map` with a qualified first template argument:
+
+```cpp
+std::map<std::string, int> values;
+```
+
+`std::is_same` nested inside `std::enable_if`:
+
+```cpp
+std::enable_if<std::is_same<int, int>::value, int>::type value;
+```
+
+A qualified first template argument in a `std::pair` function return type (this reproduces both `parse_error_position.cpp` and `parse_error_position_diagnostic.cpp`):
+
+```cpp
+std::pair<std::size_t, int> line_column();
+```
+
+Results:
+
+| Input | v0.13.4 | v0.58.0 |
+|---|---|---|
+| `std::map` declaration | `has_error=false` | `has_error=true` |
+| nested `std::enable_if` / `std::is_same` | `has_error=false` | `has_error=true` |
+| `std::pair` return declaration | `has_error=false` | `has_error=true` |
+
+Useful controls on v0.58.0: `std::map<int, int> values;`, `std::pair<size_t, int> line_column();`, and `std::pair<int, std::size_t> line_column();` are all clean. `std::is_same<int, int>::value` by itself as a variable initializer is also clean. Replacing the nested `std::is_same` in the original `enable_if` with `nlohmann::is_json_view<J>::value` is clean as well.
+
+These reductions come from nlohmann/json at commit `0d64be771432e05b25eca119918c666cf8e9aa0e`. In a bytewise-sorted 300-file C++ sample, v0.13.4 reports 24 error files and v0.58.0 reports 40. The same 24 still error, so 16 files flip from clean to errored. Four of those 16 lose one named chunk each in my chunker: 4 of their 44 named chunks in total.
+
+| Source file under `docs/mkdocs/docs/examples/` | Construct reduced above | Named chunk present on v0.13.4 but absent on v0.58.0 |
+|---|---|---|
+| `basic_json__CompatibleType.cpp` | `std::map<std::string, int>` declaration | function `main` |
+| `is_json_view.cpp` | `std::is_same` nested in `std::enable_if` | struct `person` |
+| `parse_error_position.cpp` | `std::pair<std::size_t, ...>` return type | function `line_column` |
+| `parse_error_position_diagnostic.cpp` | the same return type | function `line_column` |
+
+The other 12 flipped files retain all their named chunks in my chunker. The map reduction does not need any initializer, the `enable_if` reduction does not need the original boolean `||` expression or function template, and the pair reduction does not need parameters or a function body.
+
+#### Reproduction 2: a heredoc body line containing only `{`
+
+This five-line input is valid PHP:
+
+```php
+<?php
+$f = <<<H
+a
+{
+H;
+```
+
+v0.13.4 parses it without an error in 0.002 s. v0.58.0 returns an error tree in 0.003 s. A bare `{` as the first body line does not trigger the error; neither does a nowdoc (`<<<'H'`).
+
+The error becomes expensive when more class members follow it. In composer/composer at commit `0dfa8b4c744906792f76e045b803b8587b55972f`, `src/Composer/Autoload/AutoloadGenerator.php` (1,470 lines, 54,959 bytes) produces these results:
+
+| Parser and budget | Wall time | `HasError` | `ParseStopReason` | `RetryStopReason` |
+|---|---:|---:|---|---|
+| v0.13.4, no timeout API | 0.321 s | false | `accepted` | not available |
+| v0.58.0, timeout off | 49.007 s | true | `accepted` | `none` |
+| v0.58.0, `SetTimeoutMicros(1000000)` | 1.009 s | true | `accepted` | `timeout` |
+| v0.58.0, `SetTimeoutMicros(5000000)` | 5.035 s | true | `accepted` | `timeout` |
+
+The timeout fires during retry: `ParseStopReason` remains `accepted` and `ParseStoppedEarly()` remains false. The returned root still spans all 54,959 bytes.
+
+A 291-line reproduction with the heredoc trigger followed by plain methods takes 1.405 s and returns an error tree on v0.58.0; v0.13.4 takes 0.013 s and is clean. Changing the heredoc's `{` line to `b` makes the same 291-line input clean and fast on v0.58.0 (0.005 s). With the trigger in one method and N plain methods after it, v0.58.0 takes 0.9 s at 151 lines, 1.3 s at 291, 2.4 s at 571 and 6.7 s at 1,131.
+
+In my downstream chunker, the composer file goes from 28 named chunks on v0.13.4 to 21 on v0.58.0: the class, five methods and one function lose their names. The five-line error-only case and the larger timing case are available at https://github.com/samestrin/llm-semantic-axi/tree/ecc9a24/benchmarks/testdata/php-heredoc-brace/.
+
+Expected behavior: all of these valid inputs parse without ERROR nodes, and the PHP heredoc does not cause the large parse-time growth. Actual behavior: the C++ and PHP inputs produce error trees only on v0.58.0, and the real PHP file takes 49.007 s without a timeout.
