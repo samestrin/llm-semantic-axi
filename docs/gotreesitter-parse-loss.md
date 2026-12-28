@@ -66,15 +66,23 @@ std::map<std::string, int> values;
 
 That error prevents v0.58.0 from returning function `main`; v0.13.4 returns it.
 
-### `is_json_view.cpp`: `std::is_same` nested in `std::enable_if`
+### `is_json_view.cpp`: two independent triggers
 
-The trigger is the nested `std::is_same<...>::value` in the `std::enable_if` type. The `is_json_view` trait, the `||` expression, the function template, namespace and uses of `person` are all unnecessary. Replacing `std::is_same` with `nlohmann::is_json_view<J>::value`, or using `std::is_same<int, int>::value` by itself in a variable initializer, is clean on v0.58.0.
+Line 16's `enable_if` reduces to a qualified trait with two template arguments in the first argument of a qualified `std::enable_if` type. The particular `std::is_same` trait is incidental: an arbitrary `foo::bar<int, int>::value` produces the same result. The `is_json_view` trait, `||` expression, function template and namespace are unnecessary. `std::enable_if<true, int>::type value;` is clean on both versions.
 
 ```cpp
-std::enable_if<std::is_same<int, int>::value, int>::type value;
+std::enable_if<foo::bar<int, int>::value, int>::type value;
 ```
 
-In the full file the error starts at the namespace and function template; struct `person` is the named chunk that v0.58.0 loses. v0.13.4 returns `person`, `from_json` and `main`.
+Line 32 is a second, independent trigger: an explicitly qualified template argument to `get`. It still errors with line 16 removed, and reduces to:
+
+```cpp
+auto p = r.get<ns::person>();
+```
+
+The unqualified control `auto p = r.get<person>();` is clean on both versions. The full file becomes clean on v0.58.0 only when both lines 16 and 32 are removed.
+
+Line 16 is the trigger that costs struct `person`: deleting only that line restores `person`, `from_json` and `main`, despite the remaining line-32 error. Deleting only line 32 leaves `person` absent. v0.13.4 returns all three named chunks from the unmodified file.
 
 ### `parse_error_position.cpp`: a qualified first template argument in a `std::pair` return type
 
@@ -248,7 +256,7 @@ func main() {
 }
 ```
 
-#### Reproduction 1: three C++ constructs, affecting four source files
+#### Reproduction 1: qualified C++ names, affecting four source files
 
 Each of the following is a complete parse input. Includes and type declarations are intentionally omitted because name resolution is not involved.
 
@@ -258,10 +266,10 @@ Each of the following is a complete parse input. Includes and type declarations 
 std::map<std::string, int> values;
 ```
 
-`std::is_same` nested inside `std::enable_if`:
+A qualified two-argument trait nested inside `std::enable_if` (from line 16 of `is_json_view.cpp`):
 
 ```cpp
-std::enable_if<std::is_same<int, int>::value, int>::type value;
+std::enable_if<foo::bar<int, int>::value, int>::type value;
 ```
 
 A qualified first template argument in a `std::pair` function return type (this reproduces both `parse_error_position.cpp` and `parse_error_position_diagnostic.cpp`):
@@ -270,26 +278,35 @@ A qualified first template argument in a `std::pair` function return type (this 
 std::pair<std::size_t, int> line_column();
 ```
 
+A qualified explicit template argument to `get` (the independent line-32 trigger in `is_json_view.cpp`):
+
+```cpp
+auto p = r.get<ns::person>();
+```
+
 Results:
 
 | Input | v0.13.4 | v0.58.0 |
 |---|---|---|
 | `std::map` declaration | `has_error=false` | `has_error=true` |
-| nested `std::enable_if` / `std::is_same` | `has_error=false` | `has_error=true` |
+| qualified trait in `std::enable_if` | `has_error=false` | `has_error=true` |
 | `std::pair` return declaration | `has_error=false` | `has_error=true` |
+| qualified `get` argument | `has_error=false` | `has_error=true` |
 
-Useful controls on v0.58.0: `std::map<int, int> values;`, `std::pair<size_t, int> line_column();`, and `std::pair<int, std::size_t> line_column();` are all clean. `std::is_same<int, int>::value` by itself as a variable initializer is also clean. Replacing the nested `std::is_same` in the original `enable_if` with `nlohmann::is_json_view<J>::value` is clean as well.
+Controls on both versions: `std::map<int, int> values;`, `std::enable_if<true, int>::type value;`, `std::pair<size_t, int> line_column();`, `std::pair<int, std::size_t> line_column();`, and `auto p = r.get<person>();` are all clean. The trait name is not significant: the `enable_if` reduction also errors with `nlohmann::is_json_view<J>::value` or `foo::value` in place of `foo::bar<int, int>::value`. This variable-declaration context differs from the original template parameter list, where the one-argument `nlohmann::is_json_view<J>::value` condition alone is clean.
+
+The map, `enable_if` and pair reductions share a broader shape: a qualified first argument inside a qualified template. The generalized declaration `x::foo<a::b> v;` errors only on v0.58.0, while `foo<a::b, int> v;` is clean on both versions.
 
 These reductions come from nlohmann/json at commit `0d64be771432e05b25eca119918c666cf8e9aa0e`. In a bytewise-sorted 300-file C++ sample, v0.13.4 reports 24 error files and v0.58.0 reports 40. The same 24 still error, so 16 files flip from clean to errored. Four of those 16 lose one named chunk each in my chunker: 4 of their 44 named chunks in total.
 
 | Source file under `docs/mkdocs/docs/examples/` | Construct reduced above | Named chunk present on v0.13.4 but absent on v0.58.0 |
 |---|---|---|
 | `basic_json__CompatibleType.cpp` | `std::map<std::string, int>` declaration | function `main` |
-| `is_json_view.cpp` | `std::is_same` nested in `std::enable_if` | struct `person` |
-| `parse_error_position.cpp` | `std::pair<std::size_t, ...>` return type | function `line_column` |
+| `is_json_view.cpp` | qualified trait in `enable_if` on line 16; qualified `get` argument on line 32 | struct `person`; line 16 is the trigger that removes it |
+| `parse_error_position.cpp` | `std::pair<std::size_t, int>` return type | function `line_column` |
 | `parse_error_position_diagnostic.cpp` | the same return type | function `line_column` |
 
-The other 12 flipped files retain all their named chunks in my chunker. The map reduction does not need any initializer, the `enable_if` reduction does not need the original boolean `||` expression or function template, and the pair reduction does not need parameters or a function body.
+The other 12 flipped files retain all their named chunks in my chunker. The map reduction does not need any initializer, the `enable_if` reduction does not need the original boolean `||` expression or function template, and the pair reduction does not need parameters or a function body. In the full `is_json_view.cpp`, deleting only line 16 restores `person` despite the remaining line-32 error; deleting only line 32 leaves `person` absent; deleting both lines makes the file clean.
 
 #### Reproduction 2: a heredoc body line containing only `{`
 
