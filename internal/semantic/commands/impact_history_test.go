@@ -206,6 +206,77 @@ func TestImpactHistoryCombinesDeadlineAndCapOmissions(t *testing.T) {
 	}
 }
 
+// TestImpactHistoryCapThroughWriteImpact defends the 20-symbol cap over a real
+// caller walk: which symbols are kept and in what order, and that the answer says
+// how many were left out. A dropped count would read as a complete history.
+func TestImpactHistoryCapThroughWriteImpact(t *testing.T) {
+	chunk := func(id, sym, file, name string, line int) semantic.Chunk {
+		return semantic.Chunk{ID: id, Sym: sym, FilePath: file, Name: name, Type: semantic.ChunkFunction, StartLine: line, EndLine: line + 1, Language: "go"}
+	}
+	calls := func(caller, name, target string) semantic.ChunkRef {
+		return semantic.ChunkRef{ChunkID: caller, RefType: semantic.RefCalls, RefName: name, RefTargetID: target}
+	}
+	// Storage breaks the tie on a.go:2 by chunk ID, the history by sym.
+	chunks := []semantic.Chunk{
+		chunk("root-z", "sym-root-z", "z.go", "ImpactTarget", 1),
+		chunk("root-1", "sym-root-b", "a.go", "ImpactTarget", 2),
+		chunk("root-2", "sym-root-a", "a.go", "ImpactTarget", 2),
+	}
+	want := []string{"sym-root-a", "sym-root-b", "sym-root-z"}
+	var refs []semantic.ChunkRef
+	for i := 0; i < 10; i++ {
+		id := fmt.Sprintf("direct-%02d", i)
+		chunks = append(chunks, chunk(id, "sym-"+id, fmt.Sprintf("m%02d.go", i), fmt.Sprintf("Direct%02d", i), 1))
+		refs = append(refs, calls(id, "ImpactTarget", "root-z"))
+		want = append(want, "sym-"+id)
+	}
+	// Depth-2 files sort before the depth-1 files, and the walk reaches them in
+	// reverse, so neither file order alone nor walk order gives the right list.
+	for i := 0; i < 12; i++ {
+		id := fmt.Sprintf("indirect-%02d", i)
+		parent := 9 - i%10
+		chunks = append(chunks, chunk(id, "sym-"+id, fmt.Sprintf("b%02d.go", i), fmt.Sprintf("Indirect%02d", i), 1))
+		refs = append(refs, calls(id, fmt.Sprintf("Direct%02d", parent), fmt.Sprintf("direct-%02d", parent)))
+		if len(want) < 20 {
+			want = append(want, "sym-"+id)
+		}
+	}
+	rs := callerWalkFixture(t, chunks, refs)
+	stubImpactHistory(t, semantic.Staleness{State: semantic.StalenessFresh}, func(_ context.Context, _ string, symbols []semantic.HistorySymbol) semantic.GitHistory {
+		history := semantic.GitHistory{Status: "ok"}
+		for _, symbol := range symbols {
+			history.Symbols = append(history.Symbols, semantic.SymbolHistory{Name: symbol.Name, File: symbol.FilePath, Line: symbol.StartLine, Sym: symbol.Sym, Commits: 1})
+		}
+		return history
+	})
+
+	withPlain(t)
+	var payload struct {
+		Callers   []map[string]any    `json:"callers"`
+		Truncated bool                `json:"truncated"`
+		History   semantic.GitHistory `json:"history"`
+	}
+	decodeJSON(t, impactOut(t, rs, "ImpactTarget", 2, 100, true, false, true), &payload)
+	got := make([]string, 0, len(payload.History.Symbols))
+	for _, symbol := range payload.History.Symbols {
+		got = append(got, symbol.Sym)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("history symbols = %v\nwant %v", got, want)
+	}
+	if payload.History.Status != "ok" || !payload.History.Truncated || payload.History.Omitted != 5 {
+		t.Errorf("history status/truncated/omitted = %s/%v/%d, want ok/true/5", payload.History.Status, payload.History.Truncated, payload.History.Omitted)
+	}
+	// The cap is on the history only: the walk itself was complete.
+	if len(payload.Callers) != 22 || payload.Truncated {
+		t.Errorf("callers/truncated = %d/%v, want 22/false", len(payload.Callers), payload.Truncated)
+	}
+
+	if out := impactOut(t, rs, "ImpactTarget", 2, 100, false, false, true); !strings.Contains(out, "History: truncated, omitted 5 symbols\n") {
+		t.Errorf("plain output lacks the omitted count:\n%s", out)
+	}
+}
+
 // TestImpactHistoryFailuresReportPayloadAndError defends timeout/git_failed as
 // reported command errors in structured and plain output, never as zero counts.
 func TestImpactHistoryFailuresReportPayloadAndError(t *testing.T) {
@@ -278,6 +349,68 @@ func ImpactC() { ImpactA() }
 		if symbol.Commits != 1 || len(symbol.FixCommits) != 1 || symbol.FixCommits[0].Subject != "Fix initial call chain" {
 			t.Errorf("history for %s = %+v, want one known fix commit", symbol.Name, symbol)
 		}
+	}
+}
+
+// TestImpactHistoryStaleIndexEndToEnd defends the real command over a commit that
+// lands after indexing. The stored line ranges then belong to older code, so a
+// history read from them would count the wrong lines' commits and report ok.
+func TestImpactHistoryStaleIndexEndToEnd(t *testing.T) {
+	withPlain(t)
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	runGit(t, dir, "init")
+	source := `
+func ImpactTarget() {}
+func ImpactA() { ImpactTarget() }
+`
+	writeFile(t, filepath.Join(dir, "impact.go"), "package impact\n"+source)
+	runGit(t, dir, "add", "impact.go")
+	runGit(t, dir, "commit", "-m", "initial")
+	runIndexIn(t, ".", indexOpts{skipCalibration: true})
+
+	// tracedImpact returns the history, the caller count and git's own record of
+	// every git command the run started.
+	tracedImpact := func(name string) (history semantic.GitHistory, callers int, trace string) {
+		t.Helper()
+		tracePath := filepath.Join(t.TempDir(), name)
+		t.Setenv("GIT_TRACE", tracePath)
+		out := captureStdout(t, func() {
+			if _, err := executeCommand(t, RootCmd(), "impact", "ImpactTarget", "--history", "--json"); err != nil {
+				t.Fatalf("impact --history --json: %v", err)
+			}
+		})
+		t.Setenv("GIT_TRACE", "0")
+		var payload struct {
+			Callers []map[string]any    `json:"callers"`
+			History semantic.GitHistory `json:"history"`
+		}
+		decodeJSON(t, out, &payload)
+		data, err := os.ReadFile(tracePath)
+		if err != nil {
+			t.Fatalf("read git trace: %v", err)
+		}
+		return payload.History, len(payload.Callers), string(data)
+	}
+
+	// The fresh run proves the trace shows a git log when one runs.
+	if history, _, trace := tracedImpact("fresh"); history.Status != "ok" || !strings.Contains(trace, "git log ") {
+		t.Fatalf("fresh history status = %q, want ok and a git log in the trace:\n%s", history.Status, trace)
+	}
+
+	writeFile(t, filepath.Join(dir, "impact.go"), "package impact\n\nfunc Later() {}\n"+source)
+	runGit(t, dir, "add", "impact.go")
+	runGit(t, dir, "commit", "-m", "later")
+
+	history, callers, trace := tracedImpact("stale")
+	if history.Status != "stale_index" || len(history.Symbols) != 0 {
+		t.Errorf("history = %+v, want stale_index and no symbols", history)
+	}
+	if callers != 1 {
+		t.Errorf("callers = %d, want the impact answer kept with its one caller", callers)
+	}
+	if strings.Contains(trace, "git log ") {
+		t.Errorf("git log ran against a stale index:\n%s", trace)
 	}
 }
 
