@@ -1964,7 +1964,7 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	}
 }
 
-func legacyQdrantDomainFixture(t *testing.T) (*fakeQdrant, QdrantConfig, Chunk) {
+func legacyQdrantDomainFixture(t *testing.T, withPayloadDomain bool) (*fakeQdrant, QdrantConfig, Chunk) {
 	t.Helper()
 	fq, url := startFakeQdrant(t)
 	cfg := QdrantConfig{
@@ -1983,6 +1983,11 @@ func legacyQdrantDomainFixture(t *testing.T) (*fakeQdrant, QdrantConfig, Chunk) 
 		_ = first.Close()
 		t.Fatalf("Create legacy chunk: %v", err)
 	}
+	if !withPayloadDomain {
+		fq.mu.Lock()
+		delete(fq.collections[cfg.CollectionName].points[stringToUUID(chunk.ID)].payload, "domain")
+		fq.mu.Unlock()
+	}
 	if _, err := first.parallelFTS.db.Exec(`ALTER TABLE chunks DROP COLUMN domain`); err != nil {
 		_ = first.Close()
 		t.Fatalf("simulate pre-domain sidecar: %v", err)
@@ -1998,7 +2003,7 @@ func legacyQdrantDomainFixture(t *testing.T) (*fakeQdrant, QdrantConfig, Chunk) 
 // its domain column: reopening must backfill the real values so delegated
 // lookups agree with a direct read instead of labelling every legacy row code.
 func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
-	fq, cfg, chunk := legacyQdrantDomainFixture(t)
+	fq, cfg, chunk := legacyQdrantDomainFixture(t, true)
 	fq.seedChunkPoints(cfg.CollectionName, 500)
 	ctx := context.Background()
 
@@ -2030,13 +2035,69 @@ func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
 	if bySym[0].Domain != direct.Domain || byName[0].Domain != direct.Domain {
 		t.Errorf("domains disagree: Read = %q, GetChunksBySym = %q, GetChunksByName = %q; want docs", direct.Domain, bySym[0].Domain, byName[0].Domain)
 	}
+
+	if err := storage.Close(); err != nil {
+		t.Fatalf("close upgraded storage before reopen: %v", err)
+	}
+	fq.setFailure("Scroll", status.Error(codes.Unavailable, "healthy reopen must not scroll"))
+	reopened, err := NewQdrantStorage(cfg)
+	if err != nil {
+		t.Fatalf("NewQdrantStorage healthy reopen scrolled Qdrant: %v", err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatalf("close healthy reopened storage: %v", err)
+	}
+}
+
+// TestQdrantStorage_UpgradeDefaultsMissingPayloadDomain defends legacy payloads
+// that predate domains too: delegated lookups must use the same code default as
+// Read, and a completed upgrade must not leave NULL rows that trigger another
+// full Qdrant scan on every open.
+func TestQdrantStorage_UpgradeDefaultsMissingPayloadDomain(t *testing.T) {
+	fq, cfg, chunk := legacyQdrantDomainFixture(t, false)
+	ctx := context.Background()
+	storage, err := NewQdrantStorage(cfg)
+	if err != nil {
+		t.Fatalf("NewQdrantStorage with a domainless payload: %v", err)
+	}
+
+	direct, err := storage.Read(ctx, chunk.ID)
+	if err != nil {
+		_ = storage.Close()
+		t.Fatalf("Read: %v", err)
+	}
+	bySym, err := storage.GetChunksBySym(ctx, chunk.Sym)
+	if err != nil {
+		_ = storage.Close()
+		t.Fatalf("GetChunksBySym: %v", err)
+	}
+	byName, err := storage.GetChunksByName(ctx, chunk.Name)
+	if err != nil {
+		_ = storage.Close()
+		t.Fatalf("GetChunksByName: %v", err)
+	}
+	if direct.Domain != "code" || len(bySym) != 1 || len(byName) != 1 || bySym[0].Domain != "code" || byName[0].Domain != "code" {
+		t.Errorf("domains for a missing payload value: Read = %q, bySym = %+v, byName = %+v; want code everywhere", direct.Domain, bySym, byName)
+	}
+	if err := storage.Close(); err != nil {
+		t.Fatalf("close upgraded storage: %v", err)
+	}
+
+	fq.setFailure("Scroll", status.Error(codes.Unavailable, "completed defaulting must not scroll"))
+	reopened, err := NewQdrantStorage(cfg)
+	if err != nil {
+		t.Fatalf("NewQdrantStorage after defaulting a missing domain: %v", err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatalf("close reopened storage: %v", err)
+	}
 }
 
 // TestQdrantStorage_UpgradeBackfillFailure defends the upgrade error path: an
 // unreadable Qdrant payload page must fail the open rather than leave a sidecar
 // whose legacy rows all claim the default code domain.
 func TestQdrantStorage_UpgradeBackfillFailure(t *testing.T) {
-	fq, cfg, _ := legacyQdrantDomainFixture(t)
+	fq, cfg, _ := legacyQdrantDomainFixture(t, true)
 	fq.setFailure("Scroll", status.Error(codes.Unavailable, "scroll unavailable"))
 
 	storage, err := NewQdrantStorage(cfg)
