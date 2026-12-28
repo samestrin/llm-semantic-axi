@@ -138,6 +138,9 @@ func NewQdrantStorage(config QdrantConfig) (*QdrantStorage, error) {
 		return nil, joinStoreCleanupError(fmt.Errorf("failed to create parallel FTS index: %w", err), "failed to close Qdrant client", client.Close)
 	}
 	storage.parallelFTS = fts
+	if err := storage.backfillSidecarDomains(context.Background()); err != nil {
+		return nil, joinStoreCleanupError(fmt.Errorf("failed to backfill parallel index domains: %w", err), "failed to close Qdrant storage", storage.Close)
+	}
 
 	return storage, nil
 }
@@ -398,6 +401,60 @@ func (s *QdrantStorage) CreateBatch(ctx context.Context, chunks []ChunkWithEmbed
 		}
 	}
 
+	return nil
+}
+
+// backfillSidecarDomains restores parallel-index rows left NULL by migration
+// from the authoritative Qdrant payloads.
+func (s *QdrantStorage) backfillSidecarDomains(ctx context.Context) (retErr error) {
+	var missing bool
+	if err := s.parallelFTS.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM chunks WHERE domain IS NULL)`).Scan(&missing); err != nil {
+		return fmt.Errorf("failed to inspect parallel index domains: %w", err)
+	}
+	if !missing {
+		return nil
+	}
+
+	tx, err := s.parallelFTS.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin domain backfill: %w", err)
+	}
+	defer func() { retErr = joinRollbackError(retErr, tx.Rollback) }()
+
+	filter := &qdrant.Filter{MustNot: []*qdrant.Condition{qdrant.NewIsEmpty("chunk_id")}}
+	var offset *qdrant.PointId
+	for {
+		points, nextOffset, err := s.client.ScrollAndOffset(ctx, &qdrant.ScrollPoints{
+			CollectionName: s.collectionName,
+			Filter:         filter,
+			WithPayload:    qdrant.NewWithPayloadInclude("chunk_id", "domain"),
+			Limit:          qdrant.PtrOf(uint32(500)),
+			Offset:         offset,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to scroll chunk domains: %w", err)
+		}
+		for _, point := range points {
+			chunkID := point.Payload["chunk_id"].GetStringValue()
+			domain := point.Payload["domain"].GetStringValue()
+			if chunkID == "" || domain == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE chunks SET domain = ? WHERE id = ?`, domain, chunkID); err != nil {
+				return fmt.Errorf("failed to backfill domain for chunk %s: %w", chunkID, err)
+			}
+		}
+		if nextOffset == nil {
+			break
+		}
+		offset = nextOffset
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE chunks SET domain = 'code' WHERE domain IS NULL`); err != nil {
+		return fmt.Errorf("failed to default absent chunk domains: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit domain backfill: %w", err)
+	}
 	return nil
 }
 

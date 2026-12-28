@@ -250,7 +250,7 @@ func getChunksByColumnSQL(ctx context.Context, db *sql.DB, column, value string)
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, file_path, type, name, COALESCE(sym, ''), signature, content,
-		       start_line, end_line, language
+		       start_line, end_line, language, COALESCE(domain, 'code')
 		FROM chunks
 		WHERE `+column+` = ?
 		ORDER BY file_path, start_line, id
@@ -266,7 +266,7 @@ func getChunksByColumnSQL(ctx context.Context, db *sql.DB, column, value string)
 		var typeStr string
 		if err := rows.Scan(&chunk.ID, &chunk.FilePath, &typeStr, &chunk.Name,
 			&chunk.Sym, &chunk.Signature, &chunk.Content, &chunk.StartLine,
-			&chunk.EndLine, &chunk.Language); err != nil {
+			&chunk.EndLine, &chunk.Language, &chunk.Domain); err != nil {
 			return nil, err
 		}
 		chunk.Type, _ = ParseChunkType(typeStr)

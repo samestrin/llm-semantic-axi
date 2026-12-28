@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 )
 
@@ -83,6 +84,122 @@ func TestLexicalIndex_DeleteRefsByChunk(t *testing.T) {
 	}
 	if len(refs) != 0 {
 		t.Errorf("GetRefs after delete = %+v, want none", refs)
+	}
+}
+
+// TestLexicalIndex_MigrateDomainColumn defends Qdrant sidecars written before
+// they stored domains: the additive migration keeps their rows, leaves the
+// stored domain NULL for a primary-storage backfill, and is safe to run again.
+func TestLexicalIndex_MigrateDomainColumn(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open legacy sidecar: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chunks (id TEXT PRIMARY KEY); INSERT INTO chunks (id) VALUES ('legacy')`); err != nil {
+		t.Fatalf("create legacy sidecar: %v", err)
+	}
+
+	idx := &LexicalIndex{db: db}
+	if err := idx.migrateDomainColumn(); err != nil {
+		t.Fatalf("migrateDomainColumn: %v", err)
+	}
+	if err := idx.migrateDomainColumn(); err != nil {
+		t.Fatalf("migrateDomainColumn second run: %v", err)
+	}
+	var domain sql.NullString
+	if err := db.QueryRow(`SELECT domain FROM chunks WHERE id = 'legacy'`).Scan(&domain); err != nil {
+		t.Fatalf("read migrated domain: %v", err)
+	}
+	if domain.Valid {
+		t.Errorf("legacy domain = %q, want NULL until the Qdrant payload backfill", domain.String)
+	}
+
+	t.Run("schema inspection failure", func(t *testing.T) {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		idx := &LexicalIndex{db: db}
+		if err := idx.migrateDomainColumn(); err == nil {
+			t.Error("migrateDomainColumn on a closed database succeeded")
+		}
+	})
+	t.Run("add column failure", func(t *testing.T) {
+		db, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if _, err := db.Exec(`CREATE VIEW chunks AS SELECT 'legacy' AS id`); err != nil {
+			t.Fatal(err)
+		}
+		idx := &LexicalIndex{db: db}
+		if err := idx.migrateDomainColumn(); err == nil {
+			t.Error("migrateDomainColumn succeeded when ALTER TABLE failed")
+		}
+	})
+}
+
+// TestLexicalIndex_OpenLegacyDatabase defends the constructor wiring for the
+// domain migration: a pre-domain sidecar must gain the column during open and
+// its genuinely absent domain must read as the legacy default, code.
+func TestLexicalIndex_OpenLegacyDatabase(t *testing.T) {
+	dbPath := t.TempDir() + "/legacy.db"
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy sidecar: %v", err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE chunks (
+			rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+			id TEXT UNIQUE NOT NULL,
+			file_path TEXT NOT NULL,
+			type TEXT NOT NULL,
+			name TEXT,
+			sym TEXT,
+			signature TEXT,
+			content TEXT,
+			start_line INTEGER,
+			end_line INTEGER,
+			language TEXT
+		);
+		INSERT INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language)
+		VALUES ('legacy', 'a.go', 'function', 'Legacy', 'legacy-sym', '', 'body', 1, 2, 'go');
+	`)
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("create legacy sidecar: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy sidecar: %v", err)
+	}
+
+	idx, err := NewLexicalIndex(dbPath, 4)
+	if err != nil {
+		t.Fatalf("NewLexicalIndex on a pre-domain sidecar: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close index: %v", err)
+		}
+	})
+	var columns int
+	if err := idx.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('chunks') WHERE name = 'domain'`).Scan(&columns); err != nil {
+		t.Fatalf("inspect migrated schema: %v", err)
+	}
+	if columns != 1 {
+		t.Fatalf("domain column count = %d, want 1", columns)
+	}
+	chunks, err := idx.GetChunksBySym(context.Background(), "legacy-sym")
+	if err != nil {
+		t.Fatalf("GetChunksBySym after upgrade: %v", err)
+	}
+	if len(chunks) != 1 || chunks[0].Domain != "code" {
+		t.Errorf("GetChunksBySym = %+v, want the legacy chunk with domain code", chunks)
 	}
 }
 

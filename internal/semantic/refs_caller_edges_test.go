@@ -75,7 +75,8 @@ func TestGetCallerEdges_TargetsExactChunk(t *testing.T) {
 }
 
 // TestGetChunksBySym defends exact stable-symbol lookup, including the unknown
-// symbol case that must produce no chunk rather than a name-based substitute.
+// symbol case that must produce no chunk rather than a name-based substitute,
+// and the legacy NULL-domain default matching a direct chunk read.
 func TestGetChunksBySym(t *testing.T) {
 	storage, cleanup := createTestSQLiteStorage(t)
 	defer cleanup()
@@ -86,6 +87,9 @@ func TestGetChunksBySym(t *testing.T) {
 		{Chunk: Chunk{ID: "two", FilePath: "a.go", Type: ChunkMethod, Name: "Shared", Sym: "sym-two", Signature: "func (T) Shared()", Content: "two", StartLine: 4, EndLine: 6, Language: "go"}, Embedding: []float32{0.2}},
 	}); err != nil {
 		t.Fatalf("CreateBatch: %v", err)
+	}
+	if _, err := storage.db.ExecContext(ctx, `UPDATE chunks SET domain = NULL WHERE id = 'two'`); err != nil {
+		t.Fatalf("store a legacy NULL domain: %v", err)
 	}
 
 	rs := RefStorage(storage)
@@ -99,6 +103,13 @@ func TestGetChunksBySym(t *testing.T) {
 	got := chunks[0]
 	if got.ID != "two" || got.Name != "Shared" || got.Sym != "sym-two" || got.Type != ChunkMethod || got.FilePath != "a.go" || got.StartLine != 4 || got.EndLine != 6 || got.Signature != "func (T) Shared()" || got.Content != "two" {
 		t.Errorf("GetChunksBySym(sym-two) = %+v, want complete chunk two", got)
+	}
+	direct, err := storage.Read(ctx, "two")
+	if err != nil {
+		t.Fatalf("Read(two): %v", err)
+	}
+	if got.Domain != "code" || got.Domain != direct.Domain {
+		t.Errorf("GetChunksBySym domain = %q, Read domain = %q; want both code", got.Domain, direct.Domain)
 	}
 
 	unknown, err := rs.GetChunksBySym(ctx, "sym-unknown")
