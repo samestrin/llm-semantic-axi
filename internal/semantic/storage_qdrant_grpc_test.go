@@ -1964,6 +1964,68 @@ func TestQdrantStorage_RefsDelegateToParallelIndex(t *testing.T) {
 	}
 }
 
+// TestQdrantStorage_UpgradeBackfillsSidecarDomains defends an existing Qdrant
+// index whose payloads have domains but whose parallel SQLite sidecar predates
+// its domain column: reopening must backfill the real values so delegated
+// lookups agree with a direct read instead of labelling every legacy row code.
+func TestQdrantStorage_UpgradeBackfillsSidecarDomains(t *testing.T) {
+	_, url := startFakeQdrant(t)
+	cfg := QdrantConfig{
+		APIKey:         "test-key",
+		URL:            url,
+		CollectionName: "legacy-domain",
+		EmbeddingDim:   4,
+		FTSDataDir:     t.TempDir(),
+	}
+	ctx := context.Background()
+
+	first, err := NewQdrantStorage(cfg)
+	if err != nil {
+		t.Fatalf("NewQdrantStorage initial open: %v", err)
+	}
+	chunk := Chunk{ID: "legacy-doc", FilePath: "/README.md", Type: ChunkFile, Name: "Guide", Sym: "guide-sym", Content: "body", Language: "markdown", Domain: "docs", StartLine: 1, EndLine: 1}
+	if err := first.Create(ctx, chunk, []float32{1, 0, 0, 0}); err != nil {
+		_ = first.Close()
+		t.Fatalf("Create legacy chunk: %v", err)
+	}
+	if _, err := first.parallelFTS.db.Exec(`ALTER TABLE chunks DROP COLUMN domain`); err != nil {
+		_ = first.Close()
+		t.Fatalf("simulate pre-domain sidecar: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("close initial storage: %v", err)
+	}
+
+	storage, err := NewQdrantStorage(cfg)
+	if err != nil {
+		t.Fatalf("NewQdrantStorage upgrade open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close upgraded storage: %v", err)
+		}
+	})
+
+	direct, err := storage.Read(ctx, chunk.ID)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	bySym, err := storage.GetChunksBySym(ctx, chunk.Sym)
+	if err != nil {
+		t.Fatalf("GetChunksBySym: %v", err)
+	}
+	byName, err := storage.GetChunksByName(ctx, chunk.Name)
+	if err != nil {
+		t.Fatalf("GetChunksByName: %v", err)
+	}
+	if direct.Domain != "docs" || len(bySym) != 1 || len(byName) != 1 {
+		t.Fatalf("Read domain = %q, bySym = %+v, byName = %+v; want docs and one chunk each", direct.Domain, bySym, byName)
+	}
+	if bySym[0].Domain != direct.Domain || byName[0].Domain != direct.Domain {
+		t.Errorf("domains disagree: Read = %q, GetChunksBySym = %q, GetChunksByName = %q; want docs", direct.Domain, bySym[0].Domain, byName[0].Domain)
+	}
+}
+
 // TestStringToUUID pins that the chunk-id hash is a stable, well-formed UUID
 // and that distinct inputs do not collide.
 func TestStringToUUID(t *testing.T) {

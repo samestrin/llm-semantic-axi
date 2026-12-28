@@ -144,6 +144,65 @@ func TestLexicalIndex_MigrateDomainColumn(t *testing.T) {
 	})
 }
 
+// TestLexicalIndex_OpenLegacyDatabase defends the constructor wiring for the
+// domain migration: a pre-domain sidecar must gain the column during open and
+// its genuinely absent domain must read as the legacy default, code.
+func TestLexicalIndex_OpenLegacyDatabase(t *testing.T) {
+	dbPath := t.TempDir() + "/legacy.db"
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy sidecar: %v", err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE chunks (
+			rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+			id TEXT UNIQUE NOT NULL,
+			file_path TEXT NOT NULL,
+			type TEXT NOT NULL,
+			name TEXT,
+			sym TEXT,
+			signature TEXT,
+			content TEXT,
+			start_line INTEGER,
+			end_line INTEGER,
+			language TEXT
+		);
+		INSERT INTO chunks (id, file_path, type, name, sym, signature, content, start_line, end_line, language)
+		VALUES ('legacy', 'a.go', 'function', 'Legacy', 'legacy-sym', '', 'body', 1, 2, 'go');
+	`)
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("create legacy sidecar: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy sidecar: %v", err)
+	}
+
+	idx, err := NewLexicalIndex(dbPath, 4)
+	if err != nil {
+		t.Fatalf("NewLexicalIndex on a pre-domain sidecar: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := idx.Close(); err != nil {
+			t.Errorf("close index: %v", err)
+		}
+	})
+	var columns int
+	if err := idx.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('chunks') WHERE name = 'domain'`).Scan(&columns); err != nil {
+		t.Fatalf("inspect migrated schema: %v", err)
+	}
+	if columns != 1 {
+		t.Fatalf("domain column count = %d, want 1", columns)
+	}
+	chunks, err := idx.GetChunksBySym(context.Background(), "legacy-sym")
+	if err != nil {
+		t.Fatalf("GetChunksBySym after upgrade: %v", err)
+	}
+	if len(chunks) != 1 || chunks[0].Domain != "code" {
+		t.Errorf("GetChunksBySym = %+v, want the legacy chunk with domain code", chunks)
+	}
+}
+
 func TestLexicalIndex_RefsRejectedAfterClose(t *testing.T) {
 	idx, rs := seedLexicalRefs(t)
 	ctx := context.Background()
