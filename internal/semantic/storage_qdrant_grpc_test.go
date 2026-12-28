@@ -2079,6 +2079,14 @@ func TestQdrantStorage_UpgradeDefaultsMissingPayloadDomain(t *testing.T) {
 	if direct.Domain != "code" || len(bySym) != 1 || len(byName) != 1 || bySym[0].Domain != "code" || byName[0].Domain != "code" {
 		t.Errorf("domains for a missing payload value: Read = %q, bySym = %+v, byName = %+v; want code everywhere", direct.Domain, bySym, byName)
 	}
+	var storedDomain string
+	if err := storage.parallelFTS.db.QueryRow(`SELECT domain FROM chunks WHERE id = ?`, chunk.ID).Scan(&storedDomain); err != nil {
+		_ = storage.Close()
+		t.Fatalf("read stored default domain: %v", err)
+	}
+	if storedDomain != "code" {
+		t.Errorf("stored domain = %q, want code so the next open skips the backfill", storedDomain)
+	}
 	if err := storage.Close(); err != nil {
 		t.Fatalf("close upgraded storage: %v", err)
 	}
