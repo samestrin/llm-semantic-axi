@@ -153,7 +153,7 @@ func chunksForSym(ctx context.Context, rs semantic.RefStorage, symbol string) ([
 		return nil, fmt.Errorf("failed to look up symbol ID %q: %w", symbol, err)
 	}
 	if len(chunks) == 0 {
-		return nil, withHelp(fmt.Errorf("symbol ID %q not found", symbol),
+		return nil, notFoundWithHelp(ctx, rs, fmt.Errorf("symbol ID %q not found", symbol),
 			"Run `llm-semantic search <query> --full` and copy `sym` from the intended result",
 			"Or pass a symbol name; a name matching several symbols returns every match")
 	}

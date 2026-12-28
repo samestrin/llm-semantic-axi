@@ -206,9 +206,9 @@ func stubGit(t *testing.T, script string) {
 	t.Setenv("LC_ALL", "de_DE.UTF-8")
 }
 
-// TestCollectGitHistoryTimeout defends a bounded git call and its explicit
-// timeout status, with no partial counts presented as a successful answer.
-func TestCollectGitHistoryTimeout(t *testing.T) {
+// TestCollectGitHistoryRootTimeout defends an explicit timeout when even the
+// repository lookup expires, with every requested symbol counted as omitted.
+func TestCollectGitHistoryRootTimeout(t *testing.T) {
 	repo := t.TempDir()
 	gitRun(t, repo, "init")
 	if err := os.WriteFile(filepath.Join(repo, "target.go"), []byte("package fixture\nfunc Target() {}\n"), 0644); err != nil {
@@ -220,8 +220,64 @@ func TestCollectGitHistoryTimeout(t *testing.T) {
 	gitHistoryTimeout = time.Nanosecond
 	t.Cleanup(func() { gitHistoryTimeout = old })
 	got := CollectGitHistory(context.Background(), repo, []HistorySymbol{{Name: "Target", FilePath: "target.go", StartLine: 2, EndLine: 2}})
-	if got.Status != "timeout" || got.Detail == "" || len(got.Symbols) != 0 {
-		t.Errorf("history = %+v, want timeout with detail and no zero-count symbols", got)
+	if got.Status != "timeout" || got.Detail == "" || len(got.Symbols) != 0 || got.Omitted != 1 || !got.Truncated {
+		t.Errorf("history = %+v, want timeout with every symbol omitted", got)
+	}
+}
+
+// TestCollectGitHistorySymbolTimeout defends the symbol-level timeout branch:
+// rev-parse succeeds, git log -L expires, and the interrupted symbol is omitted.
+func TestCollectGitHistorySymbolTimeout(t *testing.T) {
+	stubGit(t, `if [ "$1" = rev-parse ]; then
+	pwd
+	exit 0
+fi
+sleep 5`)
+	oldCall, oldOverall := gitHistoryTimeout, gitHistoryCollectionTimeout
+	gitHistoryTimeout = 20 * time.Millisecond
+	gitHistoryCollectionTimeout = time.Second
+	t.Cleanup(func() {
+		gitHistoryTimeout, gitHistoryCollectionTimeout = oldCall, oldOverall
+	})
+	got := CollectGitHistory(context.Background(), t.TempDir(), []HistorySymbol{{Name: "Target", FilePath: "target.go", StartLine: 2, EndLine: 2}})
+	if got.Status != "timeout" || got.Detail == "" || len(got.Symbols) != 0 || got.Omitted != 1 || !got.Truncated {
+		t.Errorf("history = %+v, want symbol timeout with the interrupted symbol omitted", got)
+	}
+}
+
+// TestCollectGitHistoryOverallTimeout defends one deadline across repository
+// lookup and all log calls: completed history survives, while the interrupted
+// and unstarted symbols are omitted instead of being reported as empty history.
+func TestCollectGitHistoryOverallTimeout(t *testing.T) {
+	stubGit(t, `if [ "$1" = rev-parse ]; then
+	pwd
+	exit 0
+fi
+case "$*" in
+	*slow.go*) sleep 5 ;;
+	*) printf '0123456789012345678901234567890123456789\000initial\n' ;;
+esac`)
+	oldCall, oldOverall := gitHistoryTimeout, gitHistoryCollectionTimeout
+	gitHistoryTimeout = 5 * time.Second
+	gitHistoryCollectionTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		gitHistoryTimeout, gitHistoryCollectionTimeout = oldCall, oldOverall
+	})
+	start := time.Now()
+	got := CollectGitHistory(context.Background(), t.TempDir(), []HistorySymbol{
+		{Name: "Complete", FilePath: "complete.go", StartLine: 2, EndLine: 2},
+		{Name: "Slow", FilePath: "slow.go", StartLine: 2, EndLine: 2},
+		{Name: "Unstarted", FilePath: "unstarted.go", StartLine: 2, EndLine: 2},
+	})
+	elapsed := time.Since(start)
+	if elapsed < 50*time.Millisecond || elapsed > time.Second {
+		t.Errorf("collection took %s, want it to end near the single 100 ms test deadline", elapsed)
+	}
+	if got.Status != "timeout" || !strings.Contains(got.Detail, "history collection") || got.Omitted != 2 || !got.Truncated {
+		t.Errorf("history = %+v, want collection timeout with interrupted and unstarted symbols omitted", got)
+	}
+	if len(got.Symbols) != 1 || got.Symbols[0].Name != "Complete" || got.Symbols[0].Commits != 1 {
+		t.Errorf("completed symbols = %+v, want the first symbol's completed history", got.Symbols)
 	}
 }
 

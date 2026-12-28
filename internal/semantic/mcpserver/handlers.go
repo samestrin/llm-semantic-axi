@@ -307,6 +307,12 @@ func buildCallersArgs(args map[string]interface{}) []string {
 	if collection, ok := args["collection"].(string); ok && collection != "" {
 		cmdArgs = append(cmdArgs, "--collection", collection)
 	}
+	if depth, ok := getInt(args, "depth"); ok {
+		cmdArgs = append(cmdArgs, "--depth", strconv.Itoa(depth))
+	}
+	if limit, ok := getInt(args, "limit"); ok {
+		cmdArgs = append(cmdArgs, "--limit", strconv.Itoa(limit))
+	}
 	if getBool(args, "resolved_only") {
 		cmdArgs = append(cmdArgs, "--resolved-only")
 	}
@@ -322,6 +328,18 @@ func validateCallersArgs(args map[string]interface{}) error {
 	symbol, ok := args["symbol"].(string)
 	if !ok || strings.TrimSpace(symbol) == "" {
 		return fmt.Errorf("callers requires a non-empty symbol")
+	}
+	return validateWalkArgs("callers", args)
+}
+
+// validateWalkArgs checks the depth and limit that callers and impact share,
+// so both tools refuse the same values with the same words.
+func validateWalkArgs(cmdName string, args map[string]interface{}) error {
+	if depth, ok := getInt(args, "depth"); ok && (depth < 1 || depth > 5) {
+		return fmt.Errorf("%s depth must be between 1 and 5", cmdName)
+	}
+	if limit, ok := getInt(args, "limit"); ok && limit < 1 {
+		return fmt.Errorf("%s limit must be a positive integer", cmdName)
 	}
 	return nil
 }
@@ -354,13 +372,7 @@ func validateImpactArgs(args map[string]interface{}) error {
 	if !ok || strings.TrimSpace(symbol) == "" {
 		return fmt.Errorf("impact requires a non-empty symbol")
 	}
-	if depth, ok := getInt(args, "depth"); ok && (depth < 1 || depth > 5) {
-		return fmt.Errorf("impact depth must be between 1 and 5")
-	}
-	if limit, ok := getInt(args, "limit"); ok && limit < 1 {
-		return fmt.Errorf("impact limit must be a positive integer")
-	}
-	return nil
+	return validateWalkArgs("impact", args)
 }
 
 // validateMemorySearchArgs validates memory_search command arguments
