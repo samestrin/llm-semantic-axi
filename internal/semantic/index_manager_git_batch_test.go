@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -179,6 +180,93 @@ func TestIndexManager_CrossFileBatching_SkipsUnchunkableFiles(t *testing.T) {
 	}
 	if result.FilesProcessed != 1 {
 		t.Errorf("FilesProcessed = %d, want 1 (good.go still indexed)", result.FilesProcessed)
+	}
+}
+
+// refRow is one stored edge named by its source chunk, so two indexes of the same tree
+// compare without depending on chunk ids or on row order.
+type refRow struct {
+	Source, Type, Name string
+}
+
+// storedRefRows reads every edge in the refs table, sorted.
+func storedRefRows(t *testing.T, storage *SQLiteStorage) []refRow {
+	t.Helper()
+	rows, err := storage.db.QueryContext(context.Background(), `
+		SELECT source.name, r.ref_type, r.ref_name
+		FROM chunk_refs r
+		JOIN chunks source ON source.id = r.chunk_id
+		ORDER BY source.name, r.ref_type, r.ref_name`)
+	if err != nil {
+		t.Fatalf("query refs: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var got []refRow
+	for rows.Next() {
+		var r refRow
+		if err := rows.Scan(&r.Source, &r.Type, &r.Name); err != nil {
+			t.Fatalf("scan ref: %v", err)
+		}
+		got = append(got, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read refs: %v", err)
+	}
+	return got
+}
+
+// TestIndexManager_CrossFileBatching_StoresSameRefs defends the call graph of a batched
+// index. indexWithCrossFileBatching stored chunks and file hashes but never extracted
+// references, so `index --embed-batch-size N` exited 0 with an empty refs table, and
+// callers and refs then answered "none" for code that does have callers.
+func TestIndexManager_CrossFileBatching_StoresSameRefs(t *testing.T) {
+	tmpDir := t.TempDir()
+	writeGoFile(t, tmpDir, "helper.go", `package sample
+
+func Helper(n int) int {
+	return n + 1
+}
+`)
+	writeGoFile(t, tmpDir, "entry.go", `package sample
+
+import "fmt"
+
+func Entry() {
+	fmt.Println(Helper(1))
+}
+
+func Second() int {
+	return Helper(2)
+}
+`)
+
+	indexRefs := func(embedBatchSize int) []refRow {
+		t.Helper()
+		storage := newFileStorage(t)
+		mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
+		result, err := mgr.Index(context.Background(), tmpDir, IndexOptions{EmbedBatchSize: embedBatchSize})
+		if err != nil {
+			t.Fatalf("Index(EmbedBatchSize: %d) error = %v", embedBatchSize, err)
+		}
+		if result.FilesProcessed != 2 {
+			t.Fatalf("Index(EmbedBatchSize: %d) FilesProcessed = %d, want 2", embedBatchSize, result.FilesProcessed)
+		}
+		return storedRefRows(t, storage)
+	}
+
+	perFile := indexRefs(0)
+	batched := indexRefs(8)
+
+	// The cross-file call must be in the per-file index, or the comparison proves nothing.
+	crossFileCall := refRow{"Entry", "calls", "Helper"}
+	if !slices.Contains(perFile, crossFileCall) {
+		t.Fatalf("per-file index refs = %+v, want them to include %+v", perFile, crossFileCall)
+	}
+	if !slices.ContainsFunc(batched, func(r refRow) bool { return r.Type == "calls" }) {
+		t.Errorf("batched index holds no calls row (%d refs in total)", len(batched))
+	}
+	if !slices.Equal(batched, perFile) {
+		t.Errorf("batched index refs =\n%+v\nwant the per-file index's\n%+v", batched, perFile)
 	}
 }
 
