@@ -438,14 +438,12 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 	// First pass: filter files that need indexing and group into batches
 	// Each batch targets ~embedBatchSize chunks for efficient API usage
 	type fileBatch struct {
-		files   []string
-		hashes  map[string]string         // filePath -> contentHash
-		reasons map[string]FallbackReason // filePath -> why it fell back, if it did
-		chunks  []pendingChunk
+		files  []*chunkedFile
+		chunks []pendingChunk
 	}
 
 	var batches []fileBatch
-	currentBatch := fileBatch{hashes: make(map[string]string), reasons: make(map[string]FallbackReason)}
+	currentBatch := fileBatch{}
 	fileIndex := 0
 
 	for _, file := range files {
@@ -494,40 +492,36 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 		}
 
 		// Chunk the file
-		chunks, contentHash, reason, err := m.chunkFile(file)
+		chunked, err := m.chunkFile(file)
 		if err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file, err))
 			result.FilesSkipped++
 			continue
 		}
-		if reason != FallbackNone {
-			result.addFallback(file, reason)
+		if chunked.reason != FallbackNone {
+			result.addFallback(file, chunked.reason)
 		}
 
 		// Tag chunks with domain
 		if opts.Domain != "" {
-			for i := range chunks {
-				chunks[i].Domain = opts.Domain
+			for i := range chunked.chunks {
+				chunked.chunks[i].Domain = opts.Domain
 			}
 		}
 
 		// Apply overlap and parent context enrichment
 		overlapCfg := m.getOverlapConfig()
 		if overlapCfg.OverlapLines > 0 || overlapCfg.IncludeParentContext {
-			if fileContent, err := readIndexFile(file); err == nil {
-				chunks = ApplyOverlap(chunks, fileContent, overlapCfg)
-			}
+			chunked.chunks = ApplyOverlap(chunked.chunks, chunked.content, overlapCfg)
 		}
 
 		// Add to current batch
-		currentBatch.files = append(currentBatch.files, file)
-		currentBatch.hashes[file] = contentHash
-		currentBatch.reasons[file] = reason
-		for _, chunk := range chunks {
+		currentBatch.files = append(currentBatch.files, chunked)
+		for _, chunk := range chunked.chunks {
 			currentBatch.chunks = append(currentBatch.chunks, pendingChunk{
 				chunk:       chunk,
 				filePath:    file,
-				contentHash: contentHash,
+				contentHash: chunked.contentHash,
 			})
 		}
 
@@ -545,7 +539,7 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 		// When batch reaches target size, finalize it
 		if len(currentBatch.chunks) >= embedBatchSize {
 			batches = append(batches, currentBatch)
-			currentBatch = fileBatch{hashes: make(map[string]string), reasons: make(map[string]FallbackReason)}
+			currentBatch = fileBatch{}
 		}
 	}
 
@@ -636,10 +630,15 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 			}
 		}
 
-		// Step 3: Commit file hashes (this is the durability checkpoint)
+		// Step 3: Store references before committing the file hashes.
+		for _, file := range batch.files {
+			m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks)
+		}
+
+		// Step 4: Commit file hashes (this is the durability checkpoint)
 		// After this, these files will be skipped on resume
-		for filePath, hash := range batch.hashes {
-			_ = m.setFileHash(ctx, filePath, hash, batch.reasons[filePath])
+		for _, file := range batch.files {
+			_ = m.setFileHash(ctx, file.path, file.contentHash, file.reason)
 		}
 
 		// Update results
@@ -670,19 +669,29 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 	return result, nil
 }
 
-// chunkFile reads and chunks a single file, returning chunks, content hash,
-// and whether the chunker fell back to text windows.
-func (m *IndexManager) chunkFile(filePath string) ([]Chunk, string, FallbackReason, error) {
+// chunkedFile is the content and chunking result read from one file.
+type chunkedFile struct {
+	path        string
+	chunker     Chunker
+	content     []byte
+	chunks      []Chunk
+	contentHash string
+	reason      FallbackReason
+}
+
+// chunkFile reads and chunks a single file, retaining the inputs needed to
+// extract references after its chunks are stored.
+func (m *IndexManager) chunkFile(filePath string) (*chunkedFile, error) {
 	// Get appropriate chunker
 	chunker, ok := m.factory.GetByExtension(filePath)
 	if !ok {
-		return nil, "", FallbackNone, fmt.Errorf("no chunker for file type")
+		return nil, fmt.Errorf("no chunker for file type")
 	}
 
 	// Read file content
 	content, err := readIndexFile(filePath)
 	if err != nil {
-		return nil, "", FallbackNone, fmt.Errorf("failed to read file: %w", err)
+		return nil, fmt.Errorf("failed to read file: %w", err)
 	}
 
 	// Calculate hash
@@ -692,7 +701,7 @@ func (m *IndexManager) chunkFile(filePath string) ([]Chunk, string, FallbackReas
 	// Parse into chunks
 	chunks, reason, err := chunkWithFallback(chunker, filePath, content)
 	if err != nil {
-		return nil, "", FallbackNone, fmt.Errorf("failed to chunk file: %w", err)
+		return nil, fmt.Errorf("failed to chunk file: %w", err)
 	}
 
 	// Compute content hashes for diff-based re-indexing
@@ -700,7 +709,14 @@ func (m *IndexManager) chunkFile(filePath string) ([]Chunk, string, FallbackReas
 		chunks[i].ContentHash = chunks[i].ComputeContentHash()
 	}
 
-	return chunks, hashStr, reason, nil
+	return &chunkedFile{
+		path:        filePath,
+		chunker:     chunker,
+		content:     content,
+		chunks:      chunks,
+		contentHash: hashStr,
+		reason:      reason,
+	}, nil
 }
 
 // chunkWithFallback chunks content, and reports why the chunker had to fall
@@ -767,10 +783,11 @@ func firstUnreachable(seen, err error) error {
 // text windows, if it was.
 func (m *IndexManager) processFileWithDiff(ctx context.Context, filePath string, domain string) (int, int, FallbackReason, error) {
 	// Step 1: Re-chunk the file
-	chunks, fileHash, reason, err := m.chunkFile(filePath)
+	chunked, err := m.chunkFile(filePath)
 	if err != nil {
 		return 0, 0, FallbackNone, err
 	}
+	chunks := chunked.chunks
 
 	// Tag domain and compute content hashes
 	for i := range chunks {
@@ -783,9 +800,7 @@ func (m *IndexManager) processFileWithDiff(ctx context.Context, filePath string,
 	// Apply overlap and parent context enrichment
 	overlapCfg := m.getOverlapConfig()
 	if overlapCfg.OverlapLines > 0 || overlapCfg.IncludeParentContext {
-		if fileContent, err := readIndexFile(filePath); err == nil {
-			chunks = ApplyOverlap(chunks, fileContent, overlapCfg)
-		}
+		chunks = ApplyOverlap(chunks, chunked.content, overlapCfg)
 	}
 
 	// Step 2: Get old chunk summaries from storage
@@ -869,18 +884,14 @@ func (m *IndexManager) processFileWithDiff(ctx context.Context, filePath string,
 	// Step 8: Refresh this file's references. The chunks it owns have just been
 	// rewritten, so edges recorded against the previous ones are stale and any
 	// call added by this edit has not been recorded at all.
-	if chunker, ok := m.factory.GetByExtension(filePath); ok {
-		if fileContent, err := readIndexFile(filePath); err == nil {
-			m.extractAndStoreRefs(ctx, chunker, filePath, fileContent, chunks)
-		}
-	}
+	m.extractAndStoreRefs(ctx, chunked.chunker, filePath, chunked.content, chunks)
 
 	// Step 9: Update file hash
-	if err := m.setFileHash(ctx, filePath, fileHash, reason); err != nil {
+	if err := m.setFileHash(ctx, filePath, chunked.contentHash, chunked.reason); err != nil {
 		return 0, 0, FallbackNone, fmt.Errorf("failed to set file hash: %w", err)
 	}
 
-	return chunksCreated, chunksRemoved, reason, nil
+	return chunksCreated, chunksRemoved, chunked.reason, nil
 }
 
 // Update performs an incremental update by scanning every file under rootPath.
