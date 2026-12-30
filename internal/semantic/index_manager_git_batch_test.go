@@ -352,15 +352,19 @@ func storedRefRows(t *testing.T, storage *SQLiteStorage) []refRow {
 // index. indexWithCrossFileBatching stored chunks and file hashes but never extracted
 // references, so `index --embed-batch-size N` exited 0 with an empty refs table, and
 // callers and refs then answered "none" for code that does have callers. Sizes 1 and 2
-// flush a batch per file, so the calls into helper.go cross a batch boundary; 8 holds the
-// whole tree in one batch. The rows are compared in stored order, so a batch whose edges
-// are lost, repeated or stored out of turn shows.
+// flush a batch per file, and each file calls into the other, so edges cross the batch
+// boundary both ways; 8 holds the whole tree in one batch. The rows are compared in stored
+// order, so a batch whose edges are lost, repeated or stored out of turn shows.
 func TestIndexManager_CrossFileBatching_StoresSameRefs(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeGoFile(t, tmpDir, "helper.go", `package sample
 
 func Helper(n int) int {
 	return n + 1
+}
+
+func Twice() int {
+	return Second() * 2
 }
 `)
 	writeGoFile(t, tmpDir, "entry.go", `package sample
