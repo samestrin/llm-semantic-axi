@@ -648,7 +648,11 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 			if _, failed := failedFiles[file.path]; failed {
 				continue
 			}
-			_ = m.setFileHash(ctx, file.path, file.contentHash, file.reason)
+			if err := m.setFileHash(ctx, file.path, file.contentHash, file.reason); err != nil {
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: failed to set file hash: %v", file.path, err))
+				result.FilesSkipped++
+				failedFiles[file.path] = struct{}{}
+			}
 		}
 
 		// Update results
