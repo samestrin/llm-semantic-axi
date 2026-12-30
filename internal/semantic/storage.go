@@ -67,8 +67,9 @@ type LastIndex struct {
 	// ParserVersion is the gotreesitter version of the binary that wrote the record.
 	// Empty in a record written before it was recorded.
 	ParserVersion string `json:"parser_version,omitempty"`
-	// Incomplete marks the partial record written after a forced clear. It is
-	// replaced by a complete record only when a full index or scan succeeds.
+	// Incomplete marks the partial record written when a first index starts or
+	// after a forced clear. It is replaced by a complete record only when a full
+	// index or scan succeeds.
 	Incomplete bool `json:"incomplete,omitempty"`
 }
 

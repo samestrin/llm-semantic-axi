@@ -255,18 +255,30 @@ func (m *IndexManager) Index(ctx context.Context, rootPath string, opts IndexOpt
 
 	// Clear existing index if Force is set. Without it, unchanged files are skipped,
 	// so chunks from another chunking version would stay beside the new ones.
+	noRecord := opts.Force
 	if opts.Force {
 		if err := m.storage.Clear(ctx); err != nil {
 			return nil, fmt.Errorf("failed to clear existing index: %w", err)
 		}
+	} else {
+		if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
+			return nil, err
+		}
+		recorded, err := m.storage.GetLastIndex(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the last index record: %w", err)
+		}
+		noRecord = recorded == nil
+	}
+	// Record the version before any chunk is stored. If this run fails part way, the
+	// next one would otherwise find chunks with no version and refuse them as legacy.
+	if noRecord {
 		partial := last
 		partial.Commit = ""
 		partial.Incomplete = true
 		if err := m.recordLastIndex(ctx, partial); err != nil {
 			return nil, err
 		}
-	} else if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
-		return nil, err
 	}
 
 	// Walk directory and collect files
@@ -462,9 +474,9 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 		currentBatch = fileBatch{}
 		batchNum++
 
+		// Step 1: Embed all chunks in this batch
 		chunksWithEmbeddings := make([]ChunkWithEmbedding, len(batch.chunks))
 		if len(batch.chunks) > 0 {
-			// Step 1: Embed all chunks in this batch
 			texts := make([]string, len(batch.chunks))
 			for i, pc := range batch.chunks {
 				texts[i] = EnrichForEmbedding(pc.chunk)
@@ -482,8 +494,21 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 					Embedding: embeddings[i],
 				}
 			}
+		}
 
-			// Step 2: Store chunks to database (with optional parallel sub-batching)
+		// Step 2: Remove what is already stored for these files. A file whose hash
+		// was never committed, or that was edited since, still has its old chunks,
+		// and storing the same IDs again would fail. A forced run cleared them all.
+		if !opts.Force {
+			for _, file := range batch.files {
+				if _, err := m.storage.DeleteByFilePath(ctx, file.path); err != nil {
+					return fmt.Errorf("%s: failed to remove old chunks (batch %d): %w", file.path, batchNum, err)
+				}
+			}
+		}
+
+		if len(batch.chunks) > 0 {
+			// Step 3: Store chunks to database (with optional parallel sub-batching)
 			storeBatchSize := opts.BatchSize
 			if storeBatchSize <= 0 || opts.Parallel <= 1 {
 				// Sequential: store all chunks in one call (storage layer handles sub-batching)
@@ -529,7 +554,7 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 			}
 		}
 
-		// Step 3: Store references before committing the file hashes.
+		// Step 4: Store references before committing the file hashes.
 		failedFiles := make(map[string]struct{})
 		for _, file := range batch.files {
 			if err := m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks); err != nil {
@@ -539,7 +564,7 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 			}
 		}
 
-		// Step 4: Commit file hashes (this is the durability checkpoint)
+		// Step 5: Commit file hashes (this is the durability checkpoint)
 		// After this, these files will be skipped on resume
 		for _, file := range batch.files {
 			if _, failed := failedFiles[file.path]; failed {

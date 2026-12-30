@@ -537,6 +537,42 @@ func TestIndexManager_CrossFileBatching_KeepsOldChunksOnFailure(t *testing.T) {
 	}
 }
 
+// TestIndexManager_CrossFileBatching_ResumesAnAbortedFirstIndex defends resuming a first
+// index that stopped part way. Its committed batches were stored with no chunking version
+// recorded, so the next index refused them as a legacy index and demanded --force. The
+// aborted index must also never read as fresh, and only a complete run clears the marker.
+func TestIndexManager_CrossFileBatching_ResumesAnAbortedFirstIndex(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	gitRun(t, repo, "init")
+	commitGoFile(t, repo, "a.go", "Good")
+	commitGoFile(t, repo, "b.go", "Broken")
+	storage := newFileStorage(t)
+	embedder := &failingEmbedder{trackingEmbedder: trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, marker: "Broken"}
+	mgr := NewIndexManager(storage, embedder, goFactory())
+
+	if _, err := mgr.Index(ctx, repo, IndexOptions{EmbedBatchSize: 1}); err == nil {
+		t.Fatal("first Index() error = nil; the test needs b.go's batch to abort the run")
+	}
+	assertStoredHash(t, storage, filepath.Join(repo, "a.go"))
+	if s := CheckStaleness(ctx, storage, repo); s.State != StalenessUnknown || s.Reason != StalenessReasonIncompleteRebuild {
+		t.Errorf("staleness after the aborted index = %s/%s, want %s/%s", s.State, s.Reason, StalenessUnknown, StalenessReasonIncompleteRebuild)
+	}
+
+	embedder.marker = "\x00never"
+	resumed, err := mgr.Index(ctx, repo, IndexOptions{EmbedBatchSize: 1})
+	if err != nil {
+		t.Fatalf("resumed Index() error = %v", err)
+	}
+	if resumed.FilesProcessed != 1 || resumed.FilesUnchanged != 1 || len(resumed.Errors) != 0 {
+		t.Errorf("resumed index processed %d, unchanged %d, errors %q; want 1, 1 and none", resumed.FilesProcessed, resumed.FilesUnchanged, resumed.Errors)
+	}
+	assertStoredHash(t, storage, filepath.Join(repo, "b.go"))
+	if got := mustLastIndex(t, storage); got.Incomplete || got.Commit != gitHead(t, repo) {
+		t.Errorf("record after the resumed index = %+v, want complete at HEAD", *got)
+	}
+}
+
 // refRow is one stored edge named by its source chunk and, once resolved, its target
 // chunk, so two indexes of the same tree compare without depending on chunk ids.
 type refRow struct {
