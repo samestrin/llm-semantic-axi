@@ -2,8 +2,6 @@
 
 `benchmarks/cmd/edge-audit` compares two SQLite indexes without going through the CLI's result deduplication. It is a benchmark tool, not part of the shipped binaries.
 
-Build the indexes without `--embed-batch-size`: the cross-file batching path currently stores no reference edges. The per-file indexing path used for the committed query generation preserves them.
-
 ## Frozen inputs
 
 `benchmarks/cmd/edge-audit/corpora.json` pins the twelve repositories by language, URL, immutable commit and repository root. `benchmarks/cmd/edge-audit/queries/<language>.json` is generated separately for each of the eight languages with edge chunkers. A query file records its format version, corpus and selection algorithm.
