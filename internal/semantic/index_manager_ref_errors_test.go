@@ -252,6 +252,9 @@ func TestIndexManager_IndexRetriesAFileWhoseRefsFailed(t *testing.T) {
 			if len(failed.Errors) != 1 || !strings.HasPrefix(failed.Errors[0], file+": ") {
 				t.Errorf("errors of the failing index = %q, want one row naming %s", failed.Errors, file)
 			}
+			if failed.ChunksCreated != 0 {
+				t.Errorf("ChunksCreated after the ref failure = %d, want 0 after rollback", failed.ChunksCreated)
+			}
 			if chunks, err := inner.List(ctx, ListOptions{FilePath: file}); err != nil || len(chunks) != 0 {
 				t.Errorf("entry.go chunks after the ref failure = %d (err %v), want none so a plain index can retry", len(chunks), err)
 			}
@@ -313,6 +316,13 @@ func TestIndexManager_FailedRefRollbackIsReported(t *testing.T) {
 			if result.FilesProcessed != 0 || result.FilesSkipped != 1 {
 				t.Errorf("processed %d files and skipped %d, want 0 and 1", result.FilesProcessed, result.FilesSkipped)
 			}
+			chunks, err := inner.List(ctx, ListOptions{FilePath: file})
+			if err != nil {
+				t.Fatalf("List retained chunks: %v", err)
+			}
+			if len(chunks) == 0 || result.ChunksCreated != len(chunks) {
+				t.Errorf("ChunksCreated = %d with %d retained chunks, want the retained count", result.ChunksCreated, len(chunks))
+			}
 		})
 	}
 }
@@ -321,8 +331,10 @@ func TestIndexManager_FailedRefRollbackIsReported(t *testing.T) {
 // file through either hash-writing method.
 type hashWriteErrStorage struct {
 	*SQLiteStorage
-	failPath string
-	faults   int
+	failPath       string
+	failRollback   bool
+	faults         int
+	rollbackFaults int
 }
 
 func (s *hashWriteErrStorage) SetFileHash(ctx context.Context, filePath string, hash string) error {
@@ -341,20 +353,36 @@ func (s *hashWriteErrStorage) SetFileHashWithFallback(ctx context.Context, fileP
 	return s.SQLiteStorage.SetFileHashWithFallback(ctx, filePath, hash, reason)
 }
 
+func (s *hashWriteErrStorage) DeleteByFilePath(ctx context.Context, filePath string) (int, error) {
+	if s.failRollback && filePath == s.failPath {
+		s.rollbackFaults++
+		return 0, errFault
+	}
+	return s.SQLiteStorage.DeleteByFilePath(ctx, filePath)
+}
+
 // TestIndexManager_FailedHashWriteIsReported defends both Index paths against
 // counting a file as processed when its durability checkpoint was not written.
+// The new chunks must be rolled back and excluded from ChunksCreated so the
+// next plain index can store the same deterministic chunk IDs cleanly.
 func TestIndexManager_FailedHashWriteIsReported(t *testing.T) {
 	for _, batchSize := range []int{0, 100} {
 		t.Run(fmt.Sprintf("EmbedBatchSize=%d", batchSize), func(t *testing.T) {
 			ctx := context.Background()
 			dir := t.TempDir()
+			inner := newFileStorage(t)
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+			if err := os.WriteFile(filepath.Join(dir, "helper.go"), goSource("Helper"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, IndexOptions{}); err != nil {
+				t.Fatalf("Index helper.go: %v", err)
+			}
 			for _, name := range []string{"a_good.go", "b_bad.go", "c_good.go"} {
 				writeGoFile(t, dir, name, callerSource("Helper"))
 			}
 			badFile := filepath.Join(dir, "b_bad.go")
-			inner := newFileStorage(t)
 			storage := &hashWriteErrStorage{SQLiteStorage: inner, failPath: badFile}
-			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
 
 			result, err := NewIndexManager(storage, embedder, goFactory()).Index(ctx, dir, IndexOptions{EmbedBatchSize: batchSize})
 			if err != nil {
@@ -370,9 +398,13 @@ func TestIndexManager_FailedHashWriteIsReported(t *testing.T) {
 			if result.FilesProcessed != 2 || result.FilesSkipped != 1 {
 				t.Errorf("processed %d files and skipped %d, want 2 and 1", result.FilesProcessed, result.FilesSkipped)
 			}
+			if chunks, err := inner.List(ctx, ListOptions{FilePath: badFile}); err != nil || len(chunks) != 0 {
+				t.Errorf("b_bad.go chunks = %d (err %v), want none after the hash failure", len(chunks), err)
+			}
 			if hash, err := inner.GetFileHash(ctx, badFile); err != nil || hash != "" {
 				t.Errorf("b_bad.go hash = %q (err %v), want none", hash, err)
 			}
+			wantCreated := 0
 			for _, name := range []string{"a_good.go", "c_good.go"} {
 				file := filepath.Join(dir, name)
 				content, err := os.ReadFile(file)
@@ -382,6 +414,76 @@ func TestIndexManager_FailedHashWriteIsReported(t *testing.T) {
 				if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != hashContent(string(content)) {
 					t.Errorf("%s hash = %q (err %v), want its content's", name, hash, err)
 				}
+				chunks, err := inner.List(ctx, ListOptions{FilePath: file})
+				if err != nil {
+					t.Fatalf("List %s: %v", name, err)
+				}
+				wantCreated += len(chunks)
+			}
+			if result.ChunksCreated != wantCreated {
+				t.Errorf("ChunksCreated = %d, want %d chunks actually retained for the good files", result.ChunksCreated, wantCreated)
+			}
+
+			retry, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, IndexOptions{EmbedBatchSize: batchSize})
+			if err != nil {
+				t.Fatalf("plain Index retry: %v", err)
+			}
+			if retry.FilesProcessed != 1 || retry.FilesUnchanged != 3 || retry.FilesSkipped != 0 || len(retry.Errors) != 0 {
+				t.Errorf("retry processed %d, unchanged %d, skipped %d, errors %v; want only b_bad.go processed", retry.FilesProcessed, retry.FilesUnchanged, retry.FilesSkipped, retry.Errors)
+			}
+			chunks, err := inner.List(ctx, ListOptions{FilePath: badFile})
+			if err != nil {
+				t.Fatalf("List b_bad.go after retry: %v", err)
+			}
+			if len(chunks) == 0 || retry.ChunksCreated != len(chunks) {
+				t.Errorf("retry ChunksCreated = %d with %d stored chunks, want the stored count", retry.ChunksCreated, len(chunks))
+			}
+			content, err := os.ReadFile(badFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hash, err := inner.GetFileHash(ctx, badFile); err != nil || hash != hashContent(string(content)) {
+				t.Errorf("b_bad.go hash after retry = %q (err %v), want its content's", hash, err)
+			}
+		})
+	}
+}
+
+// TestIndexManager_FailedHashRollbackIsReported defends the hash-error cleanup
+// path: a failed rollback is included in the error, and chunks that remain are
+// still included in ChunksCreated rather than being reported as rolled back.
+func TestIndexManager_FailedHashRollbackIsReported(t *testing.T) {
+	for _, batchSize := range []int{0, 100} {
+		t.Run(fmt.Sprintf("EmbedBatchSize=%d", batchSize), func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			file := filepath.Join(dir, "entry.go")
+			writeGoFile(t, dir, "entry.go", callerSource("Helper"))
+			inner := newFileStorage(t)
+			storage := &hashWriteErrStorage{SQLiteStorage: inner, failPath: file, failRollback: true}
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+
+			result, err := NewIndexManager(storage, embedder, goFactory()).Index(ctx, dir, IndexOptions{EmbedBatchSize: batchSize})
+			if err != nil {
+				t.Fatalf("Index: %v", err)
+			}
+			if storage.faults != 1 || storage.rollbackFaults != 1 {
+				t.Fatalf("hash faults = %d and rollback faults = %d, want one each", storage.faults, storage.rollbackFaults)
+			}
+			if len(result.Errors) != 1 || !strings.HasPrefix(result.Errors[0], file+": ") ||
+				!strings.Contains(result.Errors[0], "failed to set file hash") ||
+				!strings.Contains(result.Errors[0], "rolling back the new chunks also failed") {
+				t.Errorf("errors = %q, want one row naming both the hash failure and the failed rollback", result.Errors)
+			}
+			if result.FilesProcessed != 0 || result.FilesSkipped != 1 {
+				t.Errorf("processed %d files and skipped %d, want 0 and 1", result.FilesProcessed, result.FilesSkipped)
+			}
+			chunks, err := inner.List(ctx, ListOptions{FilePath: file})
+			if err != nil {
+				t.Fatalf("List retained chunks: %v", err)
+			}
+			if len(chunks) == 0 || result.ChunksCreated != len(chunks) {
+				t.Errorf("ChunksCreated = %d with %d retained chunks, want the retained count", result.ChunksCreated, len(chunks))
 			}
 		})
 	}
@@ -444,6 +546,7 @@ func TestIndexManager_CrossFileBatchingFailedRefsAreReported(t *testing.T) {
 			if hash, err := inner.GetFileHash(ctx, badFile); err != nil || hash != "" {
 				t.Errorf("b_bad.go hash = %q (err %v), want none", hash, err)
 			}
+			wantCreated := 0
 			for _, name := range []string{"a_good.go", "c_good.go"} {
 				file := filepath.Join(dir, name)
 				content, err := os.ReadFile(file)
@@ -453,6 +556,14 @@ func TestIndexManager_CrossFileBatchingFailedRefsAreReported(t *testing.T) {
 				if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != hashContent(string(content)) {
 					t.Errorf("%s hash = %q (err %v), want its content's", name, hash, err)
 				}
+				chunks, err := inner.List(ctx, ListOptions{FilePath: file})
+				if err != nil {
+					t.Fatalf("List %s: %v", name, err)
+				}
+				wantCreated += len(chunks)
+			}
+			if result.ChunksCreated != wantCreated {
+				t.Errorf("ChunksCreated = %d, want %d chunks actually retained for the good files", result.ChunksCreated, wantCreated)
 			}
 		})
 	}
