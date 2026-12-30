@@ -3,6 +3,7 @@ package semantic
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -183,20 +184,152 @@ func TestIndexManager_CrossFileBatching_SkipsUnchunkableFiles(t *testing.T) {
 	}
 }
 
-// refRow is one stored edge named by its source chunk, so two indexes of the same tree
-// compare without depending on chunk ids or on row order.
-type refRow struct {
-	Source, Type, Name string
+// countingChunker is a real chunker that counts the Chunk calls made for each path.
+type countingChunker struct {
+	Chunker
+	calls map[string]int
 }
 
-// storedRefRows reads every edge in the refs table, sorted.
+func (c *countingChunker) Chunk(path string, content []byte) ([]Chunk, error) {
+	c.calls[path]++
+	return c.Chunker.Chunk(path, content)
+}
+
+// assertStoredHash fails unless the file_hashes row of file holds its content's hash.
+func assertStoredHash(t *testing.T, storage *SQLiteStorage, file string) {
+	t.Helper()
+	content, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := storage.GetFileHash(context.Background(), file); err != nil || hash != hashContent(string(content)) {
+		t.Errorf("%s stored hash = %q (err %v), want its content's", filepath.Base(file), hash, err)
+	}
+}
+
+// TestIndexManager_CrossFileBatching_CommitsZeroChunkTail defends the hash of a file
+// that yields no chunks. The last batch was kept only if it held chunks, so an empty file
+// after the last full batch, or a tree of nothing but empty files, lost its hash: no error
+// named it, and every later update chunked it again.
+func TestIndexManager_CrossFileBatching_CommitsZeroChunkTail(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		goFiles []string
+	}{
+		{"after a full batch", []string{"a.go", "b.go"}},
+		{"only file in the tree", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			for _, name := range tc.goFiles {
+				writeGoFile(t, dir, name, callerSource("Helper"))
+			}
+			empty := filepath.Join(dir, "z_empty.txt")
+			if err := os.WriteFile(empty, nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			storage := newFileStorage(t)
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+			chunker := &countingChunker{Chunker: NewGenericChunker(0), calls: map[string]int{}}
+			factory := goFactory()
+			factory.Register("txt", chunker)
+			mgr := NewIndexManager(storage, embedder, factory)
+
+			result, err := mgr.Index(ctx, dir, IndexOptions{EmbedBatchSize: 1})
+			if err != nil {
+				t.Fatalf("Index() error = %v", err)
+			}
+			if chunker.calls[empty] != 1 {
+				t.Fatalf("Index chunked z_empty.txt %d times, want 1", chunker.calls[empty])
+			}
+			// One batch per Go file: a batch with no chunks has nothing to embed.
+			if sizes := embedder.CallSizes(); len(sizes) != len(tc.goFiles) || slices.Contains(sizes, 0) {
+				t.Errorf("EmbedBatch call sizes = %v, want %d calls and none of them empty", sizes, len(tc.goFiles))
+			}
+			if want := len(tc.goFiles) + 1; result.FilesProcessed != want || result.FilesSkipped != 0 || len(result.Errors) != 0 {
+				t.Errorf("processed %d files, skipped %d, errors %q; want %d, 0 and none", result.FilesProcessed, result.FilesSkipped, result.Errors, want)
+			}
+			for _, name := range tc.goFiles {
+				assertStoredHash(t, storage, filepath.Join(dir, name))
+			}
+			assertStoredHash(t, storage, empty)
+
+			update, err := mgr.Update(ctx, dir, UpdateOptions{})
+			if err != nil {
+				t.Fatalf("Update() error = %v", err)
+			}
+			if chunker.calls[empty] != 1 || update.FilesUpdated != 0 {
+				t.Errorf("Update of an unchanged tree chunked z_empty.txt %d more times and updated %d files, want 0 and 0", chunker.calls[empty]-1, update.FilesUpdated)
+			}
+		})
+	}
+}
+
+// TestIndexManager_CrossFileBatching_FailedHashWriteIsReported defends against a
+// discarded hash write. The batched path ignored the error, so a store that cannot keep
+// hashes re-embedded every file on every run while each run reported success. The file must
+// be named and counted once, as skipped, and must not stop the others in its batch.
+func TestIndexManager_CrossFileBatching_FailedHashWriteIsReported(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		embedBatchSize int
+	}{
+		{"one batch", 100},
+		{"a batch per file", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			for _, name := range []string{"a_good.go", "b_bad.go", "c_good.go"} {
+				writeGoFile(t, dir, name, callerSource("Helper"))
+			}
+			bad := filepath.Join(dir, "b_bad.go")
+
+			storage := newFileStorage(t)
+			if _, err := storage.db.Exec(`CREATE TRIGGER sabotage_hash_insert BEFORE INSERT ON file_hashes
+				WHEN NEW.file_path LIKE '%/b_bad.go' BEGIN SELECT RAISE(ABORT, 'sabotage'); END;`); err != nil {
+				t.Fatalf("create sabotage trigger: %v", err)
+			}
+			mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
+
+			result, err := mgr.Index(ctx, dir, IndexOptions{EmbedBatchSize: tc.embedBatchSize})
+			if err != nil {
+				t.Fatalf("Index() error = %v", err)
+			}
+			if hash, err := storage.GetFileHash(ctx, bad); err != nil || hash != "" {
+				t.Fatalf("b_bad.go stored hash = %q (err %v), want none; the test needs its write to fail", hash, err)
+			}
+			if len(result.Errors) != 1 || !strings.HasPrefix(result.Errors[0], bad+": failed to set file hash: ") ||
+				!strings.Contains(result.Errors[0], "sabotage") {
+				t.Errorf("Errors = %q, want one row naming %s, the hash write and its cause", result.Errors, bad)
+			}
+			if result.FilesProcessed != 2 || result.FilesSkipped != 1 {
+				t.Errorf("processed %d files and skipped %d, want 2 and 1", result.FilesProcessed, result.FilesSkipped)
+			}
+			for _, name := range []string{"a_good.go", "c_good.go"} {
+				assertStoredHash(t, storage, filepath.Join(dir, name))
+			}
+		})
+	}
+}
+
+// refRow is one stored edge named by its source chunk and, once resolved, its target
+// chunk, so two indexes of the same tree compare without depending on chunk ids.
+type refRow struct {
+	Source, Type, Name, Target string
+}
+
+// storedRefRows reads every edge in the refs table, in the order they were stored.
 func storedRefRows(t *testing.T, storage *SQLiteStorage) []refRow {
 	t.Helper()
 	rows, err := storage.db.QueryContext(context.Background(), `
-		SELECT source.name, r.ref_type, r.ref_name
+		SELECT source.name, r.ref_type, r.ref_name, COALESCE(target.name, '')
 		FROM chunk_refs r
 		JOIN chunks source ON source.id = r.chunk_id
-		ORDER BY source.name, r.ref_type, r.ref_name`)
+		LEFT JOIN chunks target ON target.id = r.ref_target_id
+		ORDER BY r.id`)
 	if err != nil {
 		t.Fatalf("query refs: %v", err)
 	}
@@ -204,7 +337,7 @@ func storedRefRows(t *testing.T, storage *SQLiteStorage) []refRow {
 	var got []refRow
 	for rows.Next() {
 		var r refRow
-		if err := rows.Scan(&r.Source, &r.Type, &r.Name); err != nil {
+		if err := rows.Scan(&r.Source, &r.Type, &r.Name, &r.Target); err != nil {
 			t.Fatalf("scan ref: %v", err)
 		}
 		got = append(got, r)
@@ -218,7 +351,10 @@ func storedRefRows(t *testing.T, storage *SQLiteStorage) []refRow {
 // TestIndexManager_CrossFileBatching_StoresSameRefs defends the call graph of a batched
 // index. indexWithCrossFileBatching stored chunks and file hashes but never extracted
 // references, so `index --embed-batch-size N` exited 0 with an empty refs table, and
-// callers and refs then answered "none" for code that does have callers.
+// callers and refs then answered "none" for code that does have callers. Sizes 1 and 2
+// flush a batch per file, so the calls into helper.go cross a batch boundary; 8 holds the
+// whole tree in one batch. The rows are compared in stored order, so a batch whose edges
+// are lost, repeated or stored out of turn shows.
 func TestIndexManager_CrossFileBatching_StoresSameRefs(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeGoFile(t, tmpDir, "helper.go", `package sample
@@ -240,10 +376,11 @@ func Second() int {
 }
 `)
 
-	indexRefs := func(embedBatchSize int) []refRow {
+	indexRefs := func(t *testing.T, embedBatchSize int) ([]refRow, int) {
 		t.Helper()
 		storage := newFileStorage(t)
-		mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
+		embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+		mgr := NewIndexManager(storage, embedder, goFactory())
 		result, err := mgr.Index(context.Background(), tmpDir, IndexOptions{EmbedBatchSize: embedBatchSize})
 		if err != nil {
 			t.Fatalf("Index(EmbedBatchSize: %d) error = %v", embedBatchSize, err)
@@ -251,22 +388,30 @@ func Second() int {
 		if result.FilesProcessed != 2 {
 			t.Fatalf("Index(EmbedBatchSize: %d) FilesProcessed = %d, want 2", embedBatchSize, result.FilesProcessed)
 		}
-		return storedRefRows(t, storage)
+		return storedRefRows(t, storage), embedder.CallCount()
 	}
 
-	perFile := indexRefs(0)
-	batched := indexRefs(8)
+	perFile, _ := indexRefs(t, 0)
 
 	// The cross-file call must be in the per-file index, or the comparison proves nothing.
-	crossFileCall := refRow{"Entry", "calls", "Helper"}
+	crossFileCall := refRow{"Entry", "calls", "Helper", "Helper"}
 	if !slices.Contains(perFile, crossFileCall) {
 		t.Fatalf("per-file index refs = %+v, want them to include %+v", perFile, crossFileCall)
 	}
-	if !slices.ContainsFunc(batched, func(r refRow) bool { return r.Type == "calls" }) {
-		t.Errorf("batched index holds no calls row (%d refs in total)", len(batched))
-	}
-	if !slices.Equal(batched, perFile) {
-		t.Errorf("batched index refs =\n%+v\nwant the per-file index's\n%+v", batched, perFile)
+
+	for _, tc := range []struct{ embedBatchSize, batches int }{{1, 2}, {2, 2}, {8, 1}} {
+		t.Run(fmt.Sprintf("EmbedBatchSize %d", tc.embedBatchSize), func(t *testing.T) {
+			batched, batches := indexRefs(t, tc.embedBatchSize)
+			if batches != tc.batches {
+				t.Fatalf("flushed %d batches, want %d", batches, tc.batches)
+			}
+			if !slices.ContainsFunc(batched, func(r refRow) bool { return r.Type == "calls" }) {
+				t.Errorf("batched index holds no calls row (%d refs in total)", len(batched))
+			}
+			if !slices.Equal(batched, perFile) {
+				t.Errorf("batched index refs =\n%+v\nwant the per-file index's\n%+v", batched, perFile)
+			}
+		})
 	}
 }
 
