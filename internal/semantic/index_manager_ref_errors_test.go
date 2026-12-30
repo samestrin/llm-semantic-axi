@@ -32,15 +32,20 @@ func (s *refErrStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) e
 	return s.SQLiteStorage.DeleteRefsByChunk(ctx, chunkID)
 }
 
-// refErrChunker chunks Go as usual, but its ExtractRefs always fails.
+// refErrChunker chunks Go as usual, but its ExtractRefs fails for every file,
+// or only for failPath when one is set.
 type refErrChunker struct {
 	*GoChunker
-	faults int
+	failPath string
+	faults   int
 }
 
 func (c *refErrChunker) ExtractRefs(path string, content []byte, chunks []Chunk) ([]ChunkRef, error) {
-	c.faults++
-	return nil, errFault
+	if c.failPath == "" || path == c.failPath {
+		c.faults++
+		return nil, errFault
+	}
+	return c.GoChunker.ExtractRefs(path, content, chunks)
 }
 
 // callerSource is a Go file whose function Entry calls callee.
@@ -194,5 +199,51 @@ func TestIndexManager_UpdateRetriesAFileWhoseRefsFailed(t *testing.T) {
 	}
 	if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != hashContent(string(content)) {
 		t.Errorf("entry.go hash after the retry = %q (err %v), want its content's", hash, err)
+	}
+}
+
+// TestIndexManager_CrossFileBatchingFailedRefsAreReported defends the batched
+// index path against committing a failed file's hash and against aborting the
+// other files in its batch. Epic 67 added reference extraction here after T1
+// was written, so this path needs the same failure reporting as per-file index.
+func TestIndexManager_CrossFileBatchingFailedRefsAreReported(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	for _, name := range []string{"a_good.go", "b_bad.go", "c_good.go"} {
+		writeGoFile(t, dir, name, callerSource("Helper"))
+	}
+	badFile := filepath.Join(dir, "b_bad.go")
+	inner := newFileStorage(t)
+	chunker := &refErrChunker{GoChunker: NewGoChunker(), failPath: badFile}
+	factory := goFactory()
+	factory.Register("go", chunker)
+	embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+
+	result, err := NewIndexManager(inner, embedder, factory).Index(ctx, dir, IndexOptions{EmbedBatchSize: 100})
+	if err != nil {
+		t.Fatalf("Index: %v", err)
+	}
+	if chunker.faults != 1 {
+		t.Fatalf("ExtractRefs failed %d times, want only b_bad.go to fail", chunker.faults)
+	}
+	if len(result.Errors) != 1 || !strings.HasPrefix(result.Errors[0], badFile+": ") ||
+		!strings.Contains(result.Errors[0], "failed to extract references") || !strings.Contains(result.Errors[0], errFault.Error()) {
+		t.Errorf("errors = %q, want one row naming %s with the extraction failure and cause", result.Errors, badFile)
+	}
+	if result.FilesProcessed != 2 || result.FilesSkipped != 1 {
+		t.Errorf("processed %d files and skipped %d, want 2 and 1", result.FilesProcessed, result.FilesSkipped)
+	}
+	if hash, err := inner.GetFileHash(ctx, badFile); err != nil || hash != "" {
+		t.Errorf("b_bad.go hash = %q (err %v), want none", hash, err)
+	}
+	for _, name := range []string{"a_good.go", "c_good.go"} {
+		file := filepath.Join(dir, name)
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != hashContent(string(content)) {
+			t.Errorf("%s hash = %q (err %v), want its content's", name, hash, err)
+		}
 	}
 }
