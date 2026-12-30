@@ -110,7 +110,7 @@ std::pair<std::size_t, int> line_column();
 
 | Run | Parse wall time | `ParseStopReason` | `RetryStopReason` | `ParseStoppedEarly` | root `HasError` | root `EndByte` |
 |---|---:|---|---|---|---|---:|
-| v0.13.4 (no timeout API) | 0.321 s | `accepted` | (not in v0.13.4) | false | false | 54959 |
+| v0.13.4, timeout off | 0.321 s | `accepted` | (not in v0.13.4) | false | false | 54959 |
 | v0.58.0, timeout off | 49.007 s | `accepted` | `none` | false | true | 54959 |
 | v0.58.0, `SetTimeoutMicros(1000000)` | 1.009 s | `accepted` | `timeout` | false | true | 54959 |
 | v0.58.0, `SetTimeoutMicros(5000000)` | 5.035 s | `accepted` | `timeout` | false | true | 54959 |
@@ -169,7 +169,7 @@ The fixtures are in [`benchmarks/testdata/php-heredoc-brace/`](../benchmarks/tes
 
 ## The probe
 
-Built once per version, in a scratch directory inside the module (it imports an internal package), and deleted after the run. The v0.13.4 build drops the `SetTimeoutMicros` and `RetryStopReason` calls, which v0.13.4 does not have.
+Built once per version, in a scratch directory inside the module (it imports an internal package), and deleted after the run. The v0.13.4 build drops only the `RetryStopReason` call, which v0.13.4 does not have; `SetTimeoutMicros` is available and remains in both builds.
 
 ```go
 package main
@@ -326,7 +326,7 @@ The error becomes expensive when more class members follow it. In composer/compo
 
 | Parser and budget | Wall time | `HasError` | `ParseStopReason` | `RetryStopReason` |
 |---|---:|---:|---|---|
-| v0.13.4, no timeout API | 0.321 s | false | `accepted` | not available |
+| v0.13.4, timeout off | 0.321 s | false | `accepted` | not available |
 | v0.58.0, timeout off | 49.007 s | true | `accepted` | `none` |
 | v0.58.0, `SetTimeoutMicros(1000000)` | 1.009 s | true | `accepted` | `timeout` |
 | v0.58.0, `SetTimeoutMicros(5000000)` | 5.035 s | true | `accepted` | `timeout` |
