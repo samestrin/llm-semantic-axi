@@ -147,7 +147,7 @@ func TestRunIndexStreamingProgressOmitsUnknownTotalAndETA(t *testing.T) {
 
 	out := runIndexIn(t, ".", indexOpts{embedBatchSize: 3, skipCalibration: true})
 
-	for _, want := range []string{"Indexing: [batch 1] 3 chunks", "Indexing: [batch 2] 6 chunks"} {
+	for _, want := range []string{"Indexing: [batch 1] 3 chunks", "Indexing: [2/2 batches] 6 chunks (100%)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("streaming progress lacks %q:\n%s", want, out)
 		}
@@ -155,6 +155,31 @@ func TestRunIndexStreamingProgressOmitsUnknownTotalAndETA(t *testing.T) {
 	for _, unwanted := range []string{"/0 batches", "(0%)", "ETA:"} {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("streaming progress printed unknown-total artifact %q:\n%s", unwanted, out)
+		}
+	}
+}
+
+// TestRunIndexStreamingProgressTTYOmitsUnknownTotalAndETA covers the terminal
+// rendering of an unknown batch total, which uses an in-place line rather than
+// the non-TTY log lines above.
+func TestRunIndexStreamingProgressTTYOmitsUnknownTotalAndETA(t *testing.T) {
+	dir := newWorkspace(t)
+	useEmbedder(t, newFakeEmbedder(t))
+	for _, name := range []string{"a.go", "b.go"} {
+		writeFile(t, filepath.Join(dir, name), sampleGoSource)
+	}
+	previous := indexStdoutIsTerminal
+	indexStdoutIsTerminal = func() bool { return true }
+	t.Cleanup(func() { indexStdoutIsTerminal = previous })
+
+	out := runIndexIn(t, ".", indexOpts{embedBatchSize: 3, skipCalibration: true})
+
+	if !strings.Contains(out, "\r\033[KIndexing: [batch 1] 3 chunks") {
+		t.Errorf("TTY streaming progress lacks its cumulative batch counter:\n%q", out)
+	}
+	for _, unwanted := range []string{"/0 batches", "(0%)", "ETA:"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("TTY streaming progress printed unknown-total artifact %q:\n%q", unwanted, out)
 		}
 	}
 }

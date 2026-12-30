@@ -256,9 +256,12 @@ func TestIndexManager_CrossFileBatching_FlushesBeforeChunkingNextBatch(t *testin
 	if len(uploads) != 2 {
 		t.Fatalf("OnUploadProgress fired %d times, want once for each of 2 batches", len(uploads))
 	}
+	if uploads[0].Total != 0 {
+		t.Errorf("first streaming upload Total = %d, want 0 while later batches are unknown", uploads[0].Total)
+	}
 	for _, event := range uploads {
-		if event.Total != 0 || event.ETASeconds != 0 {
-			t.Errorf("streaming upload progress = %+v, want unknown Total and ETA reported as 0", event)
+		if event.ETASeconds != 0 {
+			t.Errorf("streaming upload ETA = %f, want 0 while no remaining batch count is known", event.ETASeconds)
 		}
 	}
 }
