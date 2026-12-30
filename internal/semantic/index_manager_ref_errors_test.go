@@ -16,7 +16,9 @@ type refErrStorage struct {
 	*SQLiteStorage
 	failStore, failDelete bool
 	failChunks            map[string]bool
+	failRollback          bool
 	faults                int
+	rollbackFaults        int
 }
 
 func (s *refErrStorage) StoreRefs(ctx context.Context, refs []ChunkRef) error {
@@ -39,6 +41,14 @@ func (s *refErrStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) e
 		return errFault
 	}
 	return s.SQLiteStorage.DeleteRefsByChunk(ctx, chunkID)
+}
+
+func (s *refErrStorage) DeleteByFilePath(ctx context.Context, filePath string) (int, error) {
+	if s.failRollback {
+		s.rollbackFaults++
+		return 0, errFault
+	}
+	return s.SQLiteStorage.DeleteByFilePath(ctx, filePath)
 }
 
 // refErrChunker chunks Go as usual, but its ExtractRefs fails for every file,
@@ -269,6 +279,39 @@ func TestIndexManager_IndexRetriesAFileWhoseRefsFailed(t *testing.T) {
 			}
 			if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != hashContent(string(content)) {
 				t.Errorf("entry.go hash after the retry = %q (err %v), want its content's", hash, err)
+			}
+		})
+	}
+}
+
+// TestIndexManager_FailedRefRollbackIsReported defends the last error path in
+// the rollback itself: if the chunks cannot be removed, the index error must
+// name both the ref failure and the failed cleanup instead of hiding either.
+func TestIndexManager_FailedRefRollbackIsReported(t *testing.T) {
+	for _, batchSize := range []int{0, 100} {
+		t.Run(fmt.Sprintf("EmbedBatchSize=%d", batchSize), func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			file := filepath.Join(dir, "entry.go")
+			writeGoFile(t, dir, "entry.go", callerSource("Helper"))
+			inner := newFileStorage(t)
+			storage := &refErrStorage{SQLiteStorage: inner, failStore: true, failRollback: true}
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+
+			result, err := NewIndexManager(storage, embedder, goFactory()).Index(ctx, dir, IndexOptions{EmbedBatchSize: batchSize})
+			if err != nil {
+				t.Fatalf("Index: %v", err)
+			}
+			if storage.faults != 1 || storage.rollbackFaults != 1 {
+				t.Fatalf("StoreRefs faults = %d and rollback faults = %d, want one each", storage.faults, storage.rollbackFaults)
+			}
+			if len(result.Errors) != 1 || !strings.HasPrefix(result.Errors[0], file+": ") ||
+				!strings.Contains(result.Errors[0], "failed to store references") ||
+				!strings.Contains(result.Errors[0], "rolling back the new chunks also failed") {
+				t.Errorf("errors = %q, want one row naming both the ref failure and the failed rollback", result.Errors)
+			}
+			if result.FilesProcessed != 0 || result.FilesSkipped != 1 {
+				t.Errorf("processed %d files and skipped %d, want 0 and 1", result.FilesProcessed, result.FilesSkipped)
 			}
 		})
 	}

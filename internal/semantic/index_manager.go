@@ -634,6 +634,9 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 		failedFiles := make(map[string]struct{})
 		for _, file := range batch.files {
 			if err := m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks); err != nil {
+				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
+					err = fmt.Errorf("%w; rolling back the new chunks also failed: %v", err, rollbackErr)
+				}
 				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, err))
 				result.FilesSkipped++
 				failedFiles[file.path] = struct{}{}
@@ -646,7 +649,11 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 			if _, failed := failedFiles[file.path]; failed {
 				continue
 			}
-			_ = m.setFileHash(ctx, file.path, file.contentHash, file.reason)
+			if err := m.setFileHash(ctx, file.path, file.contentHash, file.reason); err != nil {
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: failed to set file hash: %v", file.path, err))
+				result.FilesSkipped++
+				failedFiles[file.path] = struct{}{}
+			}
 		}
 
 		// Update results
@@ -1547,6 +1554,9 @@ func (m *IndexManager) storePreparedFile(ctx context.Context, p *preparedFile, r
 
 	// Extract and store chunk references if chunker supports it
 	if err := m.extractAndStoreRefs(ctx, p.chunker, filePath, p.content, p.chunks); err != nil {
+		if _, rollbackErr := m.storage.DeleteByFilePath(ctx, filePath); rollbackErr != nil {
+			return fmt.Errorf("%w; rolling back the new chunks also failed: %v", err, rollbackErr)
+		}
 		return err
 	}
 
@@ -1555,9 +1565,7 @@ func (m *IndexManager) storePreparedFile(ctx context.Context, p *preparedFile, r
 	contentHash := sha256.Sum256(p.content)
 	hashStr := hex.EncodeToString(contentHash[:])
 	if err := m.setFileHash(ctx, filePath, hashStr, reason); err != nil {
-		// Log but don't fail - the file was indexed successfully
-		// Resume will just re-index this file next time
-		return nil
+		return fmt.Errorf("failed to set file hash: %w", err)
 	}
 
 	return nil
