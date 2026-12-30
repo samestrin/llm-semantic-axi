@@ -631,18 +631,26 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 		}
 
 		// Step 3: Store references before committing the file hashes.
+		failedFiles := make(map[string]struct{})
 		for _, file := range batch.files {
-			m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks)
+			if err := m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks); err != nil {
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, err))
+				result.FilesSkipped++
+				failedFiles[file.path] = struct{}{}
+			}
 		}
 
 		// Step 4: Commit file hashes (this is the durability checkpoint)
 		// After this, these files will be skipped on resume
 		for _, file := range batch.files {
+			if _, failed := failedFiles[file.path]; failed {
+				continue
+			}
 			_ = m.setFileHash(ctx, file.path, file.contentHash, file.reason)
 		}
 
 		// Update results
-		result.FilesProcessed += len(batch.files)
+		result.FilesProcessed += len(batch.files) - len(failedFiles)
 		result.ChunksCreated += len(chunksWithEmbeddings)
 
 		// Report progress
@@ -884,7 +892,9 @@ func (m *IndexManager) processFileWithDiff(ctx context.Context, filePath string,
 	// Step 8: Refresh this file's references. The chunks it owns have just been
 	// rewritten, so edges recorded against the previous ones are stale and any
 	// call added by this edit has not been recorded at all.
-	m.extractAndStoreRefs(ctx, chunked.chunker, filePath, chunked.content, chunks)
+	if err := m.extractAndStoreRefs(ctx, chunked.chunker, filePath, chunked.content, chunks); err != nil {
+		return 0, 0, FallbackNone, err
+	}
 
 	// Step 9: Update file hash
 	if err := m.setFileHash(ctx, filePath, chunked.contentHash, chunked.reason); err != nil {
@@ -1536,7 +1546,9 @@ func (m *IndexManager) storePreparedFile(ctx context.Context, p *preparedFile, r
 	}
 
 	// Extract and store chunk references if chunker supports it
-	m.extractAndStoreRefs(ctx, p.chunker, filePath, p.content, p.chunks)
+	if err := m.extractAndStoreRefs(ctx, p.chunker, filePath, p.content, p.chunks); err != nil {
+		return err
+	}
 
 	// Store file hash after successfully processing all chunks
 	// This enables resume capability - files with matching hashes will be skipped
@@ -1614,14 +1626,14 @@ func (m *IndexManager) restoreFile(ctx context.Context, filePath string, snap *f
 
 // extractAndStoreRefs checks if the chunker implements RefExtractor and if
 // the storage implements RefStorage, then extracts and stores chunk references.
-func (m *IndexManager) extractAndStoreRefs(ctx context.Context, chunker Chunker, filePath string, content []byte, chunks []Chunk) {
+func (m *IndexManager) extractAndStoreRefs(ctx context.Context, chunker Chunker, filePath string, content []byte, chunks []Chunk) error {
 	re, ok := chunker.(RefExtractor)
 	if !ok {
-		return
+		return nil
 	}
 	rs, ok := m.storage.(RefStorage)
 	if !ok {
-		return
+		return nil
 	}
 
 	// Delete old refs for these chunks first, even when the new content has
@@ -1629,15 +1641,23 @@ func (m *IndexManager) extractAndStoreRefs(ctx context.Context, chunker Chunker,
 	// last call would otherwise leave the old edge standing. An extraction
 	// error leaves no edges rather than ones from the previous content.
 	for _, ch := range chunks {
-		_ = rs.DeleteRefsByChunk(ctx, ch.ID)
+		if err := rs.DeleteRefsByChunk(ctx, ch.ID); err != nil {
+			return fmt.Errorf("failed to delete old references for chunk %s: %w", ch.ID, err)
+		}
 	}
 
 	refs, err := re.ExtractRefs(filePath, content, chunks)
-	if err != nil || len(refs) == 0 {
-		return
+	if err != nil {
+		return fmt.Errorf("failed to extract references: %w", err)
+	}
+	if len(refs) == 0 {
+		return nil
 	}
 
-	_ = rs.StoreRefs(ctx, refs)
+	if err := rs.StoreRefs(ctx, refs); err != nil {
+		return fmt.Errorf("failed to store references: %w", err)
+	}
+	return nil
 }
 
 // resolveRefs links stored references to the chunks they name. It runs after
