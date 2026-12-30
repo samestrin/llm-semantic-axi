@@ -32,9 +32,9 @@ type ProgressCallback func(event ProgressEvent)
 
 // UploadProgressEvent represents a progress update during upload to storage
 type UploadProgressEvent struct {
-	Phase          string  // "embedding" or "uploading"
+	Phase          string  // "embedding", "uploading" or "indexing"
 	Current        int     // Current batch number (1-based)
-	Total          int     // Total batches
+	Total          int     // Total batches (0 if unknown in streaming mode)
 	ChunksUploaded int     // Total chunks uploaded so far
 	ChunksTotal    int     // Total chunks to upload
 	BatchSize      int     // Size of current batch
@@ -428,23 +428,164 @@ func (m *IndexManager) indexPerFile(ctx context.Context, files []string, opts In
 	return result, nil
 }
 
-// indexWithCrossFileBatching processes files in batches with incremental commits.
-// Each batch: chunk files → embed chunks → store to DB → commit file hashes.
+// indexWithCrossFileBatching streams files through batches with incremental commits.
+// Each full batch is embedded and stored, its refs extracted and hashes committed,
+// before another file is chunked; its files are then released so only one batch
+// is retained.
 // This allows resuming interrupted indexing - files with stored hashes are skipped.
 func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []string, opts IndexOptions, fellBack map[string]FallbackReason, result *IndexResult) (*IndexResult, error) {
 	totalFiles := len(files)
 	embedBatchSize := opts.EmbedBatchSize
 
-	// First pass: filter files that need indexing and group into batches
-	// Each batch targets ~embedBatchSize chunks for efficient API usage
+	// Filter files that need indexing into batches targeting ~embedBatchSize chunks.
 	type fileBatch struct {
 		files  []*chunkedFile
 		chunks []pendingChunk
 	}
 
-	var batches []fileBatch
 	currentBatch := fileBatch{}
 	fileIndex := 0
+	batchNum := 0
+	startTime := time.Now()
+
+	// Streaming discovers batches as it chunks, so Total and ETASeconds cannot be
+	// known up front. Zero reports both as unknown; the final event can report the
+	// total once known, while Current and ChunksUploaded stay cumulative counts.
+	flushBatch := func(final bool) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
+		batch := currentBatch
+		currentBatch = fileBatch{}
+		batchNum++
+
+		chunksWithEmbeddings := make([]ChunkWithEmbedding, len(batch.chunks))
+		if len(batch.chunks) > 0 {
+			// Step 1: Embed all chunks in this batch
+			texts := make([]string, len(batch.chunks))
+			for i, pc := range batch.chunks {
+				texts[i] = EnrichForEmbedding(pc.chunk)
+			}
+
+			embeddings, err := m.embedder.EmbedBatch(ctx, texts)
+			if err != nil {
+				return fmt.Errorf("failed to generate embeddings (batch %d): %w", batchNum, err)
+			}
+
+			// Pair chunks with embeddings
+			for i, pc := range batch.chunks {
+				chunksWithEmbeddings[i] = ChunkWithEmbedding{
+					Chunk:     pc.chunk,
+					Embedding: embeddings[i],
+				}
+			}
+
+			// Step 2: Store chunks to database (with optional parallel sub-batching)
+			storeBatchSize := opts.BatchSize
+			if storeBatchSize <= 0 || opts.Parallel <= 1 {
+				// Sequential: store all chunks in one call (storage layer handles sub-batching)
+				if err := m.storage.CreateBatch(ctx, chunksWithEmbeddings); err != nil {
+					return fmt.Errorf("failed to store chunks (batch %d): %w", batchNum, err)
+				}
+			} else {
+				// Parallel: split into sub-batches and upload concurrently
+				g, gctx := errgroup.WithContext(ctx)
+				g.SetLimit(opts.Parallel)
+
+				var uploadedChunks int64
+				totalChunksInBatch := len(chunksWithEmbeddings)
+				uploadStartTime := time.Now()
+
+				for i := 0; i < len(chunksWithEmbeddings); i += storeBatchSize {
+					start := i
+					end := i + storeBatchSize
+					if end > len(chunksWithEmbeddings) {
+						end = len(chunksWithEmbeddings)
+					}
+					subBatch := chunksWithEmbeddings[start:end]
+
+					g.Go(func() error {
+						if err := m.storage.CreateBatch(gctx, subBatch); err != nil {
+							return fmt.Errorf("failed to store chunks (batch %d, sub-batch %d-%d): %w", batchNum, start, end, err)
+						}
+						// Track progress for potential future use
+						atomic.AddInt64(&uploadedChunks, int64(len(subBatch)))
+						return nil
+					})
+				}
+
+				if err := g.Wait(); err != nil {
+					return err
+				}
+
+				// Log parallel upload stats at debug level
+				if totalChunksInBatch > storeBatchSize {
+					uploadDuration := time.Since(uploadStartTime)
+					_ = uploadDuration // Available for debug logging if needed
+				}
+			}
+		}
+
+		// Step 3: Store references before committing the file hashes.
+		failedFiles := make(map[string]struct{})
+		rolledBackChunks := 0
+		for _, file := range batch.files {
+			if err := m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks); err != nil {
+				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
+					err = fmt.Errorf("%w; rolling back the new chunks also failed: %v", err, rollbackErr)
+				} else {
+					rolledBackChunks += len(file.chunks)
+				}
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, err))
+				result.FilesSkipped++
+				failedFiles[file.path] = struct{}{}
+			}
+		}
+
+		// Step 4: Commit file hashes (this is the durability checkpoint)
+		// After this, these files will be skipped on resume
+		for _, file := range batch.files {
+			if _, failed := failedFiles[file.path]; failed {
+				continue
+			}
+			if err := m.setFileHash(ctx, file.path, file.contentHash, file.reason); err != nil {
+				hashErr := fmt.Errorf("failed to set file hash: %w", err)
+				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
+					hashErr = fmt.Errorf("%w; rolling back the new chunks also failed: %v", hashErr, rollbackErr)
+				} else {
+					rolledBackChunks += len(file.chunks)
+				}
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, hashErr))
+				result.FilesSkipped++
+				failedFiles[file.path] = struct{}{}
+			}
+		}
+
+		// Update results
+		result.FilesProcessed += len(batch.files) - len(failedFiles)
+		result.ChunksCreated += len(chunksWithEmbeddings) - rolledBackChunks
+
+		if opts.OnUploadProgress != nil {
+			total := 0
+			if final {
+				total = batchNum
+			}
+			opts.OnUploadProgress(UploadProgressEvent{
+				Phase:          "indexing",
+				Current:        batchNum,
+				Total:          total,
+				ChunksUploaded: result.ChunksCreated,
+				ChunksTotal:    0,
+				BatchSize:      len(chunksWithEmbeddings),
+				ElapsedSeconds: time.Since(startTime).Seconds(),
+				ETASeconds:     0,
+			})
+		}
+		return nil
+	}
 
 	for _, file := range files {
 		select {
@@ -536,157 +677,18 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 			})
 		}
 
-		// When batch reaches target size, finalize it
+		// Flush a full batch before chunking another file, then release its files.
 		if len(currentBatch.chunks) >= embedBatchSize {
-			batches = append(batches, currentBatch)
-			currentBatch = fileBatch{}
-		}
-	}
-
-	// Don't forget the last partial batch
-	if len(currentBatch.chunks) > 0 {
-		batches = append(batches, currentBatch)
-	}
-
-	if len(batches) == 0 {
-		return result, nil
-	}
-
-	// Process each batch: embed → store → commit hashes
-	totalBatches := len(batches)
-	startTime := time.Now()
-
-	for batchIdx, batch := range batches {
-		select {
-		case <-ctx.Done():
-			return result, ctx.Err()
-		default:
-		}
-
-		batchNum := batchIdx + 1
-
-		// Step 1: Embed all chunks in this batch
-		texts := make([]string, len(batch.chunks))
-		for i, pc := range batch.chunks {
-			texts[i] = EnrichForEmbedding(pc.chunk)
-		}
-
-		embeddings, err := m.embedder.EmbedBatch(ctx, texts)
-		if err != nil {
-			return result, fmt.Errorf("failed to generate embeddings (batch %d): %w", batchNum, err)
-		}
-
-		// Pair chunks with embeddings
-		chunksWithEmbeddings := make([]ChunkWithEmbedding, len(batch.chunks))
-		for i, pc := range batch.chunks {
-			chunksWithEmbeddings[i] = ChunkWithEmbedding{
-				Chunk:     pc.chunk,
-				Embedding: embeddings[i],
-			}
-		}
-
-		// Step 2: Store chunks to database (with optional parallel sub-batching)
-		storeBatchSize := opts.BatchSize
-		if storeBatchSize <= 0 || opts.Parallel <= 1 {
-			// Sequential: store all chunks in one call (storage layer handles sub-batching)
-			if err := m.storage.CreateBatch(ctx, chunksWithEmbeddings); err != nil {
-				return result, fmt.Errorf("failed to store chunks (batch %d): %w", batchNum, err)
-			}
-		} else {
-			// Parallel: split into sub-batches and upload concurrently
-			g, gctx := errgroup.WithContext(ctx)
-			g.SetLimit(opts.Parallel)
-
-			var uploadedChunks int64
-			totalChunksInBatch := len(chunksWithEmbeddings)
-			uploadStartTime := time.Now()
-
-			for i := 0; i < len(chunksWithEmbeddings); i += storeBatchSize {
-				start := i
-				end := i + storeBatchSize
-				if end > len(chunksWithEmbeddings) {
-					end = len(chunksWithEmbeddings)
-				}
-				subBatch := chunksWithEmbeddings[start:end]
-
-				g.Go(func() error {
-					if err := m.storage.CreateBatch(gctx, subBatch); err != nil {
-						return fmt.Errorf("failed to store chunks (batch %d, sub-batch %d-%d): %w", batchNum, start, end, err)
-					}
-					// Track progress for potential future use
-					atomic.AddInt64(&uploadedChunks, int64(len(subBatch)))
-					return nil
-				})
-			}
-
-			if err := g.Wait(); err != nil {
+			if err := flushBatch(fileIndex == len(files)); err != nil {
 				return result, err
 			}
-
-			// Log parallel upload stats at debug level
-			if totalChunksInBatch > storeBatchSize {
-				uploadDuration := time.Since(uploadStartTime)
-				_ = uploadDuration // Available for debug logging if needed
-			}
 		}
+	}
 
-		// Step 3: Store references before committing the file hashes.
-		failedFiles := make(map[string]struct{})
-		rolledBackChunks := 0
-		for _, file := range batch.files {
-			if err := m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks); err != nil {
-				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
-					err = fmt.Errorf("%w; rolling back the new chunks also failed: %v", err, rollbackErr)
-				} else {
-					rolledBackChunks += len(file.chunks)
-				}
-				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, err))
-				result.FilesSkipped++
-				failedFiles[file.path] = struct{}{}
-			}
-		}
-
-		// Step 4: Commit file hashes (this is the durability checkpoint)
-		// After this, these files will be skipped on resume
-		for _, file := range batch.files {
-			if _, failed := failedFiles[file.path]; failed {
-				continue
-			}
-			if err := m.setFileHash(ctx, file.path, file.contentHash, file.reason); err != nil {
-				hashErr := fmt.Errorf("failed to set file hash: %w", err)
-				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
-					hashErr = fmt.Errorf("%w; rolling back the new chunks also failed: %v", hashErr, rollbackErr)
-				} else {
-					rolledBackChunks += len(file.chunks)
-				}
-				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, hashErr))
-				result.FilesSkipped++
-				failedFiles[file.path] = struct{}{}
-			}
-		}
-
-		// Update results
-		result.FilesProcessed += len(batch.files) - len(failedFiles)
-		result.ChunksCreated += len(chunksWithEmbeddings) - rolledBackChunks
-
-		// Report progress
-		if opts.OnUploadProgress != nil {
-			elapsed := time.Since(startTime).Seconds()
-			var eta float64
-			if batchNum >= 2 && batchNum < totalBatches {
-				avgPerBatch := elapsed / float64(batchNum)
-				eta = avgPerBatch * float64(totalBatches-batchNum)
-			}
-			opts.OnUploadProgress(UploadProgressEvent{
-				Phase:          "indexing",
-				Current:        batchNum,
-				Total:          totalBatches,
-				ChunksUploaded: result.ChunksCreated,
-				ChunksTotal:    0, // Unknown total in streaming mode
-				BatchSize:      len(chunksWithEmbeddings),
-				ElapsedSeconds: elapsed,
-				ETASeconds:     eta,
-			})
+	// Flush the last partial batch, including files that yielded no chunks.
+	if len(currentBatch.files) > 0 {
+		if err := flushBatch(true); err != nil {
+			return result, err
 		}
 	}
 

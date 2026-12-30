@@ -21,6 +21,10 @@ import (
 // variable so a test can shorten the wait.
 var indexLockTimeout = 120 * time.Second
 
+var indexStdoutIsTerminal = func() bool {
+	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
 const (
 	// progressReportInterval is the number of files between progress reports
 	progressReportInterval = 100
@@ -327,7 +331,7 @@ func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 	var verboseStartTime time.Time
 	if !opts.jsonOutput && !GlobalAXIOutput {
 		lastReported := 0
-		isTTY = term.IsTerminal(int(os.Stdout.Fd()))
+		isTTY = indexStdoutIsTerminal()
 		if opts.verbose {
 			verboseStartTime = time.Now()
 		}
@@ -415,19 +419,19 @@ func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 						fmt.Printf("\r\033[K%s: [%d/%d batches] %d/%d chunks (%d%%)",
 							phaseName, event.Current, event.Total, event.ChunksUploaded, event.ChunksTotal, chunkPct)
 					}
+				} else if event.Total == 0 {
+					// Streaming mode knows only the batches and chunks already flushed.
+					fmt.Printf("\r\033[K%s: [batch %d] %d chunks", phaseName, event.Current, event.ChunksUploaded)
+				} else if etaStr != "" {
+					fmt.Printf("\r\033[K%s: [%d/%d batches] %d chunks (%d%%) ETA: %s",
+						phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct, etaStr)
 				} else {
-					// Streaming mode - show batch progress and cumulative chunks
-					if etaStr != "" {
-						fmt.Printf("\r\033[K%s: [%d/%d batches] %d chunks (%d%%) ETA: %s",
-							phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct, etaStr)
-					} else {
-						fmt.Printf("\r\033[K%s: [%d/%d batches] %d chunks (%d%%)",
-							phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct)
-					}
+					fmt.Printf("\r\033[K%s: [%d/%d batches] %d chunks (%d%%)",
+						phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct)
 				}
 			} else {
-				// Non-TTY: log at meaningful intervals (every 10% or on completion)
-				if event.Current == event.Total || batchPct%10 == 0 {
+				// Non-TTY: log every streaming batch, or known totals at 10% intervals and completion.
+				if event.Total == 0 || event.Current == event.Total || batchPct%10 == 0 {
 					if event.ChunksTotal > 0 {
 						chunkPct := (event.ChunksUploaded * 100) / event.ChunksTotal
 						if etaStr != "" {
@@ -437,14 +441,14 @@ func runIndex(ctx context.Context, path string, opts indexOpts) (retErr error) {
 							fmt.Printf("%s: [%d/%d batches] %d/%d chunks (%d%%)\n",
 								phaseName, event.Current, event.Total, event.ChunksUploaded, event.ChunksTotal, chunkPct)
 						}
+					} else if event.Total == 0 {
+						fmt.Printf("%s: [batch %d] %d chunks\n", phaseName, event.Current, event.ChunksUploaded)
+					} else if etaStr != "" {
+						fmt.Printf("%s: [%d/%d batches] %d chunks (%d%%) ETA: %s\n",
+							phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct, etaStr)
 					} else {
-						if etaStr != "" {
-							fmt.Printf("%s: [%d/%d batches] %d chunks (%d%%) ETA: %s\n",
-								phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct, etaStr)
-						} else {
-							fmt.Printf("%s: [%d/%d batches] %d chunks (%d%%)\n",
-								phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct)
-						}
+						fmt.Printf("%s: [%d/%d batches] %d chunks (%d%%)\n",
+							phaseName, event.Current, event.Total, event.ChunksUploaded, batchPct)
 					}
 				}
 			}
