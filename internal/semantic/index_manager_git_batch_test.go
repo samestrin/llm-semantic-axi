@@ -267,6 +267,54 @@ func TestIndexManager_CrossFileBatching_CommitsZeroChunkTail(t *testing.T) {
 	}
 }
 
+// TestIndexManager_CrossFileBatching_FailedHashWriteIsReported defends against a
+// discarded hash write. The batched path ignored the error, so a store that cannot keep
+// hashes re-embedded every file on every run while each run reported success. The file must
+// be named and counted once, as skipped, and must not stop the others in its batch.
+func TestIndexManager_CrossFileBatching_FailedHashWriteIsReported(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		embedBatchSize int
+	}{
+		{"one batch", 100},
+		{"a batch per file", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			for _, name := range []string{"a_good.go", "b_bad.go", "c_good.go"} {
+				writeGoFile(t, dir, name, callerSource("Helper"))
+			}
+			bad := filepath.Join(dir, "b_bad.go")
+
+			storage := newFileStorage(t)
+			if _, err := storage.db.Exec(`CREATE TRIGGER sabotage_hash_insert BEFORE INSERT ON file_hashes
+				WHEN NEW.file_path LIKE '%/b_bad.go' BEGIN SELECT RAISE(ABORT, 'sabotage'); END;`); err != nil {
+				t.Fatalf("create sabotage trigger: %v", err)
+			}
+			mgr := NewIndexManager(storage, &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, goFactory())
+
+			result, err := mgr.Index(ctx, dir, IndexOptions{EmbedBatchSize: tc.embedBatchSize})
+			if err != nil {
+				t.Fatalf("Index() error = %v", err)
+			}
+			if hash, err := storage.GetFileHash(ctx, bad); err != nil || hash != "" {
+				t.Fatalf("b_bad.go stored hash = %q (err %v), want none; the test needs its write to fail", hash, err)
+			}
+			if len(result.Errors) != 1 || !strings.HasPrefix(result.Errors[0], bad+": failed to set file hash: ") ||
+				!strings.Contains(result.Errors[0], "sabotage") {
+				t.Errorf("Errors = %q, want one row naming %s, the hash write and its cause", result.Errors, bad)
+			}
+			if result.FilesProcessed != 2 || result.FilesSkipped != 1 {
+				t.Errorf("processed %d files and skipped %d, want 2 and 1", result.FilesProcessed, result.FilesSkipped)
+			}
+			for _, name := range []string{"a_good.go", "c_good.go"} {
+				assertStoredHash(t, storage, filepath.Join(dir, name))
+			}
+		})
+	}
+}
+
 // refRow is one stored edge named by its source chunk and, once resolved, its target
 // chunk, so two indexes of the same tree compare without depending on chunk ids.
 type refRow struct {
