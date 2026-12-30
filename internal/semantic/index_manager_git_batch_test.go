@@ -195,6 +195,74 @@ func (c *countingChunker) Chunk(path string, content []byte) ([]Chunk, error) {
 	return c.Chunker.Chunk(path, content)
 }
 
+// batchOrderingEmbedder records whether the first file of batch 2 had already
+// been chunked when the first embedding request arrived.
+type batchOrderingEmbedder struct {
+	trackingEmbedder
+	chunker                           *countingChunker
+	secondBatchFile                   string
+	secondBatchChunkCallsAtFirstEmbed int
+}
+
+func (e *batchOrderingEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32, error) {
+	if e.CallCount() == 0 {
+		e.secondBatchChunkCallsAtFirstEmbed = e.chunker.calls[e.secondBatchFile]
+	}
+	return e.trackingEmbedder.EmbedBatch(ctx, texts)
+}
+
+// TestIndexManager_CrossFileBatching_FlushesBeforeChunkingNextBatch defends the
+// memory bound of the batched index. Building every batch before the first embed
+// retains every file's content; the first batch must be completely flushed before
+// the chunker sees a file from batch 2. Building all batches first turns this red.
+func TestIndexManager_CrossFileBatching_FlushesBeforeChunkingNextBatch(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.go", "b.go"} {
+		if err := os.WriteFile(filepath.Join(dir, name), goSource(strings.ToUpper(name[:1])), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	chunker := &countingChunker{Chunker: NewGoChunker(), calls: map[string]int{}}
+	factory := NewChunkerFactory()
+	factory.Register("go", chunker)
+	secondBatchFile := filepath.Join(dir, "b.go")
+	embedder := &batchOrderingEmbedder{
+		trackingEmbedder: trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}},
+		chunker:          chunker,
+		secondBatchFile:  secondBatchFile,
+	}
+	mgr := NewIndexManager(newFileStorage(t), embedder, factory)
+
+	var uploads []UploadProgressEvent
+	result, err := mgr.Index(context.Background(), dir, IndexOptions{
+		EmbedBatchSize: 2,
+		OnUploadProgress: func(event UploadProgressEvent) {
+			uploads = append(uploads, event)
+		},
+	})
+	if err != nil {
+		t.Fatalf("Index() error = %v", err)
+	}
+	if result.FilesProcessed != 2 || result.ChunksCreated != 4 {
+		t.Fatalf("Index() processed %d files and created %d chunks, want 2 and 4", result.FilesProcessed, result.ChunksCreated)
+	}
+	if chunker.calls[secondBatchFile] != 1 {
+		t.Fatalf("chunker saw batch-2 file %d times, want 1", chunker.calls[secondBatchFile])
+	}
+	if embedder.secondBatchChunkCallsAtFirstEmbed != 0 {
+		t.Errorf("first EmbedBatch happened after the chunker saw a batch-2 file; want the first batch flushed before chunking batch 2")
+	}
+	if len(uploads) != 2 {
+		t.Fatalf("OnUploadProgress fired %d times, want once for each of 2 batches", len(uploads))
+	}
+	for _, event := range uploads {
+		if event.Total != 0 || event.ETASeconds != 0 {
+			t.Errorf("streaming upload progress = %+v, want unknown Total and ETA reported as 0", event)
+		}
+	}
+}
+
 // assertStoredHash fails unless the file_hashes row of file holds its content's hash.
 func assertStoredHash(t *testing.T, storage *SQLiteStorage, file string) {
 	t.Helper()
