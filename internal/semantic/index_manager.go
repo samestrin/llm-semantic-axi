@@ -544,11 +544,11 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 	}
 
 	// Don't forget the last partial batch
-	if len(currentBatch.chunks) > 0 {
+	if len(currentBatch.files) > 0 {
 		batches = append(batches, currentBatch)
 	}
 
-	if len(batches) == 0 {
+	if len(batches) == 0 && len(files) == 0 {
 		return result, nil
 	}
 
@@ -565,68 +565,70 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 
 		batchNum := batchIdx + 1
 
-		// Step 1: Embed all chunks in this batch
-		texts := make([]string, len(batch.chunks))
-		for i, pc := range batch.chunks {
-			texts[i] = EnrichForEmbedding(pc.chunk)
-		}
-
-		embeddings, err := m.embedder.EmbedBatch(ctx, texts)
-		if err != nil {
-			return result, fmt.Errorf("failed to generate embeddings (batch %d): %w", batchNum, err)
-		}
-
-		// Pair chunks with embeddings
 		chunksWithEmbeddings := make([]ChunkWithEmbedding, len(batch.chunks))
-		for i, pc := range batch.chunks {
-			chunksWithEmbeddings[i] = ChunkWithEmbedding{
-				Chunk:     pc.chunk,
-				Embedding: embeddings[i],
+		if len(batch.chunks) > 0 {
+			// Step 1: Embed all chunks in this batch
+			texts := make([]string, len(batch.chunks))
+			for i, pc := range batch.chunks {
+				texts[i] = EnrichForEmbedding(pc.chunk)
 			}
-		}
 
-		// Step 2: Store chunks to database (with optional parallel sub-batching)
-		storeBatchSize := opts.BatchSize
-		if storeBatchSize <= 0 || opts.Parallel <= 1 {
-			// Sequential: store all chunks in one call (storage layer handles sub-batching)
-			if err := m.storage.CreateBatch(ctx, chunksWithEmbeddings); err != nil {
-				return result, fmt.Errorf("failed to store chunks (batch %d): %w", batchNum, err)
+			embeddings, err := m.embedder.EmbedBatch(ctx, texts)
+			if err != nil {
+				return result, fmt.Errorf("failed to generate embeddings (batch %d): %w", batchNum, err)
 			}
-		} else {
-			// Parallel: split into sub-batches and upload concurrently
-			g, gctx := errgroup.WithContext(ctx)
-			g.SetLimit(opts.Parallel)
 
-			var uploadedChunks int64
-			totalChunksInBatch := len(chunksWithEmbeddings)
-			uploadStartTime := time.Now()
-
-			for i := 0; i < len(chunksWithEmbeddings); i += storeBatchSize {
-				start := i
-				end := i + storeBatchSize
-				if end > len(chunksWithEmbeddings) {
-					end = len(chunksWithEmbeddings)
+			// Pair chunks with embeddings
+			for i, pc := range batch.chunks {
+				chunksWithEmbeddings[i] = ChunkWithEmbedding{
+					Chunk:     pc.chunk,
+					Embedding: embeddings[i],
 				}
-				subBatch := chunksWithEmbeddings[start:end]
+			}
 
-				g.Go(func() error {
-					if err := m.storage.CreateBatch(gctx, subBatch); err != nil {
-						return fmt.Errorf("failed to store chunks (batch %d, sub-batch %d-%d): %w", batchNum, start, end, err)
+			// Step 2: Store chunks to database (with optional parallel sub-batching)
+			storeBatchSize := opts.BatchSize
+			if storeBatchSize <= 0 || opts.Parallel <= 1 {
+				// Sequential: store all chunks in one call (storage layer handles sub-batching)
+				if err := m.storage.CreateBatch(ctx, chunksWithEmbeddings); err != nil {
+					return result, fmt.Errorf("failed to store chunks (batch %d): %w", batchNum, err)
+				}
+			} else {
+				// Parallel: split into sub-batches and upload concurrently
+				g, gctx := errgroup.WithContext(ctx)
+				g.SetLimit(opts.Parallel)
+
+				var uploadedChunks int64
+				totalChunksInBatch := len(chunksWithEmbeddings)
+				uploadStartTime := time.Now()
+
+				for i := 0; i < len(chunksWithEmbeddings); i += storeBatchSize {
+					start := i
+					end := i + storeBatchSize
+					if end > len(chunksWithEmbeddings) {
+						end = len(chunksWithEmbeddings)
 					}
-					// Track progress for potential future use
-					atomic.AddInt64(&uploadedChunks, int64(len(subBatch)))
-					return nil
-				})
-			}
+					subBatch := chunksWithEmbeddings[start:end]
 
-			if err := g.Wait(); err != nil {
-				return result, err
-			}
+					g.Go(func() error {
+						if err := m.storage.CreateBatch(gctx, subBatch); err != nil {
+							return fmt.Errorf("failed to store chunks (batch %d, sub-batch %d-%d): %w", batchNum, start, end, err)
+						}
+						// Track progress for potential future use
+						atomic.AddInt64(&uploadedChunks, int64(len(subBatch)))
+						return nil
+					})
+				}
 
-			// Log parallel upload stats at debug level
-			if totalChunksInBatch > storeBatchSize {
-				uploadDuration := time.Since(uploadStartTime)
-				_ = uploadDuration // Available for debug logging if needed
+				if err := g.Wait(); err != nil {
+					return result, err
+				}
+
+				// Log parallel upload stats at debug level
+				if totalChunksInBatch > storeBatchSize {
+					uploadDuration := time.Since(uploadStartTime)
+					_ = uploadDuration // Available for debug logging if needed
+				}
 			}
 		}
 
