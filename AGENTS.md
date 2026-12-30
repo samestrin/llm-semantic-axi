@@ -10,7 +10,7 @@ A semantic code search CLI built to the [AXI](https://axi.md) principles. One ru
 
 A search that returns nothing because the index is empty, reported the same way as a search that genuinely found nothing. An encode that emits an empty document and exits 0. An incremental update that indexed zero files and said "up to date". Each of those is the same bug wearing different clothes. If you are weighing a design choice, that is the tiebreaker.
 
-The sharpest live instance is documented in the README: `callers` and `refs` return empty for any language other than Go, because only `GoChunker` emits call edges. Empty there means "not indexed", not "none exist". Anything that makes that distinction *less* visible is a regression.
+The sharpest live instance is documented in the README: `callers` and `refs` return empty for Markdown, HTML and other text files, because those languages emit no call edges. Empty there means "not indexed", not "none exist". Anything that makes that distinction *less* visible is a regression.
 
 ## Commands
 
