@@ -106,6 +106,21 @@ func structuredRows(t *testing.T, out, key string) []map[string]any {
 	return result
 }
 
+// messageLine returns the one top-level message line of a TOON answer.
+func messageLine(t *testing.T, out string) string {
+	t.Helper()
+	var found []string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "message: ") {
+			found = append(found, line)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("output has %d message lines, want 1:\n%s", len(found), out)
+	}
+	return found[0]
+}
+
 // TestSymLookupMatchesUniqueNameRows defends the chain from a search result to
 // callers/refs: for a unique symbol, its stable ID returns exactly the name form's rows.
 func TestSymLookupMatchesUniqueNameRows(t *testing.T) {
@@ -230,15 +245,18 @@ func TestCallersCountsOneCallerAcrossSameNamedTargets(t *testing.T) {
 
 // TestSymZeroDiagnosisIgnoresSameNamedChunks defends exact-symbol empty answers:
 // shell has no edge support while Go does, and neither answer may borrow the
-// other language's status or caveat. The message names the queried stable ID.
+// other language's status or caveat. The message names the queried stable ID at
+// each mention; the symbol field always carries it, so the whole output cannot
+// show that.
 func TestSymZeroDiagnosisIgnoresSameNamedChunks(t *testing.T) {
 	withAXI(t)
 	rs := symStorage(t)
 	for _, tc := range []struct {
 		name, sym, status, absent string
+		mentions                  int
 	}{
-		{name: "go", sym: symQuietGo, status: zeroNoneRecorded, absent: "sh"},
-		{name: "sh", sym: symQuietSh, status: zeroNotIndexedForEdges, absent: "go"},
+		{name: "go", sym: symQuietGo, status: zeroNoneRecorded, absent: "sh", mentions: 1},
+		{name: "sh", sym: symQuietSh, status: zeroNotIndexedForEdges, absent: "go", mentions: 2},
 	} {
 		for _, command := range []string{"callers", "refs"} {
 			t.Run(command+" "+tc.name, func(t *testing.T) {
@@ -251,8 +269,8 @@ func TestSymZeroDiagnosisIgnoresSameNamedChunks(t *testing.T) {
 				if !strings.Contains(out, "status: "+tc.status+"\n") {
 					t.Errorf("status is not %s:\n%s", tc.status, out)
 				}
-				if !strings.Contains(out, tc.sym) {
-					t.Errorf("message does not name the queried sym:\n%s", out)
+				if got := strings.Count(messageLine(t, out), tc.sym); got != tc.mentions {
+					t.Errorf("message names the queried sym %d times, want %d:\n%s", got, tc.mentions, out)
 				}
 				if strings.Contains(out, "its "+tc.absent+" chunks") || strings.Contains(out, "as "+tc.absent+",") {
 					t.Errorf("message borrows same-named %s chunks:\n%s", tc.absent, out)
