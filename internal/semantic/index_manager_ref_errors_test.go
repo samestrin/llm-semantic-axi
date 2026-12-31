@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -399,6 +401,71 @@ func (s *hashWriteErrStorage) DeleteByFilePath(ctx context.Context, filePath str
 	return s.SQLiteStorage.DeleteByFilePath(ctx, filePath)
 }
 
+// refRestoreFaultStorage injects faults into the post-store restore path. Hash
+// failures can be limited so a test can distinguish the failed checkpoint from
+// the restore, and delete failure is armed by the first hash failure.
+type refRestoreFaultStorage struct {
+	*SQLiteStorage
+	failPath            string
+	hashFailures        int
+	hashFaults          int
+	failGet             bool
+	getFaults           int
+	failDeleteOnRestore bool
+	deleteFaults        int
+	failStore           bool
+	storeFaults         int
+}
+
+func (s *refRestoreFaultStorage) failHash(filePath string) bool {
+	if filePath == s.failPath && s.hashFailures > 0 {
+		s.hashFailures--
+		s.hashFaults++
+		return true
+	}
+	return false
+}
+
+func (s *refRestoreFaultStorage) SetFileHash(ctx context.Context, filePath string, hash string) error {
+	if s.failHash(filePath) {
+		return errFault
+	}
+	return s.SQLiteStorage.SetFileHash(ctx, filePath, hash)
+}
+
+func (s *refRestoreFaultStorage) SetFileHashWithFallback(ctx context.Context, filePath string, hash string, reason FallbackReason) error {
+	if s.failHash(filePath) {
+		return errFault
+	}
+	return s.SQLiteStorage.SetFileHashWithFallback(ctx, filePath, hash, reason)
+}
+
+func (s *refRestoreFaultStorage) GetRefs(ctx context.Context, chunkID string) ([]ChunkRef, error) {
+	if s.failGet {
+		s.failGet = false
+		s.getFaults++
+		return nil, errFault
+	}
+	return s.SQLiteStorage.GetRefs(ctx, chunkID)
+}
+
+func (s *refRestoreFaultStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
+	if s.failDeleteOnRestore && s.hashFaults > 0 {
+		s.failDeleteOnRestore = false
+		s.deleteFaults++
+		return errFault
+	}
+	return s.SQLiteStorage.DeleteRefsByChunk(ctx, chunkID)
+}
+
+func (s *refRestoreFaultStorage) StoreRefs(ctx context.Context, refs []ChunkRef) error {
+	if s.failStore {
+		s.storeFaults++
+		return errFault
+	}
+	return s.SQLiteStorage.StoreRefs(ctx, refs)
+}
+
 // TestIndexManager_FailedHashWriteIsReported defends both Index paths against
 // counting a file as processed when its durability checkpoint was not written.
 // The new chunks must be rolled back and excluded from ChunksCreated so the
@@ -602,6 +669,283 @@ func TestIndexManager_CrossFileBatchingFailedRefsAreReported(t *testing.T) {
 			}
 			if result.ChunksCreated != wantCreated {
 				t.Errorf("ChunksCreated = %d, want %d chunks actually retained for the good files", result.ChunksCreated, wantCreated)
+			}
+		})
+	}
+}
+
+// refFailOnceStorage fails one ref write, then lets the rollback use the real
+// storage. A persistent fault cannot prove that recovery restores the old rows.
+type refFailOnceStorage struct {
+	*SQLiteStorage
+	failStore       bool
+	failDeleteChunk string
+	storeFaults     int
+	deleteFaults    int
+}
+
+func (s *refFailOnceStorage) StoreRefs(ctx context.Context, refs []ChunkRef) error {
+	if s.failStore {
+		s.failStore = false
+		s.storeFaults++
+		return errFault
+	}
+	return s.SQLiteStorage.StoreRefs(ctx, refs)
+}
+
+func (s *refFailOnceStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
+	if s.failDeleteChunk == chunkID {
+		s.failDeleteChunk = ""
+		s.deleteFaults++
+		return errFault
+	}
+	return s.SQLiteStorage.DeleteRefsByChunk(ctx, chunkID)
+}
+
+func storedFileRefs(t *testing.T, storage *SQLiteStorage, filePath string) []ChunkRef {
+	t.Helper()
+	chunks, err := storage.List(context.Background(), ListOptions{FilePath: filePath})
+	if err != nil {
+		t.Fatalf("List chunks for %s: %v", filePath, err)
+	}
+	var refs []ChunkRef
+	for _, chunk := range chunks {
+		got, err := storage.GetRefs(context.Background(), chunk.ID)
+		if err != nil {
+			t.Fatalf("GetRefs(%s): %v", chunk.ID, err)
+		}
+		refs = append(refs, got...)
+	}
+	sort.Slice(refs, func(i, j int) bool {
+		a, b := refs[i], refs[j]
+		ak := strings.Join([]string{a.ChunkID, string(a.RefType), a.RefName, a.RefTargetID, a.Receiver}, "\x00")
+		bk := strings.Join([]string{b.ChunkID, string(b.RefType), b.RefName, b.RefTargetID, b.Receiver}, "\x00")
+		return ak < bk
+	})
+	return refs
+}
+
+// TestIndexManager_FailedRefStepPreservesOldEdges defends the last good call
+// graph when a ref refresh fails. extractAndStoreRefs deleted the old refs before
+// extraction, and replacing chunks can remove the chunk an old ref belongs to.
+// Every failure mode must therefore restore the exact old edge set, both in a
+// full-scan Update and in UpdateGit's restoreFile path. Renaming the second
+// function also checks that a changed chunk ID does not change the restored
+// file's edge set.
+func TestIndexManager_FailedRefStepPreservesOldEdges(t *testing.T) {
+	before := "package sample\n\nfunc First() {\n\tBefore()\n}\n\nfunc Second() {\n\tEarlier()\n}\n"
+	after := "package sample\n\nfunc First() {\n\tAfter()\n}\n\nfunc Renamed() {\n\tLater()\n}\n"
+	for _, path := range []struct {
+		name string
+		git  bool
+		run  func(context.Context, *IndexManager, string) (*UpdateResult, error)
+	}{
+		{name: "Update", run: func(ctx context.Context, mgr *IndexManager, dir string) (*UpdateResult, error) {
+			return mgr.Update(ctx, dir, UpdateOptions{})
+		}},
+		{name: "UpdateGit", git: true, run: func(ctx context.Context, mgr *IndexManager, dir string) (*UpdateResult, error) {
+			return mgr.UpdateGit(ctx, dir, "HEAD~1", UpdateOptions{})
+		}},
+	} {
+		for _, step := range []struct {
+			name        string
+			failStore   bool
+			failDelete  bool
+			failExtract bool
+			want        string
+		}{
+			{name: "StoreRefs", failStore: true, want: "failed to store references"},
+			{name: "DeleteRefsByChunk on a later chunk", failDelete: true, want: "failed to delete old references"},
+			{name: "ExtractRefs", failExtract: true, want: "failed to extract references"},
+		} {
+			t.Run(path.name+"/"+step.name, func(t *testing.T) {
+				ctx := context.Background()
+				dir := t.TempDir()
+				if path.git {
+					gitRun(t, dir, "init", "-q")
+				}
+				writeGoFile(t, dir, "entry.go", before)
+				if path.git {
+					gitRun(t, dir, "add", "entry.go")
+					gitRun(t, dir, "commit", "-m", "initial calls")
+				}
+				inner := newFileStorage(t)
+				embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+				indexed, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, IndexOptions{})
+				if err != nil || len(indexed.Errors) != 0 {
+					t.Fatalf("initial Index = %+v, %v; want no errors", indexed, err)
+				}
+				file := filepath.Join(dir, "entry.go")
+				oldRefs := storedFileRefs(t, inner, file)
+				if len(oldRefs) != 2 {
+					t.Fatalf("initial refs = %+v, want the two old calls", oldRefs)
+				}
+				oldHash, err := inner.GetFileHash(ctx, file)
+				if err != nil || oldHash == "" {
+					t.Fatalf("initial hash = %q, %v; want one", oldHash, err)
+				}
+
+				writeGoFile(t, dir, "entry.go", after)
+				afterChunks, err := NewGoChunker().Chunk(file, []byte(after))
+				if err != nil {
+					t.Fatalf("Chunk updated source: %v", err)
+				}
+				var laterChunkID string
+				for _, chunk := range afterChunks {
+					if chunk.Name == "Renamed" {
+						laterChunkID = chunk.ID
+					}
+				}
+				if laterChunkID == "" {
+					t.Fatal("updated source has no Renamed chunk")
+				}
+				if path.git {
+					gitRun(t, dir, "add", "entry.go")
+					gitRun(t, dir, "commit", "-m", "change calls")
+				}
+				storage := &refFailOnceStorage{SQLiteStorage: inner, failStore: step.failStore}
+				if step.failDelete {
+					storage.failDeleteChunk = laterChunkID
+				}
+				chunker := &refErrChunker{GoChunker: NewGoChunker(), failPath: file}
+				factory := goFactory()
+				if step.failExtract {
+					factory.Register("go", chunker)
+				}
+				result, err := path.run(ctx, NewIndexManager(storage, embedder, factory), dir)
+				if err != nil {
+					t.Fatalf("%s: %v", path.name, err)
+				}
+				if result.FilesSkipped != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], step.want) {
+					t.Errorf("skipped %d, errors %q; want one skipped file with %q", result.FilesSkipped, result.Errors, step.want)
+				}
+				if faults := storage.storeFaults + storage.deleteFaults + chunker.faults; faults != 1 {
+					t.Errorf("injected faults = %d, want exactly one", faults)
+				}
+				if got := storedFileRefs(t, inner, file); !reflect.DeepEqual(got, oldRefs) {
+					t.Errorf("refs after failed update = %+v, want the old edges %+v", got, oldRefs)
+				}
+				if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != oldHash {
+					t.Errorf("hash after failed update = %q, %v; want old hash %q", hash, err, oldHash)
+				}
+			})
+		}
+	}
+}
+
+// TestIndexManager_UpdateGitFailedHashRestoresOldRefs defends the restore that
+// runs only after new refs were stored successfully. A checkpoint failure must
+// remove those new refs even when the old file had none, and must put back the
+// old edge set when it had refs. Disabling restoreFile's ref block fails both.
+func TestIndexManager_UpdateGitFailedHashRestoresOldRefs(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		before string
+	}{
+		{name: "old file had refs", before: "package sample\n\nfunc First() {\n\tBefore()\n}\n"},
+		{name: "old file had no refs", before: "package sample\n\nfunc First() {}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			gitRun(t, dir, "init", "-q")
+			writeGoFile(t, dir, "entry.go", tc.before)
+			gitRun(t, dir, "add", "entry.go")
+			gitRun(t, dir, "commit", "-m", "initial calls")
+			inner := newFileStorage(t)
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+			indexed, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, IndexOptions{})
+			if err != nil || len(indexed.Errors) != 0 {
+				t.Fatalf("initial Index = %+v, %v; want no errors", indexed, err)
+			}
+			file := filepath.Join(dir, "entry.go")
+			oldRefs := storedFileRefs(t, inner, file)
+			oldHash, err := inner.GetFileHash(ctx, file)
+			if err != nil || oldHash == "" {
+				t.Fatalf("initial hash = %q, %v; want one", oldHash, err)
+			}
+
+			writeGoFile(t, dir, "entry.go", "package sample\n\nfunc First() {\n\tAfter()\n}\n")
+			gitRun(t, dir, "add", "entry.go")
+			gitRun(t, dir, "commit", "-m", "change calls")
+			storage := &refRestoreFaultStorage{SQLiteStorage: inner, failPath: file, hashFailures: 1}
+			result, err := NewIndexManager(storage, embedder, goFactory()).UpdateGit(ctx, dir, "HEAD~1", UpdateOptions{})
+			if err != nil {
+				t.Fatalf("UpdateGit: %v", err)
+			}
+			if storage.hashFaults != 1 || result.FilesSkipped != 1 || len(result.Errors) != 1 ||
+				!strings.Contains(result.Errors[0], "failed to set file hash") {
+				t.Fatalf("hash faults = %d, skipped = %d, errors = %q; want one checkpoint failure", storage.hashFaults, result.FilesSkipped, result.Errors)
+			}
+			if got := storedFileRefs(t, inner, file); !reflect.DeepEqual(got, oldRefs) {
+				t.Errorf("refs after failed checkpoint = %+v, want the old edges %+v", got, oldRefs)
+			}
+			if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != oldHash {
+				t.Errorf("hash after failed checkpoint = %q, %v; want old hash %q", hash, err, oldHash)
+			}
+		})
+	}
+}
+
+// TestIndexManager_RefRestoreErrorsAreReported defends the new read and rollback
+// error branches: a snapshot read failure must be named, and a restore failure
+// must be combined with the checkpoint or ref-store error that caused it.
+func TestIndexManager_RefRestoreErrorsAreReported(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		hashFailures        int
+		failGet             bool
+		failDeleteOnRestore bool
+		failStore           bool
+		want                []string
+	}{
+		{name: "snapshot GetRefs", failGet: true, want: []string{"failed to read old references", errFault.Error()}},
+		{name: "restore delete and old hash", hashFailures: 2, failDeleteOnRestore: true, want: []string{
+			"failed to set file hash", "failed to delete references while restoring", "restoring the old hash also failed",
+		}},
+		{name: "ref rollback store", failStore: true, want: []string{"failed to store references", "restoring old references also failed"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			gitRun(t, dir, "init", "-q")
+			writeGoFile(t, dir, "entry.go", "package sample\n\nfunc First() {\n\tBefore()\n}\n")
+			gitRun(t, dir, "add", "entry.go")
+			gitRun(t, dir, "commit", "-m", "initial calls")
+			inner := newFileStorage(t)
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+			indexed, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, IndexOptions{})
+			if err != nil || len(indexed.Errors) != 0 {
+				t.Fatalf("initial Index = %+v, %v; want no errors", indexed, err)
+			}
+			file := filepath.Join(dir, "entry.go")
+			writeGoFile(t, dir, "entry.go", "package sample\n\nfunc First() {\n\tAfter()\n}\n")
+			gitRun(t, dir, "add", "entry.go")
+			gitRun(t, dir, "commit", "-m", "change calls")
+			storage := &refRestoreFaultStorage{
+				SQLiteStorage: inner, failPath: file, hashFailures: tc.hashFailures,
+				failGet: tc.failGet, failDeleteOnRestore: tc.failDeleteOnRestore, failStore: tc.failStore,
+			}
+			result, err := NewIndexManager(storage, embedder, goFactory()).UpdateGit(ctx, dir, "HEAD~1", UpdateOptions{})
+			if err != nil {
+				t.Fatalf("UpdateGit: %v", err)
+			}
+			if result.FilesSkipped != 1 || len(result.Errors) != 1 {
+				t.Fatalf("skipped = %d, errors = %q; want one skipped file", result.FilesSkipped, result.Errors)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(result.Errors[0], want) {
+					t.Errorf("error = %q, want it to contain %q", result.Errors[0], want)
+				}
+			}
+			if tc.failGet && storage.getFaults != 1 {
+				t.Errorf("GetRefs faults = %d, want one", storage.getFaults)
+			}
+			if tc.failDeleteOnRestore && (storage.deleteFaults != 1 || storage.hashFaults != 2) {
+				t.Errorf("delete faults = %d and hash faults = %d, want one and two", storage.deleteFaults, storage.hashFaults)
+			}
+			if tc.failStore && storage.storeFaults < 2 {
+				t.Errorf("StoreRefs faults = %d, want the initial store and rollback both to fail", storage.storeFaults)
 			}
 		})
 	}
