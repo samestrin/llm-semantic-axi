@@ -261,12 +261,9 @@ func (m *IndexManager) Index(ctx context.Context, rootPath string, opts IndexOpt
 			return nil, fmt.Errorf("failed to clear existing index: %w", err)
 		}
 	} else {
-		if err := CheckChunkingVersion(ctx, m.storage, m.chunkingVersion); err != nil {
-			return nil, err
-		}
-		recorded, err := m.storage.GetLastIndex(ctx)
+		recorded, err := readCompatibleLastIndex(ctx, m.storage, m.chunkingVersion)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read the last index record: %w", err)
+			return nil, err
 		}
 		noRecord = recorded == nil
 	}
