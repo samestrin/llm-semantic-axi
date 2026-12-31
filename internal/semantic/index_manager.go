@@ -1664,7 +1664,7 @@ func (m *IndexManager) restoreFile(ctx context.Context, filePath string, snap *f
 	if err := m.storage.CreateBatch(ctx, snap.chunks); err != nil {
 		return err
 	}
-	if rs, ok := m.storage.(RefStorage); ok && len(snap.refs) > 0 {
+	if rs, ok := m.storage.(RefStorage); ok {
 		ids := make([]string, len(snap.chunks))
 		for i, chunk := range snap.chunks {
 			ids[i] = chunk.Chunk.ID
@@ -1682,20 +1682,6 @@ func (m *IndexManager) restoreFile(ctx context.Context, filePath string, snap *f
 		return nil
 	}
 	return m.setFileHash(ctx, filePath, snap.hash, snap.reason)
-}
-
-func appendChunkIDs(ids []string, chunks []Chunk) []string {
-	seen := make(map[string]bool, len(ids)+len(chunks))
-	for _, id := range ids {
-		seen[id] = true
-	}
-	for _, chunk := range chunks {
-		if !seen[chunk.ID] {
-			ids = append(ids, chunk.ID)
-			seen[chunk.ID] = true
-		}
-	}
-	return ids
 }
 
 func snapshotRefs(ctx context.Context, rs RefStorage, chunkIDs []string) ([]ChunkRef, error) {
@@ -1742,7 +1728,14 @@ func (m *IndexManager) extractAndStoreRefs(ctx context.Context, chunker Chunker,
 		return fmt.Errorf("failed to extract references: %w", err)
 	}
 
-	chunkIDs := appendChunkIDs(nil, chunks)
+	chunkIDs := make([]string, 0, len(chunks))
+	seen := make(map[string]bool, len(chunks))
+	for _, chunk := range chunks {
+		if !seen[chunk.ID] {
+			chunkIDs = append(chunkIDs, chunk.ID)
+			seen[chunk.ID] = true
+		}
+	}
 	oldRefs, err := snapshotRefs(ctx, rs, chunkIDs)
 	if err != nil {
 		return err

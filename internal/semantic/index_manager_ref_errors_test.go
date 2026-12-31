@@ -691,9 +691,9 @@ func storedFileRefs(t *testing.T, storage *SQLiteStorage, filePath string) []Chu
 // graph when a ref refresh fails. extractAndStoreRefs deleted the old refs before
 // extraction, and replacing chunks can remove the chunk an old ref belongs to.
 // Every failure mode must therefore restore the exact old edge set, both in a
-// full-scan Update and in UpdateGit's restoreFile path. Renaming the
-// second function also makes the rollback restore an edge whose old chunk was
-// deleted, rather than only edges whose chunk IDs survived the attempted edit.
+// full-scan Update and in UpdateGit's restoreFile path. Renaming the second
+// function also checks that a changed chunk ID does not change the restored
+// file's edge set.
 func TestIndexManager_FailedRefStepPreservesOldEdges(t *testing.T) {
 	before := "package sample\n\nfunc First() {\n\tBefore()\n}\n\nfunc Second() {\n\tEarlier()\n}\n"
 	after := "package sample\n\nfunc First() {\n\tAfter()\n}\n\nfunc Renamed() {\n\tLater()\n}\n"
