@@ -8,9 +8,9 @@ name: test
 on:
   push:
     branches: [main]
-    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', 'Makefile', '.github/workflows/**', '.github/scripts/**']
+    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', '**.yml', 'Makefile', '.github/workflows/**', '.github/scripts/**']
   pull_request:
-    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', 'Makefile', '.github/workflows/**', '.github/scripts/**']
+    paths: ['**.go', 'go.mod', 'go.sum', '**.md', '**.yaml', '**.yml', 'Makefile', '.github/workflows/**', '.github/scripts/**']
 
 permissions:
   contents: read
