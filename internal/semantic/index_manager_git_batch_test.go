@@ -387,7 +387,7 @@ func TestIndexManager_CrossFileBatching_FailedHashWriteIsReported(t *testing.T) 
 }
 
 // TestIndexManager_CrossFileBatching_ReindexesAFileWithStoredChunks defends the retry
-// that a failed hash write promises. The batched path inserted a file's chunks without
+// that a failed hash write promises when its rollback failed too. The batched path inserted a file's chunks without
 // removing the ones already stored, so a file with chunks but no matching hash hit the
 // UNIQUE constraint on its chunk ids and aborted the whole run. An edited file reaches
 // the same insert, and a chunk or edge it no longer has must not stay behind. Each case
@@ -448,6 +448,11 @@ func TestIndexManager_CrossFileBatching_ReindexesAFileWithStoredChunks(t *testin
 					WHEN NEW.file_path LIKE '%/b_bad.go' BEGIN SELECT RAISE(ABORT, 'sabotage'); END;`); err != nil {
 					t.Fatalf("create sabotage trigger: %v", err)
 				}
+				// The rollback of a failed file must fail too, or its chunks are not left stored.
+				if _, err := storage.db.Exec(`CREATE TRIGGER sabotage_rollback BEFORE DELETE ON chunks
+					WHEN OLD.file_path LIKE '%/b_bad.go' BEGIN SELECT RAISE(ABORT, 'sabotage'); END;`); err != nil {
+					t.Fatalf("create rollback sabotage trigger: %v", err)
+				}
 			}
 			first, err := NewIndexManager(storage, embedder, factory()).Index(ctx, dir, tc.opts)
 			if err != nil {
@@ -457,9 +462,12 @@ func TestIndexManager_CrossFileBatching_ReindexesAFileWithStoredChunks(t *testin
 				if len(first.Errors) != 1 || first.FilesSkipped != 1 {
 					t.Fatalf("first index errors = %q, skipped %d; the test needs b_bad.go's hash write to fail", first.Errors, first.FilesSkipped)
 				}
-				if _, err := storage.db.Exec(`DROP TRIGGER sabotage_hash_insert`); err != nil {
-					t.Fatalf("drop sabotage trigger: %v", err)
+				if _, err := storage.db.Exec(`DROP TRIGGER sabotage_hash_insert; DROP TRIGGER sabotage_rollback`); err != nil {
+					t.Fatalf("drop sabotage triggers: %v", err)
 				}
+			}
+			if chunks, err := storage.List(ctx, ListOptions{FilePath: bad}); err != nil || len(chunks) == 0 {
+				t.Fatalf("b_bad.go chunks after the first index = %d (err %v); the test needs some stored", len(chunks), err)
 			}
 			if tc.edit != "unchanged" {
 				if err := os.WriteFile(bad, []byte(tc.edit), 0644); err != nil {

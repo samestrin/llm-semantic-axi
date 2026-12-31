@@ -292,7 +292,7 @@ func (m *IndexManager) Index(ctx context.Context, rootPath string, opts IndexOpt
 
 	// Use cross-file batching if EmbedBatchSize is set
 	if opts.EmbedBatchSize > 0 {
-		result, err = m.indexWithCrossFileBatching(ctx, files, opts, fellBack, result)
+		result, err = m.indexWithCrossFileBatching(ctx, files, opts, noRecord, fellBack, result)
 	} else {
 		// Original per-file approach
 		result, err = m.indexPerFile(ctx, files, opts, fellBack, result)
@@ -442,7 +442,7 @@ func (m *IndexManager) indexPerFile(ctx context.Context, files []string, opts In
 // before another file is chunked; its files are then released so only one batch
 // is retained.
 // This allows resuming interrupted indexing - files with stored hashes are skipped.
-func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []string, opts IndexOptions, fellBack map[string]FallbackReason, result *IndexResult) (*IndexResult, error) {
+func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []string, opts IndexOptions, startsEmpty bool, fellBack map[string]FallbackReason, result *IndexResult) (*IndexResult, error) {
 	totalFiles := len(files)
 	embedBatchSize := opts.EmbedBatchSize
 
@@ -495,8 +495,9 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 
 		// Step 2: Remove what is already stored for these files. A file whose hash
 		// was never committed, or that was edited since, still has its old chunks,
-		// and storing the same IDs again would fail. A forced run cleared them all.
-		if !opts.Force {
+		// and storing the same IDs again would fail. An index that starts empty, new
+		// or just cleared, has none to remove.
+		if !startsEmpty {
 			for _, file := range batch.files {
 				if _, err := m.storage.DeleteByFilePath(ctx, file.path); err != nil {
 					return fmt.Errorf("%s: failed to remove old chunks (batch %d): %w", file.path, batchNum, err)
@@ -553,8 +554,14 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 
 		// Step 4: Store references before committing the file hashes.
 		failedFiles := make(map[string]struct{})
+		rolledBackChunks := 0
 		for _, file := range batch.files {
 			if err := m.extractAndStoreRefs(ctx, file.chunker, file.path, file.content, file.chunks); err != nil {
+				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
+					err = fmt.Errorf("%w; rolling back the new chunks also failed: %v", err, rollbackErr)
+				} else {
+					rolledBackChunks += len(file.chunks)
+				}
 				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, err))
 				result.FilesSkipped++
 				failedFiles[file.path] = struct{}{}
@@ -568,7 +575,13 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 				continue
 			}
 			if err := m.setFileHash(ctx, file.path, file.contentHash, file.reason); err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("%s: failed to set file hash: %v", file.path, err))
+				hashErr := fmt.Errorf("failed to set file hash: %w", err)
+				if _, rollbackErr := m.storage.DeleteByFilePath(ctx, file.path); rollbackErr != nil {
+					hashErr = fmt.Errorf("%w; rolling back the new chunks also failed: %v", hashErr, rollbackErr)
+				} else {
+					rolledBackChunks += len(file.chunks)
+				}
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, hashErr))
 				result.FilesSkipped++
 				failedFiles[file.path] = struct{}{}
 			}
@@ -576,7 +589,7 @@ func (m *IndexManager) indexWithCrossFileBatching(ctx context.Context, files []s
 
 		// Update results
 		result.FilesProcessed += len(batch.files) - len(failedFiles)
-		result.ChunksCreated += len(chunksWithEmbeddings)
+		result.ChunksCreated += len(chunksWithEmbeddings) - rolledBackChunks
 
 		if opts.OnUploadProgress != nil {
 			total := 0
@@ -1575,6 +1588,10 @@ func (m *IndexManager) storePreparedFile(ctx context.Context, p *preparedFile, r
 
 	// Extract and store chunk references if chunker supports it
 	if err := m.extractAndStoreRefs(ctx, p.chunker, filePath, p.content, p.chunks); err != nil {
+		if _, rollbackErr := m.storage.DeleteByFilePath(ctx, filePath); rollbackErr != nil {
+			return fmt.Errorf("%w; rolling back the new chunks also failed: %v", err, rollbackErr)
+		}
+		result.ChunksCreated -= len(chunksWithEmbeddings)
 		return err
 	}
 
@@ -1583,9 +1600,12 @@ func (m *IndexManager) storePreparedFile(ctx context.Context, p *preparedFile, r
 	contentHash := sha256.Sum256(p.content)
 	hashStr := hex.EncodeToString(contentHash[:])
 	if err := m.setFileHash(ctx, filePath, hashStr, reason); err != nil {
-		// Log but don't fail - the file was indexed successfully
-		// Resume will just re-index this file next time
-		return nil
+		hashErr := fmt.Errorf("failed to set file hash: %w", err)
+		if _, rollbackErr := m.storage.DeleteByFilePath(ctx, filePath); rollbackErr != nil {
+			return fmt.Errorf("%w; rolling back the new chunks also failed: %v", hashErr, rollbackErr)
+		}
+		result.ChunksCreated -= len(chunksWithEmbeddings)
+		return hashErr
 	}
 
 	return nil
