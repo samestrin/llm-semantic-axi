@@ -135,6 +135,10 @@ func TestErroredFilesListsOnlyErrorFiles(t *testing.T) {
 // language whose chunker is the one the registry routes that extension to. A
 // chunker registered tomorrow without a row here, or a header (.h) measured by
 // the C spec while the index parses it with the C++ chunker, turns this red.
+//
+// A language marked pendingChunker has no chunker to mirror, so it is left out
+// by name. Its extensions get no owner, so the registry check turns red if its
+// chunker is registered while the marker is still set.
 func TestLanguageSpecsMirrorChunkers(t *testing.T) {
 	byName := make(map[string]languageSpec, len(languages))
 	for _, l := range languages {
@@ -142,6 +146,10 @@ func TestLanguageSpecsMirrorChunkers(t *testing.T) {
 			t.Fatalf("language %q appears twice in languages", l.name)
 		}
 		byName[l.name] = l
+	}
+	pending := pendingLanguages()
+	for _, l := range pending {
+		delete(byName, l.name)
 	}
 
 	py, ts, tsx, js, rs := grammars.PythonLanguage(), grammars.TypescriptLanguage(), grammars.TsxLanguage(), grammars.JavascriptLanguage(), grammars.RustLanguage()
@@ -198,8 +206,8 @@ func TestLanguageSpecsMirrorChunkers(t *testing.T) {
 			owner[ext] = reflect.TypeOf(tc.chunker)
 		}
 	}
-	if len(languages) != len(cases) {
-		t.Errorf("languages has %d entries, this test pins %d; a tool language without a chunker row here is unverified", len(languages), len(cases))
+	if len(byName) != len(cases) {
+		t.Errorf("languages has %d entries with a chunker, this test pins %d; a tool language without a chunker row here is unverified", len(byName), len(cases))
 	}
 
 	// The registry is the index's own routing. Each extension it serves must
@@ -226,6 +234,26 @@ func TestLanguageSpecsMirrorChunkers(t *testing.T) {
 	}
 	if len(owner) != len(registered) {
 		t.Errorf("tool measures %d extensions, registry serves %d", len(owner), len(registered))
+	}
+}
+
+// TestPendingChunkerMarksOnlyUnregisteredLanguages defends the marker that
+// takes a language out of TestLanguageSpecsMirrorChunkers: it may be set only
+// while no chunker is registered for the language. A marker left behind once
+// the chunker lands, or put on a language the index already parses, would hide
+// that language's extensions and grammar from the mirror check.
+func TestPendingChunkerMarksOnlyUnregisteredLanguages(t *testing.T) {
+	factory := semantic.NewChunkerFactory()
+	treesitter.RegisterAll(factory)
+	if len(factory.SupportedExtensions()) == 0 {
+		t.Fatalf("tree-sitter registry registered no extensions")
+	}
+	for _, l := range pendingLanguages() {
+		for _, ext := range l.exts {
+			if ch, ok := factory.GetChunker(ext); ok {
+				t.Errorf("%s is marked pendingChunker, but the registry routes %q to %T; remove the marker", l.name, ext, ch)
+			}
+		}
 	}
 }
 
@@ -290,6 +318,7 @@ func TestRunCountsErrorsForEveryLanguage(t *testing.T) {
 		"ruby":       {"rb", "def f(x)\n  x\nend\n", "def f(x\n  x\nend end\n"},
 		"c":          {"c", "int f(int x) { return x; }\n", "int f(int x { return x; }\n"},
 		"cpp":        {"cpp", "int f(int x) { return x; }\n", "int f(int x { return x; }\n"},
+		"swift":      {"swift", "func f(x: Int) -> Int { return x }\n", "func f(x: Int -> Int { return x }\n"},
 	}
 	if len(fixtures) != len(languages) {
 		t.Fatalf("fixtures cover %d languages, tool has %d", len(fixtures), len(languages))
@@ -358,6 +387,17 @@ func findLanguage(t *testing.T, name string) languageSpec {
 	}
 	t.Fatalf("language %q not found", name)
 	return languageSpec{}
+}
+
+// pendingLanguages returns the specs marked as having no registered chunker yet.
+func pendingLanguages() []languageSpec {
+	var out []languageSpec
+	for _, l := range languages {
+		if l.pendingChunker {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // sortedExts returns a sorted copy of exts, so extension lists can be compared
