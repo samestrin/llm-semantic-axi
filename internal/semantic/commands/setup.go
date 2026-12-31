@@ -575,14 +575,14 @@ func planCodexConfig(path string) (setupAction, error) {
 			eq := strings.Index(body, "=") // tomlHooksKeyRE guarantees one
 			rest := body[eq+1:]
 			vs := len(rest) - len(strings.TrimLeft(rest, " \t"))
-			end := len(rest)
+			valEnd := len(rest)
 			if ci := tomlCommentIndex(rest); ci >= 0 {
-				end = ci
+				valEnd = ci
 			}
-			for end > vs && (rest[end-1] == ' ' || rest[end-1] == '\t') {
-				end-- // keep the whitespace before the comment (or EOL)
+			for valEnd > vs && (rest[valEnd-1] == ' ' || rest[valEnd-1] == '\t') {
+				valEnd-- // keep the whitespace before the comment (or EOL)
 			}
-			lines[idx] = body[:eq+1] + rest[:vs] + "true" + rest[end:] + eol
+			lines[idx] = body[:eq+1] + rest[:vs] + "true" + rest[valEnd:] + eol
 		} else {
 			if !strings.HasSuffix(lines[header], "\n") {
 				lines[header] += "\n"
