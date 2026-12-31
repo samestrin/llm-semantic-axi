@@ -124,9 +124,9 @@ Note the shared `memory_id` key: a `retrieval_log` point is not a memory entry. 
 
 ### 6. The `last_index` point (singleton)
 
-The commit and time of the last index that brought the whole collection up to that commit, or an incomplete record of a forced rebuild. Written by `SetLastIndex`, with the payload built by `setLastIndexLocked`; read by `getLastIndexLocked`, which `Stats` uses to report `last_updated`. A collection clear (`Clear`) removes the record, unlike `calibration_metadata`, and `Index` immediately writes an incomplete replacement with the new chunking and parser versions. A failed or cancelled forced rebuild leaves that replacement in place; a complete `Index` or full-scan `Update` replaces it with a complete record. Added after version 1 was published; it is additive, so the version is unchanged.
+The commit and time of the last index that brought the whole collection up to that commit, or an incomplete record of a first index or forced rebuild. Written by `SetLastIndex`, with the payload built by `setLastIndexLocked`; read by `getLastIndexLocked`, which `Stats` uses to report `last_updated`. A collection clear (`Clear`) removes the record, unlike `calibration_metadata`, and `Index` immediately writes an incomplete replacement with the new chunking and parser versions. A first index, with nothing recorded yet, writes the same incomplete record before it stores any chunk. A failed or cancelled first index or forced rebuild leaves that record in place; a complete `Index` or full-scan `Update` replaces it with a complete record. Added after version 1 was published; it is additive, so the version is unchanged.
 
-- **ID:** `stringToUUID("last_index")` (`lastIndexID`). At most one such point exists per collection; it is absent until the first index is recorded.
+- **ID:** `stringToUUID("last_index")` (`lastIndexID`). At most one such point exists per collection; it is absent until the first index starts.
 - **Vector:** a zero vector of `embeddingDim` floats — a dummy.
 - **Payload:**
 
@@ -138,7 +138,7 @@ The commit and time of the last index that brought the whole collection up to th
 | `root` | string — absolute path of the indexed directory, which the staleness check measures from; empty or absent in a point written before it was recorded, in which case the check measures from the working directory. Added after version 1; additive, so the version is unchanged |
 | `chunking_version` | int — the chunking version (`CurrentChunkingVersion`) of the binary that completed the index; absent in a point written before it was recorded, which means version 1 (`LegacyChunkingVersion`). Any other kind is an error, not version 1. Added after version 1; additive, so the version is unchanged |
 | `parser_version` | string — the `github.com/odvcencio/gotreesitter` version (`GotreesitterVersion`) of the binary that completed the index, such as `v0.58.0`; absent in a point written before it was recorded. Informational: only `chunking_version` is compared. Added after version 1; additive, so the version is unchanged |
-| `incomplete` | bool — `true` on the partial record written immediately after a forced clear, with an empty `commit` and the new `chunking_version` and `parser_version`; absent or `false` on a complete record and absent in points written before it was recorded. Added after version 1; additive, so the version is unchanged |
+| `incomplete` | bool — `true` on the partial record written when a first index starts or immediately after a forced clear, with an empty `commit` and the new `chunking_version` and `parser_version`; absent or `false` on a complete record and absent in points written before it was recorded. Added after version 1; additive, so the version is unchanged |
 
 The sqlite backend stores the same record, with the same keys, as JSON under the `last_index` key of its `index_metadata` table. Its `incomplete` field is omitted when false.
 

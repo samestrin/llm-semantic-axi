@@ -167,8 +167,8 @@ func TestIndexManager_FailedRefsAreReported(t *testing.T) {
 // TestIndexManager_UpdateRetriesAFileWhoseRefsFailed defends the recovery: the
 // hash of a file whose edges failed to store was committed, so every later
 // index-update skipped it as unchanged and its edges stayed missing for good.
-// Another file is indexed cleanly first, because Update refuses an index whose
-// first run failed: that index records no chunking version.
+// Another file is indexed cleanly first, so the retry runs against an index whose
+// record is complete.
 func TestIndexManager_UpdateRetriesAFileWhoseRefsFailed(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -218,6 +218,44 @@ func TestIndexManager_UpdateRetriesAFileWhoseRefsFailed(t *testing.T) {
 	}
 	if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != hashContent(string(content)) {
 		t.Errorf("entry.go hash after the retry = %q (err %v), want its content's", hash, err)
+	}
+}
+
+// TestIndexManager_UpdateRetriesAFailedFileOfAFirstIndex defends the same recovery when
+// the failure was in the first index of an empty store: that index recorded no chunking
+// version, so Update refused it as a legacy index and demanded --force.
+func TestIndexManager_UpdateRetriesAFailedFileOfAFirstIndex(t *testing.T) {
+	for name, opts := range map[string]IndexOptions{"per file": {}, "batched": {EmbedBatchSize: 1}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			writeGoFile(t, dir, "entry.go", callerSource("Helper"))
+			file := filepath.Join(dir, "entry.go")
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+			inner := newFileStorage(t)
+
+			failing := &refErrStorage{SQLiteStorage: inner, failStore: true}
+			failed, err := NewIndexManager(failing, embedder, goFactory()).Index(ctx, dir, opts)
+			if err != nil || len(failed.Errors) != 1 {
+				t.Fatalf("first Index() = %+v, %v; the test needs one failed file", failed, err)
+			}
+
+			result, err := NewIndexManager(inner, embedder, goFactory()).Update(ctx, dir, UpdateOptions{})
+			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if len(result.Errors) != 0 {
+				t.Errorf("Update errors = %q, want none", result.Errors)
+			}
+			assertStoredHash(t, inner, file)
+			edges, err := inner.GetRefsByName(ctx, "Entry")
+			if err != nil || len(edges) != 1 || edges[0].RefName != "Helper" {
+				t.Errorf("Entry's edges after the retry = %+v (err %v), want its one call to Helper", edges, err)
+			}
+			if got := mustLastIndex(t, inner); got.Incomplete {
+				t.Errorf("record after the update = %+v, want it complete", *got)
+			}
+		})
 	}
 }
 
