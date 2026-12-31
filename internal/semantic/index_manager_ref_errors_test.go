@@ -623,13 +623,15 @@ func storedFileRefs(t *testing.T, storage *SQLiteStorage, filePath string) []Chu
 }
 
 // TestIndexManager_FailedRefStepPreservesOldEdges defends the last good call
-// graph when a ref refresh fails. Deleting old chunks already cascades their
-// refs away, and extractAndStoreRefs then deleted the surviving old refs before
-// extraction. Every failure mode must therefore restore the exact old edge set,
-// both in a full-scan Update and in UpdateGit's restoreFile path.
+// graph when a ref refresh fails. extractAndStoreRefs deleted the old refs before
+// extraction, and replacing chunks can remove the chunk an old ref belongs to.
+// Every failure mode must therefore restore the exact old edge set, both in a
+// full-scan Update and in UpdateGit's restoreFile path. Renaming the
+// second function also makes the rollback restore an edge whose old chunk was
+// deleted, rather than only edges whose chunk IDs survived the attempted edit.
 func TestIndexManager_FailedRefStepPreservesOldEdges(t *testing.T) {
 	before := "package sample\n\nfunc First() {\n\tBefore()\n}\n\nfunc Second() {\n\tEarlier()\n}\n"
-	after := "package sample\n\nfunc First() {\n\tAfter()\n}\n\nfunc Second() {\n\tLater()\n}\n"
+	after := "package sample\n\nfunc First() {\n\tAfter()\n}\n\nfunc Renamed() {\n\tLater()\n}\n"
 	for _, path := range []struct {
 		name string
 		git  bool
@@ -675,20 +677,32 @@ func TestIndexManager_FailedRefStepPreservesOldEdges(t *testing.T) {
 				if len(oldRefs) != 2 {
 					t.Fatalf("initial refs = %+v, want the two old calls", oldRefs)
 				}
-				second := chunkByName(t, inner, "Second")
 				oldHash, err := inner.GetFileHash(ctx, file)
 				if err != nil || oldHash == "" {
 					t.Fatalf("initial hash = %q, %v; want one", oldHash, err)
 				}
 
 				writeGoFile(t, dir, "entry.go", after)
+				afterChunks, err := NewGoChunker().Chunk(file, []byte(after))
+				if err != nil {
+					t.Fatalf("Chunk updated source: %v", err)
+				}
+				var laterChunkID string
+				for _, chunk := range afterChunks {
+					if chunk.Name == "Renamed" {
+						laterChunkID = chunk.ID
+					}
+				}
+				if laterChunkID == "" {
+					t.Fatal("updated source has no Renamed chunk")
+				}
 				if path.git {
 					gitRun(t, dir, "add", "entry.go")
 					gitRun(t, dir, "commit", "-m", "change calls")
 				}
 				storage := &refFailOnceStorage{SQLiteStorage: inner, failStore: step.failStore}
 				if step.failDelete {
-					storage.failDeleteChunk = second.ID
+					storage.failDeleteChunk = laterChunkID
 				}
 				chunker := &refErrChunker{GoChunker: NewGoChunker(), failPath: file}
 				factory := goFactory()
