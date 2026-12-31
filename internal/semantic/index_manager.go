@@ -835,6 +835,18 @@ func (m *IndexManager) processFileWithDiff(ctx context.Context, filePath string,
 		return 0, 0, FallbackNone, fmt.Errorf("failed to get old chunks: %w", err)
 	}
 
+	// Keep the complete old state so a failed ref refresh can restore the file,
+	// including refs whose chunks disappear in the attempted edit.
+	var old *fileSnapshot
+	if _, extracts := chunked.chunker.(RefExtractor); extracts {
+		if _, stores := m.storage.(RefStorage); stores {
+			old, err = m.snapshotFile(ctx, filePath)
+			if err != nil {
+				return 0, 0, FallbackNone, err
+			}
+		}
+	}
+
 	// Step 3: Diff old vs new
 	diff := DiffChunks(oldSummaries, chunks)
 
@@ -911,6 +923,9 @@ func (m *IndexManager) processFileWithDiff(ctx context.Context, filePath string,
 	// rewritten, so edges recorded against the previous ones are stale and any
 	// call added by this edit has not been recorded at all.
 	if err := m.extractAndStoreRefs(ctx, chunked.chunker, filePath, chunked.content, chunks); err != nil {
+		if restoreErr := m.restoreFile(ctx, filePath, old); restoreErr != nil {
+			return 0, 0, FallbackNone, fmt.Errorf("%w; restoring the old file state also failed: %v", err, restoreErr)
+		}
 		return 0, 0, FallbackNone, err
 	}
 
@@ -1588,10 +1603,11 @@ func (m *IndexManager) storePreparedFile(ctx context.Context, p *preparedFile, r
 	return nil
 }
 
-// fileSnapshot is a file's indexed state: its chunks with their embeddings,
-// and its hash with the reason it fell back.
+// fileSnapshot is a file's indexed state: its chunks with their embeddings and
+// refs, and its hash with the reason it fell back.
 type fileSnapshot struct {
 	chunks []ChunkWithEmbedding
+	refs   []ChunkRef
 	hash   string
 	reason FallbackReason
 }
@@ -1631,6 +1647,11 @@ func (m *IndexManager) snapshotFile(ctx context.Context, filePath string) (*file
 			return nil, fmt.Errorf("failed to read the fallback reason: %w", err)
 		}
 	}
+	if rs, ok := m.storage.(RefStorage); ok {
+		if snap.refs, err = snapshotRefs(ctx, rs, ids); err != nil {
+			return nil, err
+		}
+	}
 	return snap, nil
 }
 
@@ -1643,10 +1664,65 @@ func (m *IndexManager) restoreFile(ctx context.Context, filePath string, snap *f
 	if err := m.storage.CreateBatch(ctx, snap.chunks); err != nil {
 		return err
 	}
+	if rs, ok := m.storage.(RefStorage); ok && len(snap.refs) > 0 {
+		ids := make([]string, len(snap.chunks))
+		for i, chunk := range snap.chunks {
+			ids[i] = chunk.Chunk.ID
+		}
+		if err := restoreRefs(ctx, rs, ids, snap.refs); err != nil {
+			if snap.hash != "" {
+				if hashErr := m.setFileHash(ctx, filePath, snap.hash, snap.reason); hashErr != nil {
+					return fmt.Errorf("%v; restoring the old hash also failed: %v", err, hashErr)
+				}
+			}
+			return err
+		}
+	}
 	if snap.hash == "" {
 		return nil
 	}
 	return m.setFileHash(ctx, filePath, snap.hash, snap.reason)
+}
+
+func appendChunkIDs(ids []string, chunks []Chunk) []string {
+	seen := make(map[string]bool, len(ids)+len(chunks))
+	for _, id := range ids {
+		seen[id] = true
+	}
+	for _, chunk := range chunks {
+		if !seen[chunk.ID] {
+			ids = append(ids, chunk.ID)
+			seen[chunk.ID] = true
+		}
+	}
+	return ids
+}
+
+func snapshotRefs(ctx context.Context, rs RefStorage, chunkIDs []string) ([]ChunkRef, error) {
+	var refs []ChunkRef
+	for _, id := range chunkIDs {
+		old, err := rs.GetRefs(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read old references for chunk %s: %w", id, err)
+		}
+		refs = append(refs, old...)
+	}
+	return refs, nil
+}
+
+func restoreRefs(ctx context.Context, rs RefStorage, chunkIDs []string, refs []ChunkRef) error {
+	for _, id := range chunkIDs {
+		if err := rs.DeleteRefsByChunk(ctx, id); err != nil {
+			return fmt.Errorf("failed to delete references while restoring chunk %s: %w", id, err)
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	if err := rs.StoreRefs(ctx, refs); err != nil {
+		return fmt.Errorf("failed to restore old references: %w", err)
+	}
+	return nil
 }
 
 // extractAndStoreRefs checks if the chunker implements RefExtractor and if
@@ -1661,26 +1737,45 @@ func (m *IndexManager) extractAndStoreRefs(ctx context.Context, chunker Chunker,
 		return nil
 	}
 
-	// Delete old refs for these chunks first, even when the new content has
-	// none: a chunk keeps its ID across an edit, so an edit that removes its
-	// last call would otherwise leave the old edge standing. An extraction
-	// error leaves no edges rather than ones from the previous content.
-	for _, ch := range chunks {
-		if err := rs.DeleteRefsByChunk(ctx, ch.ID); err != nil {
-			return fmt.Errorf("failed to delete old references for chunk %s: %w", ch.ID, err)
-		}
-	}
-
 	refs, err := re.ExtractRefs(filePath, content, chunks)
 	if err != nil {
 		return fmt.Errorf("failed to extract references: %w", err)
 	}
+
+	chunkIDs := appendChunkIDs(nil, chunks)
+	oldRefs, err := snapshotRefs(ctx, rs, chunkIDs)
+	if err != nil {
+		return err
+	}
+	// StoreRefs is transactional, so cleared chunks are still empty after either
+	// failure. Restore only their old refs; reinserting untouched refs would duplicate them.
+	deleted := make(map[string]bool, len(chunks))
+	rollback := func(refErr error) error {
+		var refs []ChunkRef
+		for _, old := range oldRefs {
+			if deleted[old.ChunkID] {
+				refs = append(refs, old)
+			}
+		}
+		if restoreErr := restoreRefs(ctx, rs, nil, refs); restoreErr != nil {
+			return fmt.Errorf("%w; restoring old references also failed: %v", refErr, restoreErr)
+		}
+		return refErr
+	}
+
+	// Delete old refs even when the new content has none: a chunk keeps its ID
+	// across an edit, so removing its last call must remove the old edge too.
+	for _, ch := range chunks {
+		if err := rs.DeleteRefsByChunk(ctx, ch.ID); err != nil {
+			return rollback(fmt.Errorf("failed to delete old references for chunk %s: %w", ch.ID, err))
+		}
+		deleted[ch.ID] = true
+	}
 	if len(refs) == 0 {
 		return nil
 	}
-
 	if err := rs.StoreRefs(ctx, refs); err != nil {
-		return fmt.Errorf("failed to store references: %w", err)
+		return rollback(fmt.Errorf("failed to store references: %w", err))
 	}
 	return nil
 }
