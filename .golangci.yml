@@ -3,9 +3,10 @@
 # projects that share this toolchain.
 #
 # Linter selection is pinned explicitly (errcheck, govet, ineffassign,
-# staticcheck) for local runs and CI. The remaining lint backlog is tracked as
-# technical-debt row 872ae7f18f90ee4a. This is a stable, reproducible subset,
-# not a relaxation introduced to silence findings.
+# staticcheck) for local runs and CI: the lint job in
+# .github/workflows/test.yml runs golangci-lint v2.12.2 with this config.
+# The lint backlog it once tracked is cleared. This is a stable,
+# reproducible subset, not a relaxation introduced to silence findings.
 version: "2"
 
 linters:
