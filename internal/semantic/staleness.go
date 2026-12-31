@@ -27,7 +27,7 @@ const (
 	StalenessReasonReadFailed        = "read_failed"        // the record could not be read
 	StalenessReasonNotGit            = "not_git"            // the directory is not in a git repository
 	StalenessReasonNoCommit          = "no_commit"          // indexed outside git, so no commit to compare
-	StalenessReasonIncompleteRebuild = "incomplete_rebuild" // a forced rebuild stopped before completion
+	StalenessReasonIncompleteRebuild = "incomplete_rebuild" // a first index or forced rebuild stopped before completion
 	StalenessReasonNoHead            = "no_head"            // the repository has no commits
 	StalenessReasonCommitUnknown     = "commit_unknown"     // the recorded commit is missing or not an ancestor of HEAD
 	StalenessReasonGitFailed         = "git_failed"         // git could not be run, or a git command failed

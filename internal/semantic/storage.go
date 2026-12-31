@@ -54,7 +54,7 @@ type SearchOptions struct {
 }
 
 // LastIndex records the commit and time of the last complete index, or an
-// incomplete marker written immediately after a forced clear.
+// incomplete marker written when a first index starts or after a forced clear.
 type LastIndex struct {
 	Commit    string    `json:"commit"` // HEAD at the time of the index; empty outside git
 	IndexedAt time.Time `json:"indexed_at"`
@@ -67,8 +67,9 @@ type LastIndex struct {
 	// ParserVersion is the gotreesitter version of the binary that wrote the record.
 	// Empty in a record written before it was recorded.
 	ParserVersion string `json:"parser_version,omitempty"`
-	// Incomplete marks the partial record written after a forced clear. It is
-	// replaced by a complete record only when a full index or scan succeeds.
+	// Incomplete marks the partial record written when a first index starts or
+	// after a forced clear. It is replaced by a complete record only when a full
+	// index or scan succeeds.
 	Incomplete bool `json:"incomplete,omitempty"`
 }
 
@@ -131,16 +132,26 @@ func (e *ChunkingVersionError) Unwrap() error { return ErrChunkingVersionMismatc
 // cannot record a version, which is unknown, not a match; and the read error when
 // the record or the index contents cannot be read. It writes nothing.
 func CheckChunkingVersion(ctx context.Context, storage Storage, current int) error {
+	_, err := readCompatibleLastIndex(ctx, storage, current)
+	return err
+}
+
+// readCompatibleLastIndex is CheckChunkingVersion returning the record it read, nil
+// when storage records none. Errors are CheckChunkingVersion's.
+func readCompatibleLastIndex(ctx context.Context, storage Storage, current int) (*LastIndex, error) {
 	last, err := storage.GetLastIndex(ctx)
 	if errors.Is(err, ErrLastIndexUnsupported) {
-		return fmt.Errorf("the index's chunking version is unknown, so updating it in place "+
+		return nil, fmt.Errorf("the index's chunking version is unknown, so updating it in place "+
 			"could mix old and new chunks, and nothing was written. "+
 			"Rebuild it with: llm-semantic index --force: %w", err)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to read the index's chunking version: %w", err)
+		return nil, fmt.Errorf("failed to read the index's chunking version: %w", err)
 	}
-	return compareChunkingVersion(ctx, storage, last, current)
+	if err := compareChunkingVersion(ctx, storage, last, current); err != nil {
+		return nil, err
+	}
+	return last, nil
 }
 
 // compareChunkingVersion is CheckChunkingVersion for a record already read: nil

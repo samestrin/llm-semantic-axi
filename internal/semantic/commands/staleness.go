@@ -166,7 +166,7 @@ func unknownStalenessReason(s semantic.Staleness) string {
 	case semantic.StalenessReasonNoCommit:
 		why = "the index was built outside git, so there is no commit to compare"
 	case semantic.StalenessReasonIncompleteRebuild:
-		why = "a forced rebuild was interrupted; run `llm-semantic index --force` to finish it"
+		why = "a first index or forced rebuild was interrupted; run `llm-semantic index --force` to finish it"
 	case semantic.StalenessReasonNoHead:
 		why = "the repository has no commits"
 	case semantic.StalenessReasonCommitUnknown:

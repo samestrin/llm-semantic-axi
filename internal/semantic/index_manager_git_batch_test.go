@@ -386,6 +386,201 @@ func TestIndexManager_CrossFileBatching_FailedHashWriteIsReported(t *testing.T) 
 	}
 }
 
+// TestIndexManager_CrossFileBatching_ReindexesAFileWithStoredChunks defends the retry
+// that a failed hash write promises when its rollback failed too. The batched path inserted a file's chunks without
+// removing the ones already stored, so a file with chunks but no matching hash hit the
+// UNIQUE constraint on its chunk ids and aborted the whole run. An edited file reaches
+// the same insert, and a chunk or edge it no longer has must not stay behind. Each case
+// must end with the chunks and edges a clean index of the same tree holds.
+func TestIndexManager_CrossFileBatching_ReindexesAFileWithStoredChunks(t *testing.T) {
+	storedChunkRows := func(t *testing.T, storage *SQLiteStorage) []string {
+		t.Helper()
+		chunks, err := storage.List(context.Background(), ListOptions{})
+		if err != nil {
+			t.Fatalf("List() error = %v", err)
+		}
+		rows := make([]string, len(chunks))
+		for i, c := range chunks {
+			rows[i] = c.ID + " " + c.FilePath + " " + c.Name + "\n" + c.Content
+		}
+		slices.Sort(rows)
+		return rows
+	}
+	sortedRefRows := func(t *testing.T, storage *SQLiteStorage) []refRow {
+		t.Helper()
+		rows := storedRefRows(t, storage)
+		slices.SortFunc(rows, func(a, b refRow) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
+		return rows
+	}
+
+	for _, tc := range []struct {
+		name     string
+		failHash bool
+		edit     string // replaces b_bad.go before the second index, unless "unchanged"
+		opts     IndexOptions
+	}{
+		{"hash write failed, one batch", true, "unchanged", IndexOptions{EmbedBatchSize: 100}},
+		{"hash write failed, a batch per file", true, "unchanged", IndexOptions{EmbedBatchSize: 1}},
+		{"hash write failed, parallel store", true, "unchanged", IndexOptions{EmbedBatchSize: 100, BatchSize: 1, Parallel: 2}},
+		{"edited, same functions", false, "package sample\n\nfunc Entry() {\n\tOther()\n}\n\nfunc Extra() {}\n", IndexOptions{EmbedBatchSize: 100}},
+		{"edited, a function removed", false, "package sample\n\nfunc Extra() {}\n", IndexOptions{EmbedBatchSize: 100}},
+		{"edited to empty", false, "", IndexOptions{EmbedBatchSize: 100}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			writeGoFile(t, dir, "a_good.go", string(goSource("Helper")))
+			writeGoFile(t, dir, "b_bad.go", "package sample\n\nfunc Entry() {\n\tHelper()\n}\n\nfunc Extra() {}\n")
+			bad := filepath.Join(dir, "b_bad.go")
+			embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+			factory := func() *ChunkerFactory {
+				f := goFactory()
+				// Generic chunking gives an empty file no chunks; the Go chunker rejects it.
+				if tc.edit == "" {
+					f.Register("go", NewGenericChunker(0))
+				}
+				return f
+			}
+
+			storage := newFileStorage(t)
+			if tc.failHash {
+				if _, err := storage.db.Exec(`CREATE TRIGGER sabotage_hash_insert BEFORE INSERT ON file_hashes
+					WHEN NEW.file_path LIKE '%/b_bad.go' BEGIN SELECT RAISE(ABORT, 'sabotage'); END;`); err != nil {
+					t.Fatalf("create sabotage trigger: %v", err)
+				}
+				// The rollback of a failed file must fail too, or its chunks are not left stored.
+				if _, err := storage.db.Exec(`CREATE TRIGGER sabotage_rollback BEFORE DELETE ON chunks
+					WHEN OLD.file_path LIKE '%/b_bad.go' BEGIN SELECT RAISE(ABORT, 'sabotage'); END;`); err != nil {
+					t.Fatalf("create rollback sabotage trigger: %v", err)
+				}
+			}
+			first, err := NewIndexManager(storage, embedder, factory()).Index(ctx, dir, tc.opts)
+			if err != nil {
+				t.Fatalf("first Index() error = %v", err)
+			}
+			if tc.failHash {
+				if len(first.Errors) != 1 || first.FilesSkipped != 1 {
+					t.Fatalf("first index errors = %q, skipped %d; the test needs b_bad.go's hash write to fail", first.Errors, first.FilesSkipped)
+				}
+				if _, err := storage.db.Exec(`DROP TRIGGER sabotage_hash_insert; DROP TRIGGER sabotage_rollback`); err != nil {
+					t.Fatalf("drop sabotage triggers: %v", err)
+				}
+			}
+			if chunks, err := storage.List(ctx, ListOptions{FilePath: bad}); err != nil || len(chunks) == 0 {
+				t.Fatalf("b_bad.go chunks after the first index = %d (err %v); the test needs some stored", len(chunks), err)
+			}
+			if tc.edit != "unchanged" {
+				if err := os.WriteFile(bad, []byte(tc.edit), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			retry, err := NewIndexManager(storage, embedder, factory()).Index(ctx, dir, tc.opts)
+			if err != nil {
+				t.Fatalf("second Index() error = %v", err)
+			}
+			if retry.FilesProcessed != 1 || retry.FilesUnchanged != 1 || retry.FilesSkipped != 0 || len(retry.Errors) != 0 {
+				t.Errorf("second index processed %d, unchanged %d, skipped %d, errors %q; want only b_bad.go processed",
+					retry.FilesProcessed, retry.FilesUnchanged, retry.FilesSkipped, retry.Errors)
+			}
+			assertStoredHash(t, storage, bad)
+
+			clean := newFileStorage(t)
+			if _, err := NewIndexManager(clean, embedder, factory()).Index(ctx, dir, IndexOptions{}); err != nil {
+				t.Fatalf("clean Index() error = %v", err)
+			}
+			if got, want := storedChunkRows(t, storage), storedChunkRows(t, clean); !slices.Equal(got, want) {
+				t.Errorf("chunks after the second index =\n%q\nwant a clean index's\n%q", got, want)
+			}
+			if got, want := sortedRefRows(t, storage), sortedRefRows(t, clean); !slices.Equal(got, want) {
+				t.Errorf("refs after the second index =\n%+v\nwant a clean index's\n%+v", got, want)
+			}
+		})
+	}
+}
+
+// TestIndexManager_CrossFileBatching_KeepsOldChunksOnFailure defends what is already
+// stored for an edited file when its batch cannot be replaced: a failed embed must come
+// before the old chunks are removed, and a failed removal must be returned as the cause
+// rather than surface as a duplicate-id insert.
+func TestIndexManager_CrossFileBatching_KeepsOldChunksOnFailure(t *testing.T) {
+	embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+	for _, tc := range []struct {
+		name string
+		// second builds the manager whose index of the edited file fails.
+		second func(inner Storage) *IndexManager
+		want   string
+	}{
+		{"embed fails", func(inner Storage) *IndexManager {
+			return NewIndexManager(inner, &failingEmbedder{trackingEmbedder: trackingEmbedder{embedding: embedder.embedding}, marker: "After"}, goFactory())
+		}, "failed to generate embeddings"},
+		{"delete fails", func(inner Storage) *IndexManager {
+			return NewIndexManager(&deleteErrStorage{Storage: inner, err: errFault}, embedder, goFactory())
+		}, "a.go: failed to remove old chunks (batch 1): injected fault"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			writeGoFile(t, dir, "a.go", string(goSource("Before")))
+			file := filepath.Join(dir, "a.go")
+			inner := newFileStorage(t)
+			opts := IndexOptions{EmbedBatchSize: 100}
+			if _, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, opts); err != nil {
+				t.Fatalf("first Index() error = %v", err)
+			}
+			before, err := inner.List(ctx, ListOptions{FilePath: file})
+			if err != nil || len(before) == 0 {
+				t.Fatalf("chunks after the first index = %d (err %v), want some", len(before), err)
+			}
+
+			writeGoFile(t, dir, "a.go", string(goSource("After")))
+			if _, err := tc.second(inner).Index(ctx, dir, opts); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("second Index() error = %v, want it to contain %q", err, tc.want)
+			}
+			after, err := inner.List(ctx, ListOptions{FilePath: file})
+			if err != nil || !slices.Equal(after, before) {
+				t.Errorf("chunks after the failed index = %+v (err %v), want the old ones", after, err)
+			}
+		})
+	}
+}
+
+// TestIndexManager_CrossFileBatching_ResumesAnAbortedFirstIndex defends resuming a first
+// index that stopped part way. Its committed batches were stored with no chunking version
+// recorded, so the next index refused them as a legacy index and demanded --force. The
+// aborted index must also never read as fresh, and only a complete run clears the marker.
+func TestIndexManager_CrossFileBatching_ResumesAnAbortedFirstIndex(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	gitRun(t, repo, "init")
+	commitGoFile(t, repo, "a.go", "Good")
+	commitGoFile(t, repo, "b.go", "Broken")
+	storage := newFileStorage(t)
+	embedder := &failingEmbedder{trackingEmbedder: trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}, marker: "Broken"}
+	mgr := NewIndexManager(storage, embedder, goFactory())
+
+	if _, err := mgr.Index(ctx, repo, IndexOptions{EmbedBatchSize: 1}); err == nil {
+		t.Fatal("first Index() error = nil; the test needs b.go's batch to abort the run")
+	}
+	assertStoredHash(t, storage, filepath.Join(repo, "a.go"))
+	if s := CheckStaleness(ctx, storage, repo); s.State != StalenessUnknown || s.Reason != StalenessReasonIncompleteRebuild {
+		t.Errorf("staleness after the aborted index = %s/%s, want %s/%s", s.State, s.Reason, StalenessUnknown, StalenessReasonIncompleteRebuild)
+	}
+
+	embedder.marker = "\x00never"
+	resumed, err := mgr.Index(ctx, repo, IndexOptions{EmbedBatchSize: 1})
+	if err != nil {
+		t.Fatalf("resumed Index() error = %v", err)
+	}
+	if resumed.FilesProcessed != 1 || resumed.FilesUnchanged != 1 || len(resumed.Errors) != 0 {
+		t.Errorf("resumed index processed %d, unchanged %d, errors %q; want 1, 1 and none", resumed.FilesProcessed, resumed.FilesUnchanged, resumed.Errors)
+	}
+	assertStoredHash(t, storage, filepath.Join(repo, "b.go"))
+	if got := mustLastIndex(t, storage); got.Incomplete || got.Commit != gitHead(t, repo) {
+		t.Errorf("record after the resumed index = %+v, want complete at HEAD", *got)
+	}
+}
+
 // refRow is one stored edge named by its source chunk and, once resolved, its target
 // chunk, so two indexes of the same tree compare without depending on chunk ids.
 type refRow struct {
