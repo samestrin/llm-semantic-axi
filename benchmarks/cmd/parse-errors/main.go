@@ -22,7 +22,8 @@
 //	  -php       composer \
 //	  -ruby      rails \
 //	  -c         curl \
-//	  -cpp       json
+//	  -cpp       json \
+//	  -swift     swift-syntax
 //
 // The Rust root is a local checkout of the repository and commit that
 // ../edge-audit/corpora.json pins for Rust:
@@ -36,6 +37,15 @@
 // as crates are fetched, so the same flag could select a different file list
 // from one run to the next. Those earlier results stand as recorded, but are
 // not comparable with counts taken over this checkout.
+//
+// The Swift root is a local checkout of swift-syntax at tag 604.0.0:
+//
+//	git clone https://github.com/swiftlang/swift-syntax swift-syntax
+//	git -C swift-syntax checkout 050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf
+//
+// Swift is measured before the index has a Swift chunker, so that its parse
+// rate can decide whether to register one. Until then a Swift count describes
+// the grammar only: the index skips .swift files.
 //
 // It is a measurement tool, not part of the shipped binaries, and is
 // deterministic and offline for a fixed corpus: the grammars are embedded and
@@ -77,10 +87,15 @@ const (
 // (c), and CppChunker (cpp, cxx, cc, hpp, hxx, hh, h). The C++ chunker owns .h,
 // so a header is measured with the C++ grammar, as the index parses it. Go is
 // not here: its chunker uses the standard library's go/parser, not gotreesitter.
+//
+// pendingChunker marks the exception: a language measured before its chunker
+// exists, whose extensions and grammar mirror nothing yet. Swift is the only
+// one. Remove the marker in the change that registers the chunker.
 type languageSpec struct {
-	name       string
-	exts       []string
-	grammarFor func(ext string) *gotreesitter.Language
+	name           string
+	exts           []string
+	grammarFor     func(ext string) *gotreesitter.Language
+	pendingChunker bool
 }
 
 func constGrammar(lang *gotreesitter.Language) func(string) *gotreesitter.Language {
@@ -104,6 +119,7 @@ var languages = []languageSpec{
 	{name: "ruby", exts: []string{"rb"}, grammarFor: constGrammar(grammars.RubyLanguage())},
 	{name: "c", exts: []string{"c"}, grammarFor: constGrammar(grammars.CLanguage())},
 	{name: "cpp", exts: []string{"cpp", "cxx", "cc", "hpp", "hxx", "hh", "h"}, grammarFor: constGrammar(grammars.CppLanguage())},
+	{name: "swift", exts: []string{"swift"}, grammarFor: constGrammar(grammars.SwiftLanguage()), pendingChunker: true},
 }
 
 // row is one line of the emitted table.
