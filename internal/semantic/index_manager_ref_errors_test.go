@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -566,5 +568,150 @@ func TestIndexManager_CrossFileBatchingFailedRefsAreReported(t *testing.T) {
 				t.Errorf("ChunksCreated = %d, want %d chunks actually retained for the good files", result.ChunksCreated, wantCreated)
 			}
 		})
+	}
+}
+
+// refFailOnceStorage fails one ref write, then lets the rollback use the real
+// storage. A persistent fault cannot prove that recovery restores the old rows.
+type refFailOnceStorage struct {
+	*SQLiteStorage
+	failStore       bool
+	failDeleteChunk string
+	storeFaults     int
+	deleteFaults    int
+}
+
+func (s *refFailOnceStorage) StoreRefs(ctx context.Context, refs []ChunkRef) error {
+	if s.failStore {
+		s.failStore = false
+		s.storeFaults++
+		return errFault
+	}
+	return s.SQLiteStorage.StoreRefs(ctx, refs)
+}
+
+func (s *refFailOnceStorage) DeleteRefsByChunk(ctx context.Context, chunkID string) error {
+	if s.failDeleteChunk == chunkID {
+		s.failDeleteChunk = ""
+		s.deleteFaults++
+		return errFault
+	}
+	return s.SQLiteStorage.DeleteRefsByChunk(ctx, chunkID)
+}
+
+func storedFileRefs(t *testing.T, storage *SQLiteStorage, filePath string) []ChunkRef {
+	t.Helper()
+	chunks, err := storage.List(context.Background(), ListOptions{FilePath: filePath})
+	if err != nil {
+		t.Fatalf("List chunks for %s: %v", filePath, err)
+	}
+	var refs []ChunkRef
+	for _, chunk := range chunks {
+		got, err := storage.GetRefs(context.Background(), chunk.ID)
+		if err != nil {
+			t.Fatalf("GetRefs(%s): %v", chunk.ID, err)
+		}
+		refs = append(refs, got...)
+	}
+	sort.Slice(refs, func(i, j int) bool {
+		a, b := refs[i], refs[j]
+		ak := strings.Join([]string{a.ChunkID, string(a.RefType), a.RefName, a.RefTargetID, a.Receiver}, "\x00")
+		bk := strings.Join([]string{b.ChunkID, string(b.RefType), b.RefName, b.RefTargetID, b.Receiver}, "\x00")
+		return ak < bk
+	})
+	return refs
+}
+
+// TestIndexManager_FailedRefStepPreservesOldEdges defends the last good call
+// graph when a ref refresh fails. Deleting old chunks already cascades their
+// refs away, and extractAndStoreRefs then deleted the surviving old refs before
+// extraction. Every failure mode must therefore restore the exact old edge set,
+// both in a full-scan Update and in UpdateGit's restoreFile path.
+func TestIndexManager_FailedRefStepPreservesOldEdges(t *testing.T) {
+	before := "package sample\n\nfunc First() {\n\tBefore()\n}\n\nfunc Second() {\n\tEarlier()\n}\n"
+	after := "package sample\n\nfunc First() {\n\tAfter()\n}\n\nfunc Second() {\n\tLater()\n}\n"
+	for _, path := range []struct {
+		name string
+		git  bool
+		run  func(context.Context, *IndexManager, string) (*UpdateResult, error)
+	}{
+		{name: "Update", run: func(ctx context.Context, mgr *IndexManager, dir string) (*UpdateResult, error) {
+			return mgr.Update(ctx, dir, UpdateOptions{})
+		}},
+		{name: "UpdateGit", git: true, run: func(ctx context.Context, mgr *IndexManager, dir string) (*UpdateResult, error) {
+			return mgr.UpdateGit(ctx, dir, "HEAD~1", UpdateOptions{})
+		}},
+	} {
+		for _, step := range []struct {
+			name        string
+			failStore   bool
+			failDelete  bool
+			failExtract bool
+			want        string
+		}{
+			{name: "StoreRefs", failStore: true, want: "failed to store references"},
+			{name: "DeleteRefsByChunk on a later chunk", failDelete: true, want: "failed to delete old references"},
+			{name: "ExtractRefs", failExtract: true, want: "failed to extract references"},
+		} {
+			t.Run(path.name+"/"+step.name, func(t *testing.T) {
+				ctx := context.Background()
+				dir := t.TempDir()
+				if path.git {
+					gitRun(t, dir, "init", "-q")
+				}
+				writeGoFile(t, dir, "entry.go", before)
+				if path.git {
+					gitRun(t, dir, "add", "entry.go")
+					gitRun(t, dir, "commit", "-m", "initial calls")
+				}
+				inner := newFileStorage(t)
+				embedder := &trackingEmbedder{embedding: []float32{0.1, 0.2, 0.3, 0.4}}
+				indexed, err := NewIndexManager(inner, embedder, goFactory()).Index(ctx, dir, IndexOptions{})
+				if err != nil || len(indexed.Errors) != 0 {
+					t.Fatalf("initial Index = %+v, %v; want no errors", indexed, err)
+				}
+				file := filepath.Join(dir, "entry.go")
+				oldRefs := storedFileRefs(t, inner, file)
+				if len(oldRefs) != 2 {
+					t.Fatalf("initial refs = %+v, want the two old calls", oldRefs)
+				}
+				second := chunkByName(t, inner, "Second")
+				oldHash, err := inner.GetFileHash(ctx, file)
+				if err != nil || oldHash == "" {
+					t.Fatalf("initial hash = %q, %v; want one", oldHash, err)
+				}
+
+				writeGoFile(t, dir, "entry.go", after)
+				if path.git {
+					gitRun(t, dir, "add", "entry.go")
+					gitRun(t, dir, "commit", "-m", "change calls")
+				}
+				storage := &refFailOnceStorage{SQLiteStorage: inner, failStore: step.failStore}
+				if step.failDelete {
+					storage.failDeleteChunk = second.ID
+				}
+				chunker := &refErrChunker{GoChunker: NewGoChunker(), failPath: file}
+				factory := goFactory()
+				if step.failExtract {
+					factory.Register("go", chunker)
+				}
+				result, err := path.run(ctx, NewIndexManager(storage, embedder, factory), dir)
+				if err != nil {
+					t.Fatalf("%s: %v", path.name, err)
+				}
+				if result.FilesSkipped != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], step.want) {
+					t.Errorf("skipped %d, errors %q; want one skipped file with %q", result.FilesSkipped, result.Errors, step.want)
+				}
+				if faults := storage.storeFaults + storage.deleteFaults + chunker.faults; faults != 1 {
+					t.Errorf("injected faults = %d, want exactly one", faults)
+				}
+				if got := storedFileRefs(t, inner, file); !reflect.DeepEqual(got, oldRefs) {
+					t.Errorf("refs after failed update = %+v, want the old edges %+v", got, oldRefs)
+				}
+				if hash, err := inner.GetFileHash(ctx, file); err != nil || hash != oldHash {
+					t.Errorf("hash after failed update = %q, %v; want old hash %q", hash, err, oldHash)
+				}
+			})
+		}
 	}
 }
